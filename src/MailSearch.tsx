@@ -1,0 +1,138 @@
+import { useRef, useState, type RefObject } from 'react'
+import { Search, X } from 'lucide-react'
+import { Icon } from './Controls'
+import type { Message, Draft } from './model'
+
+interface SearchProps {
+  field: RefObject<HTMLInputElement | null>
+  rows: (Message | Draft)[]
+  query: string
+  placeholder: string
+  suggestion: number
+  activate: () => void
+  change: (value: string) => void
+  clear: () => void
+  exit: () => void
+  suggest: (index: number) => void
+  open: (row: Message | Draft) => void
+}
+
+// The same native field survives focus, filtering and switching into a split view.
+export function MailSearch({
+  field,
+  rows,
+  query,
+  placeholder,
+  suggestion,
+  activate,
+  change,
+  clear,
+  exit,
+  suggest,
+  open,
+}: SearchProps) {
+  const composing = useRef(false)
+  const [pending, setPending] = useState<string>()
+  const chosen = rows[suggestion]
+  function commit(value: string) {
+    composing.current = false
+    setPending(undefined)
+    if (value !== query) change(value)
+  }
+  return (
+    <div className="search-lane" role="search" aria-label="邮件搜索">
+      <div
+        className="find"
+        onClick={(e) => {
+          if (!(e.target as Element).closest('button,input')) field.current?.focus({ preventScroll: true })
+        }}
+      >
+        <Search aria-hidden />
+        <input
+          ref={field}
+          type="text"
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          aria-label="搜索邮件"
+          aria-controls="mail-results"
+          aria-keyshortcuts="/ Meta+k Control+k"
+          aria-describedby="search-help"
+          placeholder={placeholder}
+          value={pending ?? query}
+          onFocus={activate}
+          onCompositionStart={(e) => {
+            composing.current = true
+            setPending(e.currentTarget.value)
+            suggest(-1)
+          }}
+          onCompositionEnd={(e) => commit(e.currentTarget.value)}
+          onChange={(e) =>
+            composing.current ? setPending(e.currentTarget.value) : commit(e.currentTarget.value)
+          }
+          onBlur={(e) => {
+            if (composing.current) commit(e.currentTarget.value)
+            suggest(-1)
+          }}
+          onKeyDown={(e) => {
+            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+              e.stopPropagation()
+              return
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              if (query) clear()
+              else exit()
+            } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && rows.length) {
+              e.preventDefault()
+              const direction = e.key === 'ArrowDown' ? 1 : -1
+              suggest(
+                chosen
+                  ? (suggestion + direction + rows.length) % rows.length
+                  : direction > 0
+                    ? 0
+                    : rows.length - 1,
+              )
+            } else if (e.key === 'Enter' && rows.length) {
+              e.preventDefault()
+              if (e.repeat) return
+              e.currentTarget.blur()
+              open(chosen ?? rows[0])
+            }
+          }}
+        />
+        <span id="search-help" className="sr-mail" role="status">
+          {chosen
+            ? `第 ${suggestion + 1} 封，${chosen.subject || '无主题'}`
+            : rows.length
+              ? `${rows.length} 封邮件，按上下键选择，回车打开`
+              : ''}
+        </span>
+        {query ? (
+          <>
+            <small aria-hidden>
+              {chosen ? `${suggestion + 1} / ` : ''}
+              {rows.length}
+            </small>
+            <Icon
+              className="erase"
+              label="清空关键词"
+              icon={X}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={clear}
+            />
+          </>
+        ) : (
+          <kbd aria-hidden>
+            <span>/</span>
+            <span>esc</span>
+          </kbd>
+        )}
+      </div>
+      <button className="cancel-search" aria-label="退出搜索" onClick={exit}>
+        取消
+      </button>
+    </div>
+  )
+}

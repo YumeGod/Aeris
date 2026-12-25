@@ -1,0 +1,284 @@
+/* Search always occupies the same piece of glass on a wide inbox. Small
+   headers crossfade their contents in place, including on rapid reversals. */
+.mail {
+  --well: color-mix(in srgb, var(--sub) 7%, transparent);
+  --search-ink: var(--sub);
+  --search-hover: color-mix(in srgb, var(--sub) 4%, transparent);
+  --search-focus:
+    inset 0 0 0 1px color-mix(in srgb, var(--focus) 22%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--focus) 4%, transparent);
+}
+/* A composite field has just one outer lens. Where a shader supplies
+   that lens the DOM keeps the focus ring, never a second glass edge. */
+.mail.login-optical,
+.mail.optical .am-editor,
+.mail dialog[data-control-optics] {
+  --well: var(--search-hover);
+  --well-edge: none;
+}
+.mail .heading .find,
+.mail :is(.credential, .am-field, .label-field),
+.mail .connect-body :where(input:not(.register-address input), select, .register-address) {
+  background:
+    radial-gradient(ellipse 40% 16% at var(--shine-x) 0, var(--glass-side), transparent),
+    var(--well);
+  box-shadow: var(--well-edge,
+    inset 0 0 0 1px color-mix(in srgb, var(--sub) 6%, transparent),
+    var(--field-shadow));
+  transition:
+    --shine-x var(--smooth) var(--ease-out),
+    color var(--quick),
+    background-color var(--smooth),
+    box-shadow var(--smooth),
+    outline-color var(--quick);
+}
+.mail :is(.credential, .am-field, .label-field):is(:hover, :focus-within),
+.mail .connect-body :where(input:not(.register-address input), select, .register-address):is(:hover, :focus-within) {
+  background-color: var(--search-hover);
+}
+.mail :is(.credential, .am-field, .label-field):focus-within,
+.mail .connect-body :where(input:not(.register-address input), select, .register-address):focus-within {
+  box-shadow: var(--search-focus);
+}
+.mail .heading h2 {
+  flex: 1;
+  overflow: visible;
+}
+.mail .heading .results-title {
+  animation: mail-in var(--smooth) var(--ease-out);
+  white-space: nowrap;
+}
+.mail .heading :is(h2, .actions),
+.mail .search-lane {
+  transition:
+    opacity var(--quick) var(--ease-out),
+    transform var(--smooth) var(--ease-out),
+    visibility 0s linear var(--quick);
+}
+.search-lane {
+  position: absolute;
+  inset: 0 0 0 3px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(3px);
+}
+.mail[data-searching='true'] .heading :is(h2, .actions) {
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-3px);
+}
+.mail[data-searching='true'] .search-lane {
+  pointer-events: auto;
+  visibility: inherit;
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
+}
+.mail[data-searching='false'] .heading :is(h2, .actions) {
+  transition-delay: 0s;
+}
+.mail .heading .find {
+  height: 40px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px 0 14px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 24px;
+  position: relative;
+  cursor: text;
+  color: var(--search-ink);
+}
+.mail.optical .heading .find {
+  box-shadow: none;
+}
+.mail .find::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--search-focus);
+  opacity: 0;
+  transition: opacity var(--smooth);
+}
+.mail .find:focus-within::after {
+  opacity: 1;
+}
+.mail .heading .find:hover,
+.mail .heading .find:focus-within {
+  color: var(--title);
+  background-color: var(--search-hover);
+}
+.mail .heading .find > svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  stroke-width: 1.8;
+  pointer-events: none;
+  transition:
+    color var(--quick),
+    transform var(--smooth) var(--spring);
+}
+.mail .find:focus-within > svg {
+  color: var(--focus);
+  transform: scale(1.06);
+}
+.mail .find input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--title);
+  outline: none;
+  border: 0;
+  box-shadow: none;
+}
+.mail .find input::placeholder {
+  color: var(--search-ink);
+  opacity: 0.9;
+}
+.mail .heading .find .erase {
+  width: 32px;
+  height: 32px;
+  margin-inline: -3px -4px;
+  color: var(--search-ink);
+  animation: tool-in var(--quick) var(--ease-out);
+}
+.mail .heading .find .erase svg {
+  width: 15px;
+  height: 15px;
+}
+.mail .heading .find .erase:hover {
+  background-color: var(--hover);
+  color: var(--focus);
+}
+.mail .find small {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 12px;
+  animation: tool-in var(--quick) var(--ease-out);
+}
+.mail .cancel-search {
+  min-height: 40px;
+  padding: 0 8px;
+  white-space: nowrap;
+  color: var(--focus);
+  font-weight: 510;
+  font-size: 14px;
+}
+.mail .cancel-search:hover {
+  background-color: var(--hover);
+}
+.mail .find kbd {
+  display: none;
+}
+@container (min-width:686px) {
+  .mail[data-spread='no'] .heading .find {
+    height: 38px;
+  }
+  .mail[data-spread='no'] .heading :is(h2, .actions),
+  .mail[data-spread='no'] .heading .search-lane {
+    visibility: inherit;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+  .mail[data-spread='no'] .heading .search-lane {
+    position: relative;
+    inset: auto;
+    width: clamp(186px, 19.4cqw, 320px);
+    flex: none;
+  }
+  .mail[data-spread='no'] .heading :is(.search-icon, .cancel-search) {
+    display: none;
+  }
+  .mail[data-spread='no'] .find kbd {
+    pointer-events: none;
+    flex: none;
+    display: grid;
+    place-items: center;
+    margin-inline-end: 2px;
+    width: 22px;
+    height: 21px;
+    border-radius: 7px;
+    font: 500 12px/1 system-ui;
+    color: var(--sub);
+    background: var(--control-fill);
+    box-shadow:
+      inset 0 0 0 1px var(--hairline),
+      inset 0 1px var(--glass-side);
+    transition: width var(--smooth) var(--ease-out);
+  }
+  .mail .find kbd span {
+    grid-area: 1/1;
+    transition:
+      opacity var(--quick),
+      transform var(--smooth) var(--spring);
+  }
+  .mail .find kbd span + span {
+    font-size: 11px;
+  }
+  .mail .find:not(:focus-within) kbd span + span,
+  .mail .find:focus-within kbd span:first-child {
+    opacity: 0;
+    transform: scale(0.78);
+  }
+  .mail[data-spread='no'] .find:focus-within kbd {
+    width: 30px;
+  }
+}
+@media (pointer: coarse), (max-width: 685px) {
+  .mail .heading .find input {
+    font-size: 16px;
+  }
+  .mail .heading .find .erase {
+    width: 36px;
+    height: 40px;
+  }
+  .mail[data-spread='no'] .heading .find kbd {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .mail .heading .find {
+    outline: 1px solid ButtonText;
+  }
+  .mail .heading .find:focus-within {
+    outline: 2px solid Highlight;
+  }
+  .mail .scope button[aria-pressed='true'] {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+@container (max-width:685px) {
+  .mail[data-spread='yes'] .pile .search-lane {
+    pointer-events: none;
+  }
+}
+
+@container (min-width:686px) {
+  .mail.optical .heading {
+    --well: var(--search-hover);
+  }
+  .mail.optical[data-spread='no'] .scope {
+    background: color-mix(in srgb, var(--accent) 5%, transparent);
+    box-shadow: none;
+  }
+  .mail.optical .scope::before {
+    content: none;
+  }
+  .mail.optical .scope button {
+    border-radius: 16px;
+  }
+}

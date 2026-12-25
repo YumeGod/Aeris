@@ -1,0 +1,711 @@
+/* Shared shell, header and confirmation actions for both account panels. */
+.mail .aeris-panel {
+  --panel-pad: clamp(18px, 5vw, 28px);
+  --panel-error: #953449;
+  --panel-height: calc(100dvh - max(12px, env(safe-area-inset-bottom)) - max(12px, env(safe-area-inset-top)));
+  width: min(510px, calc(100vw - 24px));
+  max-width: 100vw;
+  max-height: var(--panel-height);
+  margin: auto;
+  padding: 0;
+  border-radius: clamp(24px, 6vw, 30px);
+  color: var(--text);
+  font: inherit;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+  transition:
+    background-color var(--smooth),
+    box-shadow var(--smooth),
+    color var(--quick);
+}
+.mail[data-night='true'] .aeris-panel {
+  --panel-error: #ffc0c9;
+}
+.aeris-panel > :is(.pref-body, .label-content) {
+  transition:
+    opacity var(--smooth) var(--ease-out),
+    scale var(--glide) var(--spring);
+}
+.aeris-panel:has(> .panel-confirm[open]:not([data-closing])) > :is(.pref-body, .label-content) {
+  opacity: 0.46;
+  scale: 0.982;
+}
+.aeris-panel :is(h2, h3, p) {
+  margin: 0;
+}
+.aeris-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: calc(var(--panel-pad) - 3px) var(--panel-pad) 16px;
+}
+.aeris-panel-head div {
+  min-width: 0;
+}
+.aeris-panel h2 {
+  color: var(--title);
+  font-size: 21px;
+  font-weight: 590;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+.aeris-panel-head p {
+  margin-top: 4px;
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mail .aeris-panel-head .ico {
+  margin-right: -6px;
+  color: var(--sub);
+}
+.mail .aeris-panel-head .ico svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.6;
+}
+.mail .aeris-panel-head .ico:hover {
+  color: var(--title);
+  background-color: var(--hover);
+}
+.aeris-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.aeris-panel-actions button {
+  flex: none;
+  min-width: 72px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: calc(var(--field-radius) - 2px);
+  font-weight: 510;
+}
+
+.mail .aeris-settings {
+  --pref-control: 288px;
+  --pref-tint: color-mix(in srgb, var(--focus) 62%, var(--sub));
+  --pref-handle: 0 1px 3px #172d4936;
+  --pref-bead: #fcfdff;
+  --pref-knob: 18px;
+  --pref-rail: 3px;
+  overflow: hidden;
+}
+.mail[data-night='true'] .aeris-settings {
+  --pref-bead: #edf6ff;
+  --pref-tint: color-mix(in srgb, var(--accent) 80%, var(--pane-wash));
+}
+.aeris-settings .pref-body {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--panel-height) - 2px);
+}
+.aeris-settings .pref-scroll {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--muted) transparent;
+  padding: 6px var(--panel-pad) calc(var(--panel-pad) - 2px);
+}
+.pref-scroll svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+  flex: none;
+}
+.pref-scroll :is(p, small) {
+  display: block;
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.pref-line,
+.pref-expand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 58px;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 480;
+}
+.pref-rule {
+  height: 1px;
+  margin-block: 8px;
+  background: linear-gradient(90deg, transparent, var(--hairline) 9% 91%, transparent);
+}
+.pref-line > :is(span, label):first-child {
+  flex: none;
+}
+.pref-line > label:first-child {
+  min-inline-size: 5em;
+}
+
+/* Native radio groups keep one tab stop and support the arrow keys. */
+.pref-choices,
+.pref-swatches {
+  display: grid;
+  position: relative;
+}
+.pref-choices label,
+.pref-swatches label {
+  display: grid;
+  position: relative;
+  min-width: 0;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.pref-choices input,
+.pref-swatches input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  z-index: 1;
+  cursor: pointer;
+}
+.pref-choices input:focus-visible + span,
+.pref-swatches label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.pref-swatches {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(8px, 2.2vw, 12px);
+  margin-bottom: 14px;
+}
+.pref-swatches label {
+  container-type: inline-size;
+  gap: 8px;
+  border-radius: var(--field-radius);
+}
+.pref-swatch {
+  position: relative;
+  border-radius: clamp(9px, 3vw, 13px);
+  /* A custom wallpaper adds a column without moving the controls below. */
+  height: clamp(40px, 11.2vw, 60px);
+  width: 100%;
+  outline: 1px solid transparent;
+  outline-offset: 3px;
+  transition:
+    outline-color var(--quick),
+    scale var(--smooth) var(--spring),
+    transform var(--smooth) var(--spring);
+}
+.pref-swatches input:active + .pref-swatch {
+  scale: 0.966;
+}
+.pref-swatch[data-background='plain'] {
+  background: #c4cbda;
+}
+.pref-swatch[data-background='plain'][data-night='true'] {
+  background: #293342;
+}
+.pref-swatch img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+.pref-caption {
+  position: relative;
+  justify-self: center;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--sub);
+  transition: color var(--quick);
+}
+.pref-caption svg {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  top: calc(50% - 7px);
+  left: calc(100% + 3px);
+  stroke-width: 2.4;
+  opacity: 0;
+  transform: scale(0.7);
+  transition:
+    opacity var(--quick),
+    transform var(--smooth) var(--spring);
+}
+.pref-swatches input:checked ~ .pref-caption {
+  color: var(--focus);
+  font-weight: 530;
+}
+.pref-swatches input:checked ~ .pref-caption svg {
+  transform: scale(1);
+  opacity: 1;
+}
+.pref-swatches input:checked ~ .pref-caption path {
+  animation: check-in var(--smooth) var(--ease-out) backwards;
+}
+/* Only narrow previews need an outline in place of the check. */
+@container (max-width: 60px) {
+  .pref-caption svg {
+    display: none;
+  }
+  .pref-swatches input:checked:not(:focus-visible) + .pref-swatch {
+    outline-color: var(--pref-tint);
+  }
+}
+/* One sliding tint on the panel; the radio group itself stays clear. */
+.pref-choices {
+  grid-template-columns: repeat(var(--pref-count), minmax(0, 1fr));
+  width: calc(var(--pref-count) * var(--pref-control) / 3);
+  padding: 3px;
+  --field-radius: 21px;
+  border-radius: var(--field-radius);
+}
+.pref-choices .pref-selection {
+  position: absolute;
+  pointer-events: none;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / var(--pref-count));
+  border-radius: calc(var(--field-radius) - 3px);
+  background-color: color-mix(in srgb, var(--accent) 9%, transparent);
+  translate: calc(100% * var(--pref-index)) 0;
+  transition:
+    translate var(--glide) var(--spring),
+    scale var(--smooth) var(--spring),
+    background-color var(--smooth);
+}
+.pref-choices:has(input:active) .pref-selection {
+  scale: 1.035 0.93;
+  transition-duration: var(--glide), var(--quick), var(--smooth);
+}
+.pref-choices label span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: calc(var(--field-radius) - 3px);
+  min-height: 34px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 450;
+  white-space: nowrap;
+  transition:
+    color var(--quick),
+    scale var(--smooth) var(--spring);
+}
+.pref-choices input:checked + span {
+  font-weight: 540;
+  color: var(--focus);
+}
+@media (forced-colors: active) {
+  .pref-choices input:checked + span,
+  .pref-swatches input:checked ~ .pref-caption {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+.pref-choices input:active + span {
+  scale: 0.95;
+}
+@media (hover: hover) {
+  .pref-swatches label:hover input:not(:checked) + .pref-swatch {
+    transform: translateY(-2px);
+  }
+  .pref-choices label:hover input:not(:checked) + span,
+  .pref-swatches label:hover .pref-caption {
+    color: var(--focus);
+  }
+}
+
+.mail .pref-expand,
+.mail .pref-weather {
+  border-radius: 9px;
+}
+.mail .pref-expand:active,
+.mail .pref-weather:active {
+  scale: 1;
+}
+.pref-weather small {
+  margin-top: 2px;
+}
+.pref-toggle {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 20px;
+  background-color: color-mix(in srgb, var(--sub) 29%, transparent);
+  transition: background-color var(--smooth);
+}
+.pref-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--pref-bead);
+  box-shadow: var(--pref-handle);
+  transform-origin: left;
+  transition:
+    translate var(--smooth) var(--spring),
+    scale var(--quick) var(--spring);
+}
+.pref-weather[aria-checked='true'] .pref-toggle {
+  background-color: color-mix(in srgb, var(--pref-tint) 78%, transparent);
+}
+.pref-weather[aria-checked='true'] .pref-toggle::after {
+  translate: 18px 0;
+  transform-origin: right;
+}
+.pref-weather:active .pref-toggle::after {
+  scale: 1.17 0.97;
+}
+.pref-range {
+  display: flex;
+  align-items: center;
+  width: var(--pref-control);
+  min-width: 0;
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.pref-range .pref-value {
+  flex: 0 0 70px;
+  min-height: 44px;
+  justify-content: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+  border-radius: var(--field-radius);
+}
+.pref-value[aria-disabled='true'] {
+  pointer-events: none;
+}
+.pref-value svg {
+  width: 12px;
+  height: 12px;
+  opacity: 0.65;
+  transition: opacity var(--quick), transform var(--smooth) var(--spring);
+}
+.pref-value[aria-disabled='true'] svg {
+  opacity: 0;
+  transform: rotate(-60deg) scale(0.75);
+}
+.pref-range input:is(:active, :focus-visible) + .pref-value,
+.pref-value:is(:hover, :focus-visible) {
+  color: var(--focus);
+}
+.pref-value:is(:hover, :focus-visible)[aria-disabled='false'] svg {
+  opacity: 1;
+  transform: rotate(-25deg);
+}
+.pref-range input {
+  appearance: none;
+  width: 100%;
+  height: 44px;
+  border-radius: var(--field-radius);
+  cursor: pointer;
+  /* A thumb-width background image follows the same travel as the native handle. */
+  --pref-track:
+    radial-gradient(circle 1.6px, color-mix(in srgb, var(--title) 65%, transparent) 65%, transparent)
+      var(--pref-tick) center / var(--pref-knob) 100% no-repeat,
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--pref-tint) 72%, transparent) var(--pref-progress),
+      var(--muted) var(--pref-progress)
+    );
+  --pref-drag: transform var(--smooth) var(--spring), box-shadow var(--smooth) var(--spring);
+}
+.pref-range input:active {
+  --pref-scale: 1.07;
+  --pref-ring: 0 0 0 3px var(--action);
+}
+.pref-range input::-webkit-slider-runnable-track {
+  height: var(--pref-rail);
+  background: var(--pref-track);
+  border-radius: 6px;
+}
+.pref-range input::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: calc((var(--pref-rail) - var(--pref-knob)) / 2);
+  width: var(--pref-knob);
+  height: var(--pref-knob);
+  border-radius: 50%;
+  background: var(--pref-bead);
+  box-shadow: var(--pref-handle), var(--pref-ring, 0 0 transparent);
+  transform: scale(var(--pref-scale, 1));
+  transition: var(--pref-drag);
+}
+.pref-range input::-moz-range-track {
+  height: var(--pref-rail);
+  background: var(--pref-track);
+  border-radius: 6px;
+}
+.pref-range input::-moz-range-thumb {
+  width: var(--pref-knob);
+  height: var(--pref-knob);
+  border-radius: 50%;
+  border: 0;
+  background: var(--pref-bead);
+  box-shadow: var(--pref-handle), var(--pref-ring, 0 0 transparent);
+  transform: scale(var(--pref-scale, 1));
+  transition: var(--pref-drag);
+}
+
+.pref-expand {
+  min-height: 44px;
+}
+.pref-expand svg {
+  color: var(--sub);
+  transition: transform var(--smooth) var(--spring);
+}
+.pref-expand[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.pref-advanced {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--smooth) var(--spring),
+    opacity var(--quick);
+  scroll-margin-block: 6px;
+}
+.pref-expand[aria-expanded='true'] + .pref-advanced {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition-duration: var(--smooth), var(--smooth);
+}
+.pref-expand[aria-expanded='true'] + .pref-advanced .pref-advanced-inner {
+  animation: panel-reveal var(--smooth) var(--ease-out);
+}
+.pref-advanced-inner {
+  min-height: 0;
+  overflow: hidden;
+  margin-inline: -5px;
+  padding-inline: 5px;
+}
+.pref-image-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.pref-image {
+  flex: none;
+  min-height: 40px;
+  padding-inline: 14px;
+  border-radius: 18px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--focus);
+}
+.pref-image img {
+  width: 24px;
+  height: 24px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.pref-scroll .pref-error {
+  color: var(--panel-error);
+}
+.pref-connection {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  margin: -8px 0 18px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--muted);
+  color: var(--sub);
+  font-size: 13px;
+}
+.pref-connection [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.pref-connection [role='status'] span {
+  border-inline-start: 1px solid var(--hairline);
+  padding-inline-start: 8px;
+  font-size: 12px;
+}
+.pref-connection [role='status']::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, currentColor 56%, transparent);
+  transition: background-color var(--smooth);
+}
+.pref-connection [data-online='true']::before {
+  background-color: #20866e;
+}
+.mail[data-night='true'] .pref-connection [data-online='true']::before {
+  background-color: #81d9c0;
+}
+.pref-connection button {
+  min-height: 44px;
+  padding-inline: 8px;
+  margin-inline-end: -8px;
+  font-weight: 500;
+  border-radius: 12px;
+}
+.pref-connection .pref-link {
+  color: var(--focus);
+}
+.aeris-settings:not([data-control-optics]) :is(.pref-connection button, .pref-default, .pref-image, .pref-data button):enabled:hover {
+  background-color: var(--search-hover);
+}
+.pref-account-error {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  padding-block: 4px;
+}
+.pref-default,
+.pref-data button {
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.pref-default {
+  padding-inline: 4px;
+  color: var(--focus);
+  outline-offset: -2px;
+}
+.pref-default svg {
+  animation: panel-reveal var(--smooth) var(--ease-out);
+  transition: transform var(--smooth) var(--spring);
+}
+.pref-default:hover .lucide-rotate-ccw {
+  transform: rotate(-40deg);
+}
+.pref-expand:hover,
+.pref-default:hover,
+.pref-image:hover,
+.pref-connection button:enabled:hover {
+  color: var(--title);
+}
+.pref-data {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+.pref-data h3 {
+  font-size: 14px;
+  font-weight: 480;
+}
+.pref-data p {
+  grid-column: 1 / -1;
+}
+.pref-data button {
+  color: color-mix(in srgb, var(--panel-error) 76%, var(--sub));
+}
+.pref-data button:hover {
+  color: var(--panel-error);
+}
+.mail .panel-confirm {
+  width: min(390px, calc(100vw - 32px));
+}
+.panel-warning {
+  padding: var(--panel-pad);
+  overflow-wrap: anywhere;
+}
+.panel-warning h2 {
+  font-size: 18px;
+}
+.panel-warning p {
+  margin: 10px 0 24px;
+  font-size: 14px;
+  color: var(--sub);
+  line-height: 1.75;
+  text-wrap: pretty;
+}
+@keyframes panel-reveal {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aeris-panel:has(> .panel-confirm[open]:not([data-closing])) > :is(.pref-body, .label-content),
+  .pref-choices:has(input:active) .pref-selection {
+    scale: 1;
+  }
+  .pref-range input {
+    --pref-drag: none;
+  }
+}
+@media (pointer: coarse) {
+  .mail .aeris-settings {
+    --pref-knob: 20px;
+    --pref-rail: 4px;
+  }
+  .pref-choices label span {
+    min-height: 40px;
+  }
+  .mail .aeris-panel .ico {
+    width: 44px;
+    height: 44px;
+  }
+  .aeris-panel-actions button,
+  .pref-image {
+    min-height: 44px;
+  }
+}
+@media (max-width: 400px) {
+  .aeris-panel-actions {
+    gap: 6px;
+  }
+  .aeris-panel-actions button {
+    min-width: 62px;
+    padding-inline: 12px;
+  }
+  .pref-choices svg {
+    display: none;
+  }
+  .pref-caption {
+    font-size: 12px;
+  }
+  .pref-line {
+    gap: 8px;
+  }
+  .pref-image {
+    padding-inline: 10px;
+  }
+}
+@media (max-height: 680px) {
+  .aeris-panel-head {
+    padding-block: 14px 8px;
+  }
+  .pref-line {
+    min-height: 50px;
+  }
+  .pref-swatch {
+    max-height: 46px;
+  }
+  .pref-rule {
+    margin-block: 6px;
+  }
+  .aeris-settings .pref-scroll {
+    padding-bottom: 16px;
+  }
+}
+.mail .pref-connection .pref-edit-connection {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-inline: -8px;
+}
+.pref-edit-connection span { color: var(--sub); font-size: 12px; }

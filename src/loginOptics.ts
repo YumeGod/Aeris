@@ -1,0 +1,547 @@
+import { advanceLight } from './hover.ts'
+import { fieldDrift } from './motion.ts'
+import { defaultBackground, defaultPreferences } from './model.ts'
+import { skyCrop, skyPhotos } from './appearance.ts'
+import { advanceTilt, entryTilt, glassWave, waveDuration } from './glassWave.ts'
+import { checkGlass, glassShaders, linkGlass } from './glassShaders.ts'
+import { frameBudget } from './frameBudget.ts'
+import { controlRole, focusAmount, formControls, lightStep, popupSurfaces, refractionPower, roleOf } from './controlOptics.ts'
+import { bindDrops, menuLens } from './menuLens.ts'
+import fragment from './login.frag?raw'
+
+// Include the emblem, server fields, port selector and both navigation controls.
+const capacity = 12
+const flowDuration = 750
+type Lens = { w: number; h: number; curve: number; focus: number }
+const formShader = [
+  '#define LENS_COUNT ' + capacity,
+  '#define FIELD_ROLE ' + controlRole.field + '.0',
+  '#define ACTION_ROLE ' + controlRole.action + '.0',
+  '#define EMBLEM_ROLE ' + controlRole.emblem + '.0',
+  glassShaders, fragment,
+].join('\n')
+
+function surfaceContext(canvas: HTMLCanvasElement, overlay: boolean) {
+  return canvas.getContext('webgl', {
+    alpha: overlay, premultipliedAlpha: false, antialias: false, depth: false, powerPreference: 'low-power',
+  })
+}
+
+const preparing = new WeakMap<HTMLCanvasElement, {
+  gl: WebGLRenderingContext
+  parallel: KHR_parallel_shader_compile | null
+  program: WebGLProgram
+}>()
+
+function prepare(canvas: HTMLCanvasElement, gl: WebGLRenderingContext) {
+  const parallel = gl.getExtension('KHR_parallel_shader_compile')
+  const program = linkGlass(gl, formShader)
+  const pending = { gl, parallel, program }
+  preparing.set(canvas, pending)
+  return pending
+}
+
+function photoSource(background: string) {
+  const photo = background === 'mist' || background === 'glow' || background === 'dusk' ? background : defaultBackground
+  return import.meta.env.BASE_URL + skyPhotos[photo]
+}
+
+// Compile and upload only public textures on one spare canvas. A popup
+// opened during warmup can claim the pending program without waiting.
+export function warmLayer(canvas: HTMLCanvasElement, background: string = defaultBackground) {
+  const gl = surfaceContext(canvas, true)
+  if (!gl || gl.isContextLost()) return
+  const pending = prepare(canvas, gl)
+  const sky = new Image(), water = new Image()
+  const ready = () => {
+    if (canvas.isConnected || preparing.get(canvas) !== pending || gl.isContextLost()) return
+    if (!sky.naturalWidth || !water.complete) return
+    const { parallel, program } = pending
+    if (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+      requestAnimationFrame(ready)
+      return
+    }
+    preparing.delete(canvas)
+    try {
+      const scene = build(gl, program, sky, water.naturalWidth ? water : sky, background, true)
+      cached.set(canvas, { background, scene })
+    } catch {
+      // The actual dialog still has the regular initialization and CSS fallback.
+    }
+  }
+  sky.onload = water.onload = water.onerror = ready
+  sky.src = photoSource(background)
+  water.src = import.meta.env.BASE_URL + 'aurora.svg'
+}
+
+function build(gl: WebGLRenderingContext, program: WebGLProgram, sky: HTMLImageElement, water: HTMLImageElement,
+  background: string, overlay: boolean) {
+  const buffer = gl.createBuffer()
+  const paneFrame = gl.createFramebuffer()
+  const paneTexture = gl.createTexture()
+  const textures: WebGLTexture[] = []
+  const dispose = () => {
+    textures.forEach(t => gl.deleteTexture(t))
+    gl.deleteFramebuffer(paneFrame)
+    gl.deleteTexture(paneTexture)
+    gl.deleteBuffer(buffer)
+    gl.useProgram(null)
+    gl.deleteProgram(program)
+  }
+  try {
+    if (!buffer || !paneFrame || !paneTexture) throw Error('WebGL initialization failed')
+    checkGlass(gl, program)
+    gl.useProgram(program)
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    const uniform = (name: string) => gl.getUniformLocation(program, name)
+    gl.uniform1f(uniform('power'), refractionPower)
+    const region = uniform('readRegion')
+    gl.uniform1i(uniform('overlay'), +overlay)
+    const edge = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), 2048)
+    // WebGL 1 requires power-of-two textures for the sky mipmaps.
+    function uploadImage(unit: number, image: HTMLImageElement) {
+      const upload = document.createElement('canvas')
+      upload.width = Math.min(edge, overlay ? 512 : unit === 0 ? 2048 : 1024)
+      upload.height = upload.width / 2
+      const context = upload.getContext('2d')
+      if (!context) throw Error('Texture upload unavailable')
+      context.drawImage(image, 0, 0, upload.width, upload.height)
+      gl.activeTexture(gl.TEXTURE0 + unit)
+      gl.bindTexture(gl.TEXTURE_2D, textures[unit])
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, upload)
+      upload.width = upload.height = 1
+      gl.generateMipmap(gl.TEXTURE_2D)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    }
+    function setSky(name: string, image: HTMLImageElement) {
+      gl.uniform1f(uniform('aurora'), +(name === 'aurora'))
+      gl.uniform1f(uniform('plain'), +(name === 'plain' || name === 'wallpaper'))
+      gl.uniform2f(uniform('palette'), +(name === 'mist'), +(name === 'dusk'))
+      uploadImage(0, image)
+      gl.activeTexture(gl.TEXTURE2)
+    }
+    for (const name of ['scenery', 'water']) {
+      const texture = gl.createTexture()
+      if (!texture) throw Error('Texture unavailable')
+      gl.uniform1i(uniform(name), textures.length)
+      textures.push(texture)
+    }
+    uploadImage(1, water)
+    setSky(background, sky)
+    gl.bindTexture(gl.TEXTURE_2D, paneTexture)
+    for (const key of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+      gl.texParameteri(gl.TEXTURE_2D, key, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    const below = uniform('below'), controlsPass = uniform('controlsPass')
+    let width = 0, height = 0
+    function render(w: number, h: number, scale: number) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, paneFrame)
+      if (width !== w || height !== h) {
+        width = w
+        height = h
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, paneTexture, 0)
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+          return false
+        }
+      }
+      // Let the moving pane adapt independently. The second pass keeps
+      // the small field rims and the button highlights at display density.
+      const pw = Math.max(1, Math.round(w * scale)), ph = Math.max(1, Math.round(h * scale))
+      gl.viewport(0, 0, pw, ph)
+      gl.uniform4f(region, pw / w, ph / h, (pw - .5) / w, (ph - .5) / h)
+      // Never bind the active render target as a sampler in the first pass.
+      gl.uniform1i(below, 0)
+      gl.uniform1i(controlsPass, 0)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
+      gl.uniform1i(below, 2)
+      gl.uniform1i(controlsPass, 1)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      return true
+    }
+    return {
+      setSky, glint: uniform('glintGain'), limits: uniform('limits[0]'),
+      drops: bindDrops(gl, program),
+      dispose, render, size: uniform('size'), crop: uniform('skyCrop'), gaze: uniform('gaze'), night: uniform('night'), dpr: uniform('dpr'),
+      pointer: uniform('pointer'), slip: uniform('slip'), presence: uniform('presence'),
+      tilt: uniform('tilt'), waveCenter: uniform('waveCenter'), travel: uniform('travel'), impact: uniform('impact'),
+      shell: uniform('shell'), pane: uniform('pane'), flow: uniform('flow'), bounds: uniform('bounds'),
+      lenses: uniform('lenses[0]'), profiles: uniform('profiles[0]'), count: uniform('count'),
+    }
+  } catch (err) {
+    dispose()
+    throw err
+  }
+}
+
+// A released surface keeps only the renderer and two public environment maps.
+// Pointer history, form geometry and event listeners belong to the old host.
+const cached = new WeakMap<HTMLCanvasElement, { background: string; scene: ReturnType<typeof build> }>()
+
+export function disposeLayer(layer: HTMLCanvasElement) {
+  const pending = preparing.get(layer)
+  pending?.gl.deleteProgram(pending.program)
+  preparing.delete(layer)
+  cached.get(layer)?.scene.dispose()
+  cached.delete(layer)
+}
+
+export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) {
+  const overlay = !!layer
+  const mail = host.closest<HTMLElement>('.mail') ?? host
+  let background = mail.dataset.background ?? defaultBackground
+  const glint = () => Number(mail.style.getPropertyValue('--interaction-light') || defaultPreferences.highlightStrength / 100)
+  const waveStrength = () => Number(mail.style.getPropertyValue('--wave-strength') || defaultPreferences.waveStrength)
+  const element = layer ?? host.querySelector<HTMLCanvasElement>('canvas.login-canvas')
+  const context = element && surfaceContext(element, overlay)
+  if (!element || !context) return { refresh() {}, destroy() {} }
+  const canvas = element, gl = context
+  const cursor = overlay && host.matches('dialog,.popover,.am-contacts') ? menuLens(host) : undefined
+  const events = new AbortController()
+  const { signal } = events
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const budget = frameBudget()
+  const sky = new Image(), water = new Image()
+  const profiles = new Float32Array(4 * capacity), boxes = new Float32Array(4 * capacity)
+  const limits = new Float32Array(2 * capacity)
+  const focus = new WeakMap<HTMLElement, number>()
+  const pulses: { start: number; direction: number }[] = []
+  // Carry only glass geometry through a form swap, never field values.
+  const live = new Map<string, Lens>()
+  let transit: { source: Map<string, Lens>; start?: number } | undefined
+  let scene: ReturnType<typeof build> | undefined
+  let shell: HTMLElement | null
+  let controls: HTMLElement[]
+  let frame = 0, last = 0, animated = false
+  let point: { x: number; y: number } | null = null
+  let press: { x: number; y: number; time: number } | undefined
+  let light: ReturnType<typeof advanceLight>
+  let tilt: ReturnType<typeof advanceTilt> = overlay ? undefined : entryTilt
+  let gazeX = 0, gazeY = 0
+  const theme = () => Number(mail.dataset.night === 'true')
+  let night = theme()
+
+  function refresh() {
+    if (frame || !scene || signal.aborted || document.hidden) return
+    frame = requestAnimationFrame(draw)
+  }
+  function layout() {
+    observer.disconnect()
+    observer.observe(host)
+    shell = host.querySelector<HTMLElement>('.login-shell')
+    controls = [...host.querySelectorAll<HTMLElement>(formControls)]
+      .filter(node => !overlay || node.closest(popupSurfaces) === host)
+    for (const node of [shell, ...controls]) if (node) observer.observe(node)
+    animated = true
+    refresh()
+  }
+  function draw(now: number) {
+    frame = 0
+    const u = scene
+    if (!u || gl.isContextLost()) return
+    if (overlay) {
+      const y = host.scrollTop + 'px'
+      if (canvas.style.top !== y) canvas.style.top = y
+    }
+    const stage = canvas.getBoundingClientRect()
+    const { width, height } = stage
+    if (!width || !height) return
+    const dt = Math.min(.05, last ? (now - last) / 1000 : 1 / 60)
+    last = now
+    const target = theme()
+    const step = lightStep(dt, !reduced.matches)
+    night += (target - night) * step
+    if (Math.abs(target - night) < .002) night = target
+    const local = point && { x: point.x - stage.left, y: point.y - stage.top }
+    light = reduced.matches ? undefined : advanceLight(light, local, dt)
+    const drift = reduced.matches ? 1 : 1 - Math.exp(-dt * 9)
+    const targetX = light?.tracking ? light.x / width - .5 : 0
+    const targetY = light?.tracking ? light.y / height - .5 : 0
+    gazeX += (targetX - gazeX) * drift
+    gazeY += (targetY - gazeY) * drift
+    gl.uniform2f(u.gaze, gazeX, gazeY)
+    tilt = reduced.matches ? undefined : advanceTilt(tilt, light?.slipX ?? 0, light?.slipY ?? 0, dt)
+    gl.uniform2f(u.tilt, tilt?.x ?? 0, tilt?.y ?? 0)
+
+    // Superpose the two travelling phases on a quick reversal. Neither
+    // changing direction nor releasing the pointer should reset the contour.
+    if (reduced.matches) pulses.length = 0
+    let fx = 0, fy = 0
+    for (let i = pulses.length - 1; i >= 0; --i) {
+      const { start, direction } = pulses[i]
+      const t = Math.max(0, (now - start) / flowDuration)
+      if (t >= 1) { pulses.splice(i, 1); continue }
+      const strength = Math.sin(Math.PI * t) ** 2
+      const phase = direction * (t - .5) * 5.6
+      fx += strength * Math.cos(phase)
+      fy += strength * Math.sin(phase)
+    }
+    const amplitude = Math.max(1, Math.hypot(fx, fy))
+    gl.uniform2f(u.flow, fx / amplitude, fy / amplitude)
+
+    // Carry geometry across the form swap. Opacity always comes from the
+    // current label so no bare glass buttons remain between the two forms.
+    if (transit && transit.start === undefined && !host.querySelector('.login-content[inert]')) transit.start = now
+    const progress = transit?.start === undefined ? 0 : Math.min(1, (now - transit.start) / 420)
+    if (progress === 1 || reduced.matches) transit = undefined
+    const carry = (1 - progress) ** 4
+    live.clear()
+    const fades = new Map<HTMLElement, number>()
+    function fade(node: HTMLElement | null): number {
+      if (!node || node === host) return 1
+      const known = fades.get(node)
+      if (known !== undefined) return known
+      const css = getComputedStyle(node)
+      const amount = node.hidden || css.display === 'none' || css.visibility === 'hidden'
+        ? 0 : Number(css.opacity) * fade(node.parentElement)
+      fades.set(node, amount)
+      return amount
+    }
+    let count = 0, left = width, right = 0, top = height, bottom = 0
+    let opacity = overlay ? 1 : 0, radius = 38, focusing = false
+    if (overlay) {
+      radius = parseFloat(getComputedStyle(host).borderTopLeftRadius) || 18
+      gl.uniform4f(u.shell, width / 2, height / 2, width / 2, height / 2)
+    }
+    const glide = cursor?.step(stage, dt, reduced.matches)
+    u.drops(glide)
+    const viewport = overlay && host.querySelector('.aeris-connect .connect-body, .pref-scroll')
+    const clip = viewport && viewport.getBoundingClientRect()
+    for (const control of [shell, ...controls]) {
+      if (count === capacity) break
+      // Hand the same selected surface to the moving pair while this strip
+      // is active. The other strips keep their single quiet, refracting cap.
+      if (!control || control === glide?.permanent) continue
+      const strip = control.classList.contains('pref-choices')
+      const node = strip ? control.querySelector<HTMLElement>('label:has(input:checked)') : control
+      if (!node) continue
+      const r = node.getBoundingClientRect()
+      if (overlay && (r.bottom < stage.top || r.top > stage.bottom)) continue
+      const clipped = clip && viewport && viewport.contains(node)
+      if (clipped && (r.bottom < clip.top || r.top > clip.bottom)) continue
+      const track = node.dataset.track
+      const from = track && transit?.source.get(track)
+      if (!r.width || !r.height || (!from && fade(node) < .001)) continue
+      const corner = getComputedStyle(node).borderTopLeftRadius
+      const scale = corner.endsWith('%') ? Math.min(r.width, r.height) / 100 :
+        Math.min(r.width / Math.max(1, node.offsetWidth), r.height / Math.max(1, node.offsetHeight))
+      const curve = Math.min(r.width / 2, r.height / 2, (parseFloat(corner) || 0) * scale)
+      const x = r.left - stage.left + r.width / 2, y = r.top - stage.top + r.height / 2
+      if (node === shell) {
+        gl.uniform4f(u.shell, x, y, r.width / 2, r.height / 2)
+        opacity = fade(node)
+        radius = curve
+      } else {
+        const amount = Math.min(1, fade(node) / (fade(shell?.parentElement ?? null) || 1))
+        const role = roleOf(node)
+        const focused = role === controlRole.field && node.matches(':focus-within')
+        const strength = focusAmount(focus.get(node) ?? 0, focused, step)
+        focus.set(node, strength)
+        if (strength !== +focused) focusing = true
+        const lens = { w: r.width / 2, h: r.height / 2, curve, focus: strength }
+        if (from) {
+          lens.w += fieldDrift(from.w - lens.w, 'halfWidth') * carry
+          lens.h += fieldDrift(from.h - lens.h, 'halfHeight') * carry
+          lens.curve = Math.min(lens.h, lens.w, curve + (from.curve - curve) * carry)
+          lens.focus += (from.focus - strength) * carry
+        }
+        if (track) live.set(track, lens)
+        if (overlay) {
+          limits[count * 2] = clipped ? clip.top - stage.top : -16
+          limits[count * 2 + 1] = clipped ? clip.bottom - stage.top : height + 16
+        }
+        boxes.set([x, y, lens.w, lens.h], 4 * count)
+        const entering = transit && !from && amount < 1 && role !== controlRole.emblem
+        // Attenuate only the final sample of controls embedded in a dialog.
+        const fieldGain = .16 + .42 * lens.focus * (1 - (glide?.alpha ?? 0))
+        const gain = strip ? .66 : overlay ? (role === controlRole.field ? fieldGain : .52) : 1
+        profiles.set([lens.curve, amount * gain, entering ? -role : role, lens.focus], 4 * count)
+        count++
+        left = Math.min(left, x - lens.w)
+        right = Math.max(right, x + lens.w)
+        top = Math.min(top, y - lens.h)
+        bottom = Math.max(bottom, y + lens.h)
+      }
+    }
+    // The dialog's transform changes its screen bounds every frame. Size
+    // both GPU targets to the layout box once and let the shader continue
+    // measuring the animated controls in viewport pixels.
+    const areaW = overlay ? canvas.clientWidth : width, areaH = overlay ? canvas.clientHeight : height
+    const pixels = areaW < 700 ? 1_250_000 : 2_800_000
+    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(pixels / (areaW * areaH)), 4096 / Math.max(areaW, areaH))
+    const w = Math.max(1, Math.round(areaW * ratio)), h = Math.max(1, Math.round(areaH * ratio))
+    if (canvas.width !== w) canvas.width = w
+    if (canvas.height !== h) canvas.height = h
+    gl.uniform2f(u.size, width, height)
+    gl.uniform2f(u.crop, ...skyCrop(width, height))
+    gl.uniform1f(u.dpr, Math.min(w / width, h / height))
+    gl.uniform1f(u.glint, glint())
+    gl.uniform1f(u.night, night)
+    gl.uniform2f(u.pointer, light?.x ?? 0, light?.y ?? 0)
+    gl.uniform2f(u.slip, light?.slipX ?? 0, light?.slipY ?? 0)
+    gl.uniform1f(u.presence, light?.presence ?? 0)
+    const elapsed = press ? now - press.time : Infinity
+    if (reduced.matches || elapsed >= waveDuration) press = undefined
+    const wave = glassWave(elapsed, !!press, waveStrength())
+    gl.uniform2f(u.waveCenter, (press?.x ?? 0) - stage.left, (press?.y ?? 0) - stage.top)
+    gl.uniform1f(u.travel, wave.travel)
+    gl.uniform1f(u.impact, wave.impact)
+    gl.uniform2f(u.pane, radius, opacity)
+    gl.uniform4f(u.bounds, left - 16, top - 16, right + 16, bottom + 16)
+    gl.uniform1i(u.count, count)
+    gl.uniform4fv(u.lenses, boxes)
+    gl.uniform4fv(u.profiles, profiles)
+    if (overlay) gl.uniform2fv(u.limits, limits)
+    const moving = light && (!light.tracking || light.presence < .998 || Math.hypot(light.slipX, light.slipY) > .003)
+    const opening = host.hasAttribute('data-opening') && host.dataset.opening !== 'false'
+    if (animated && !pulses.length && !opening) animated = (shell?.parentElement ?? host).getAnimations({ subtree: true }).some(a =>
+      (a.pending || a.playState === 'running') && Number(a.effect?.getComputedTiming().endTime) < 60_000)
+    const drifting = Math.abs(gazeX-targetX) + Math.abs(gazeY-targetY) > .001
+    const active = animated || pulses.length || press || tilt || moving || glide?.moving || focusing ||
+      drifting || target !== night || (opening && !reduced.matches)
+    const scale = active && !reduced.matches ? budget.scale(now, w * h) : 1
+    if (!u.render(w, h, scale)) return fallback()
+    if (overlay ? !host.hasAttribute('data-control-optics') : !host.classList.contains('login-optical')) {
+      // render() already checks framebuffer completeness on allocation.
+      // A synchronous getError here waits for the first two full draws.
+      if (gl.isContextLost()) return fallback()
+      if (overlay) host.setAttribute('data-control-optics', '')
+      else host.classList.add('login-optical')
+    }
+    if (active) refresh()
+    else {
+      budget.rest()
+      last = 0
+    }
+  }
+
+  function fallback() {
+    cancelAnimationFrame(frame)
+    frame = 0
+    scene?.dispose()
+    scene = undefined
+    if (overlay) host.removeAttribute('data-control-optics')
+    else host.classList.remove('login-optical')
+  }
+  let compiling = 0
+  function initialize() {
+    if (scene || signal.aborted || gl.isContextLost() || !sky.naturalWidth || !water.complete) return
+    try {
+      if (!preparing.has(canvas)) prepare(canvas, gl)
+      const { program, parallel } = preparing.get(canvas)!
+      if (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+        if (!compiling) compiling = requestAnimationFrame(() => { compiling = 0; initialize() })
+        return
+      }
+      preparing.delete(canvas)
+      scene = build(gl, program, sky, water.naturalWidth ? water : sky, background, overlay)
+      layout()
+    } catch (err) {
+      console.warn('Aeris control optics', err)
+      fallback()
+    }
+  }
+  function release() {
+    point = null
+    refresh()
+  }
+  function follow(event: PointerEvent) {
+    if (overlay && event.target instanceof Element && event.target.closest(popupSurfaces) !== host) return release()
+    cursor?.input(false, event)
+    refresh()
+    if (reduced.matches) return
+    point = { x: event.clientX, y: event.clientY }
+    if (event.type === 'pointerdown' && event.isPrimary && event.button === 0 && waveStrength()) {
+      press = { ...point, time: performance.now() }
+    }
+  }
+  const observer = new ResizeObserver(refresh)
+  const mutations = new MutationObserver(records => {
+    if (background !== (mail.dataset.background ?? defaultBackground)) loadSky()
+    const changed = records.find(record => record.attributeName === 'data-flow')?.target
+    if (changed instanceof HTMLElement && changed.matches('.login-shell, .login-add')) {
+      const mode = changed.dataset.flow
+      if (!reduced.matches && (mode === 'expand' || mode === 'return')) {
+        transit = { source: new Map(live) }
+        pulses.push({ start: performance.now(), direction: mode === 'expand' ? 1 : -1 })
+      }
+      animated = true
+    }
+    if (records.some(record => record.type === 'childList' || record.attributeName === 'class')) layout()
+    else refresh()
+  })
+  mutations.observe(host, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ['data-night', 'data-opening', 'data-flow', 'class', 'style', 'hidden', 'inert', 'aria-hidden',
+      'aria-selected', 'aria-pressed', 'data-active', 'data-navigating'] })
+  if (overlay) mutations.observe(mail, { attributeFilter: ['data-night', 'style', 'data-background'] })
+  for (const name of ['animationstart', 'transitionrun', 'transitionstart']) {
+    host.addEventListener(name, () => { animated = true; refresh() }, { signal })
+  }
+  for (const name of ['animationend', 'animationcancel', 'transitionend', 'transitioncancel'])
+    host.addEventListener(name, refresh, { signal })
+  host.addEventListener('pointermove', follow, { signal, passive: true })
+  host.addEventListener('click', event => { cursor?.commit(event.target); refresh() }, { signal, capture: true })
+  host.addEventListener('change', refresh, { signal })
+  host.addEventListener('keydown', () => { cursor?.input(true); refresh() }, { signal, capture: true })
+  host.addEventListener('focusin', e => {
+    if (e.target instanceof Element && e.target.matches(':focus-visible')) cursor?.input(true)
+  }, { signal })
+  host.addEventListener('focusin', refresh, { signal })
+  host.addEventListener('focusout', refresh, { signal })
+  host.addEventListener('pointerdown', follow, { signal, passive: true })
+  host.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') release() }, { signal })
+  host.addEventListener('pointerleave', release, { signal })
+  host.addEventListener('pointercancel', release, { signal })
+  host.addEventListener('scroll', refresh, { signal, capture: true, passive: true })
+  window.addEventListener('blur', release, { signal })
+  window.addEventListener('resize', refresh, { signal })
+  document.addEventListener('visibilitychange', release, { signal })
+  reduced.addEventListener('change', release, { signal })
+  canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); preparing.delete(canvas); fallback() }, { signal })
+  canvas.addEventListener('webglcontextrestored', initialize, { signal })
+  function loadSky() {
+    background = mail.dataset.background ?? defaultBackground
+    sky.src = photoSource(background)
+  }
+  const saved = cached.get(canvas)
+  if (saved && saved.background === background && !gl.isContextLost() && gl.getParameter(gl.CURRENT_PROGRAM)) {
+    cached.delete(canvas)
+    scene = saved.scene
+    layout()
+  } else if (saved) disposeLayer(canvas)
+  let loaded = scene ? background : ''
+  sky.onload = () => {
+    if (loaded === background) return
+    loaded = background
+    if (!scene) return initialize()
+    scene.setSky(background, sky)
+    refresh()
+  }
+  water.onload = water.onerror = initialize
+  loadSky()
+  water.src = import.meta.env.BASE_URL + 'aurora.svg'
+  return {
+    refresh,
+    destroy() {
+      events.abort()
+      cancelAnimationFrame(compiling)
+      if (!overlay) disposeLayer(canvas)
+      sky.onload = water.onload = water.onerror = null
+      observer.disconnect()
+      mutations.disconnect()
+      if (overlay && scene && loaded === background && !gl.isContextLost()) {
+        cached.set(canvas, { background, scene })
+        scene = undefined
+      }
+      fallback()
+    },
+  }
+}

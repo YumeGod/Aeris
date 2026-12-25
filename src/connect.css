@@ -1,0 +1,252 @@
+.mail .aeris-connect {
+  overflow: hidden;
+}
+.aeris-connect > form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--panel-height) - 2px);
+  margin: 0;
+}
+.aeris-connect .aeris-panel-head,
+.aeris-connect .aeris-panel-actions {
+  flex: none;
+}
+.account-form,
+.connect-body {
+  --field-radius: 21px;
+}
+.connect-body {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 4px var(--panel-pad);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+  font-size: 13px;
+  font-weight: 490;
+}
+.connect-identity {
+  display: grid;
+  grid-template-columns: 1.48fr 1fr;
+  gap: 12px;
+}
+.connect-identity > * {
+  min-width: 0;
+}
+.connect-body p,
+.connect-server-head span {
+  color: var(--sub);
+  font-size: 12.5px;
+  line-height: 1.65;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.connect-body #connect-help,
+.connect-body #connect-error {
+  margin-top: 6px;
+}
+.connect-body #connect-error {
+  color: var(--panel-error);
+  animation: panel-reveal var(--smooth) var(--ease-out);
+  scroll-margin-block: 12px;
+}
+.connect-body input,
+.connect-body select {
+  display: block;
+  width: 100%;
+  height: 44px;
+  min-width: 0;
+  padding-inline: 15px;
+  border-radius: var(--field-radius);
+  color: var(--title);
+  font-size: 14px;
+  font-weight: 420;
+  border: none;
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+  scroll-margin-block: 36px;
+}
+.connect-identity input,
+.connect-password {
+  margin-top: 6px;
+}
+.mail :is(.connect-body, .credential) input::placeholder {
+  color: var(--search-ink);
+  opacity: .9;
+}
+.mail :is(.connect-body, .credential) input:autofill {
+  -webkit-text-fill-color: var(--title);
+  transition: background-color 5000s, box-shadow var(--smooth), outline-color var(--quick);
+}
+.mail .connect-body :is(input, select):focus-visible {
+  outline: 1px solid transparent;
+}
+.mail .connect-body input[aria-invalid='true'] {
+  outline-color: color-mix(in srgb, var(--panel-error) 75%, transparent);
+}
+.connect-password {
+  position: relative;
+}
+.connect-password input {
+  padding-right: 48px;
+}
+.mail .connect-password .ico {
+  position: absolute;
+  inset: 2px 2px auto auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--field-radius);
+  outline-offset: -3px;
+  color: var(--sub);
+}
+.mail .connect-password .ico svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.7;
+}
+.mail .connect-password .ico:hover {
+  color: var(--focus);
+}
+.connect-servers {
+  display: grid;
+  gap: 9px;
+  border-top: 1px solid var(--muted);
+  padding-top: 14px;
+}
+.connect-server-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.connect-server-head h3 {
+  font-size: 14px;
+  font-weight: 500;
+}
+.connect-server {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 132px;
+  align-items: center;
+  gap: 8px;
+}
+.connect-server bdi {
+  overflow-wrap: anywhere;
+  color: var(--sub);
+  font-weight: 420;
+}
+.connect-port {
+  position: relative;
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+span.connect-port {
+  padding-inline-start: 13px;
+}
+.connect-port select {
+  appearance: none;
+  font: inherit;
+  color: var(--text);
+  padding-inline: 10px 22px;
+  cursor: pointer;
+}
+.connect-port svg {
+  position: absolute;
+  right: 7px;
+  top: calc(50% - 7px);
+  pointer-events: none;
+}
+.connect-policy {
+  display: flex;
+  gap: 8px;
+}
+.connect-policy svg {
+  margin-top: 2px;
+  flex: none;
+}
+.aeris-connect .aeris-panel-actions {
+  padding: 14px var(--panel-pad) var(--panel-pad);
+}
+.mail .aeris-connect .aeris-panel-actions button {
+  border-radius: 18px;
+  min-height: 44px;
+}
+.aeris-connect .aeris-panel-actions .panel-primary {
+  min-width: 124px;
+  font-size: 14.5px;
+  font-weight: 560;
+  letter-spacing: .035em;
+}
+.aeris-connect .panel-primary:disabled {
+  opacity: 0.85;
+}
+.aeris-connect .panel-primary svg {
+  animation: connect-spin 1s linear infinite;
+}
+@keyframes connect-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@container (max-width: 392px) {
+  .connect-identity {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .connect-server {
+    grid-template-columns: 1fr 132px;
+    row-gap: 4px;
+  }
+  .connect-server :is(input, bdi) {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  span.connect-port {
+    text-align: right;
+    padding-right: 5px;
+  }
+}
+@container (min-width: 393px) and (max-width: 425px) {
+  .mail .connect-identity input::placeholder {
+    font-size: 13px;
+  }
+}
+@media (pointer: coarse), (max-width: 685px) {
+  .mail .connect-body input,
+  .mail .account-form .credential input {
+    font-size: 16px;
+  }
+  .mail :is(.connect-body, .credential) input::placeholder { font-size: 14px; }
+  .mail .connect-identity input::placeholder { font-size: 13px; }
+  .mail .credential button,
+  .mail .connect-password .ico { width: 44px; height: 44px; }
+  .mail .connect-password .ico { inset: 0 0 0 auto; }
+}
+@media (forced-colors: active) {
+  .mail .credential,
+  .mail .connect-body :is(input:not(.register-address input), select, .register-address) {
+    outline: 1px solid ButtonText;
+  }
+  .mail .credential:focus-within,
+  .mail .connect-body :is(input:not(.register-address input), select, .register-address):focus-within {
+    outline: 2px solid Highlight;
+  }
+}
+@media (max-height: 460px) {
+  .mail .aeris-connect {
+    overflow: auto;
+  }
+  .aeris-connect > form {
+    max-height: none;
+  }
+  .connect-body {
+    overflow: visible;
+  }
+}
+.connect-fields:not([hidden]) { display: grid; gap: 16px; min-width: 0; }
+.connect-fields[hidden] { display: none; }
+.connect-second label input { margin-top: 7px; }
+.connect-second { animation: panel-reveal var(--smooth) var(--ease-out); }
+.connect-second bdi { color: var(--title); font-weight: 550; }

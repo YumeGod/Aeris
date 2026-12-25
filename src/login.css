@@ -1,0 +1,446 @@
+.mail.login-page {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  --login-edge: clamp(21px, 7vw, 42px);
+  --login-radius: 38px;
+}
+.login-canvas {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  pointer-events: none;
+  opacity: 0;
+}
+.login-optical .login-canvas { opacity: 1; }
+.login-scroll {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
+}
+.login-page[data-opening] .login-scroll {
+  /* Preserve the offset of a long, scrolled registration form on success. */
+  overflow: hidden;
+  pointer-events: none;
+}
+.login-frame {
+  width: min(424px, 100%);
+  margin: auto;
+  position: relative;
+  flex: none;
+}
+.mail .login-shell {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--login-radius);
+  --popup-surface: linear-gradient(135deg, var(--glass-side), transparent), color-mix(in srgb, var(--pane-wash) 32%, transparent);
+  box-shadow: var(--control-shadow), inset 0 -4px 6px -5px var(--crest), 0 22px 70px -12px #1d3b6430;
+  backdrop-filter: saturate(120%) blur(5px);
+}
+.login-center {
+  padding: clamp(30px,5.6vh,52px) var(--login-edge) clamp(26px,4.75vh,42px);
+  position: relative;
+  text-align: center;
+}
+.login-emblem {
+  position: relative;
+  display: grid;
+  width: 88px;
+  height: 88px;
+  margin: auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--pearl-glow);
+  box-shadow: var(--control-shadow), 0 10px 26px -12px #1f4b9566;
+}
+.login-emblem img {
+  filter: drop-shadow(0 5px 8px #3161ad38);
+  pointer-events: none;
+}
+.mail.login-optical :is(.login-shell, .login-emblem),
+:is(.mail.login-optical, .mail .login-add[data-control-optics])
+  :is(.login-provider, .flow-back, .account-form .login-go, .login-detail .flow-submit) {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+:is(.mail.login-optical, .mail .login-add[data-control-optics]) button.primary {
+  color: var(--title);
+}
+:is(.mail.login-optical, .mail .login-add[data-control-optics])
+  :is(.login-choice, .login-provider, .flow-back, .flow-submit)[data-glimmer]::before {
+  content: none;
+}
+.login-page h1 {
+  font: 585 41px/1.14 -apple-system, 'SF Pro Display', Arial, sans-serif;
+  color: var(--title);
+  letter-spacing: -.046em;
+  margin: 15px 0 6px;
+}
+.login-subtitle {
+  font-size: 15px;
+  font-weight: 440;
+  color: var(--sub);
+  letter-spacing: .04em;
+  margin: 0 0 31px;
+}
+.mail :is(.login-choice, .flow-submit):disabled { opacity: .68; }
+.mail .aeris-connect { text-align: left; }
+.login-error {
+  font-size: 13px;
+  color: var(--panel-error, var(--title));
+  margin: 15px auto 0;
+  max-width: 30em;
+}
+.flow-feedback { display: grid; grid-template-rows: 1fr; }
+.flow-feedback[inert] { grid-template-rows: 0fr; opacity: 0; }
+.flow-feedback > div { overflow: hidden; min-height: 0; }
+.mail .flow-feedback .flow-warning {
+  margin: 6px 0 0;
+  color: var(--panel-error);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.flow-feedback #connect-error { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .flow-feedback {
+    transition: grid-template-rows var(--smooth) var(--ease-out), opacity var(--quick) var(--ease-out);
+  }
+}
+/* Keep the panel at the same height across the return from OAuth. */
+.login-stage { position: relative; }
+.login-fields[inert] { visibility: hidden; }
+.login-verifying { position: absolute; inset: 0; display: grid; place-items: center; color: var(--focus); }
+.login-verifying svg { width: 34px; height: 34px; }
+.mail .login-cancel { margin: 9px auto 0; padding: 8px 12px; font-size: 13px; color: var(--focus); }
+.mail .login-add { width: min(414px, calc(100vw - 28px)); }
+@media (prefers-reduced-motion: no-preference) {
+  .login-page:not([data-opening]) .login-frame { animation: arrive .68s var(--ease-out) backwards; }
+  .login-busy { animation: aeris-sync 1.25s linear infinite; }
+  .mail[inert][data-arriving] :is(.heading, .dock, .list) {
+    animation: settle-in .54s var(--ease-out) .62s both;
+  }
+  @keyframes arrive {
+    from { opacity: 0; transform: translateY(14px) scale(.977); }
+  }
+  @keyframes settle-in {
+    from { opacity: 0; filter: blur(3px); }
+    to { opacity: 1; filter: none; }
+  }
+}
+@media(max-height: 640px) {
+  .login-center { padding-block: 18px; }
+  .login-emblem { width: 60px; height: 60px; }
+  .login-emblem img { width: 42px; height: 42px; }
+  .login-page h1 { font-size: 32px; margin: 8px auto 3px; }
+  .login-subtitle { margin-bottom: 16px; }
+}
+.account-form {
+  display: grid;
+  gap: 12px;
+}
+.mail .preview-note {
+  text-align: center;
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 16px 0 0;
+}
+.mail .credential {
+  display: grid;
+  align-items: center;
+  text-align: left;
+  cursor: text;
+  grid-template-columns: 17px minmax(0,1fr) fit-content(52%);
+  padding-inline: 15px 14px;
+  gap: 9px;
+  height: 44px;
+  border-radius: var(--field-radius);
+  font-size: 14px;
+  color: var(--search-ink);
+}
+.mail .credential:is(:focus-within, :hover) { color: var(--title); }
+.mail .credential > svg:first-child {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.8;
+  transition: color var(--quick), transform var(--smooth) var(--spring);
+}
+.mail .credential:focus-within > svg { color: var(--focus); transform: scale(1.06); }
+.mail .credential input {
+  font: inherit;
+  color: var(--title);
+  font-weight: 420;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  outline: none;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  border-radius: 12px;
+}
+.credential bdi {
+  font-size: 13px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.login-subtitle { overflow-wrap: anywhere; }
+.mail .credential button {
+  margin-right: -12px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--sub);
+}
+.mail .credential button:hover { background: var(--hover); color: var(--focus); }
+.credential button svg { width: 17px; height: 17px; stroke-width: 1.7; }
+.mail .account-form .login-go,
+.mail .login-detail .flow-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0 16px;
+  gap: 12px;
+  height: clamp(44px, 5.6dvh, 48px);
+  border-radius: 18px;
+  font-size: 14.5px;
+  font-weight: 560;
+  letter-spacing: .035em;
+  outline-offset: -1px;
+}
+.mail .account-form .login-go { margin-top: 5px; }
+.mail .login-detail .flow-submit { margin-top: 23px; }
+.mail :is(.login-go, .flow-submit) > svg { width: 19px; height: 19px; stroke-width: 1.9; }
+.login-providers {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 22px;
+}
+/* The rules give way to a label without moving either shortcut. */
+.login-providers::before,
+.login-providers::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, currentColor 84%, transparent);
+  color: var(--sub);
+  opacity: .22;
+  transition: opacity var(--smooth) var(--ease-out);
+}
+.login-providers::after { transform: scaleX(-1); }
+.mail .login-providers .login-provider {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--sub);
+  transition: transform var(--smooth) var(--spring), opacity var(--quick),
+    --shine-x var(--smooth) var(--ease-out), background-color var(--smooth);
+}
+.mail.login-page:not(.login-optical) .login-provider {
+  background:
+    radial-gradient(ellipse 52% 32% at var(--shine-x) 4%, var(--caustic), transparent),
+    radial-gradient(ellipse 49% 25% at calc(100% - var(--shine-x)) 98%, var(--fringe), transparent),
+    linear-gradient(145deg, var(--glass-side), transparent 62%, var(--glass-top)), var(--control-fill);
+  box-shadow: var(--control-shadow), inset 0 -2px 3px -2px var(--crest), 0 6px 11px -6px var(--pearl-shadow);
+}
+.login-provider > svg { width: 21px; height: 21px; }
+.login-provider[data-provider='microsoft'] > svg { width: 18px; height: 18px; }
+.login-provider > span {
+  position: absolute;
+  pointer-events: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: .01em;
+  opacity: 0;
+  transition: opacity var(--quick), translate var(--smooth) var(--ease-out);
+}
+.login-provider[data-provider='google'] > span { right: calc(100% + 14px); translate: 6px; }
+.login-provider[data-provider='microsoft'] > span { left: calc(100% + 14px); translate: -6px; }
+.mail .login-provider[aria-busy='true'] { opacity: 1; }
+@media (hover:hover) and (prefers-reduced-motion: no-preference) {
+  .mail .login-provider:enabled:hover { transform: translateY(-1.5px) scale(1.045); }
+  .mail .login-provider:enabled:active { transform: scale(.94); }
+}
+@media (min-width: 320px) {
+  .login-providers:has([data-provider='google']:is(:hover, :focus-visible, [aria-busy='true']))::before,
+  .login-providers:has([data-provider='microsoft']:is(:hover, :focus-visible, [aria-busy='true']))::after {
+    opacity: 0;
+  }
+  .login-providers .login-provider:is(:hover, :focus-visible, [aria-busy='true']) > span {
+    opacity: 1;
+    translate: 0;
+  }
+}
+.login-providers + .account-links { margin-top: 11px; }
+.account-links {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 17px 0 -8px;
+  gap: 12px;
+}
+.mail .account-links button {
+  color: var(--sub);
+  font-size: 13.5px;
+  font-weight: 500;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 22px;
+  transition: color var(--quick), background-color var(--quick), transform var(--smooth) var(--spring);
+}
+.mail .account-links button + button::before {
+  content: '';
+  width: 1px;
+  height: 12px;
+  background: currentColor;
+  opacity: .3;
+  position: absolute;
+  margin: 3px 0 0 -20px;
+}
+.mail .account-links button:hover { background: var(--hover); color: var(--title); }
+.mail .account-links button:active { transform: scale(.96); }
+.add-account-form { padding: 6px var(--panel-pad) var(--panel-pad); }
+.mail .login-add { text-align: left; }
+@media(max-width: 550px) {
+  .mail .credential { gap: 8px; padding-inline: 14px; }
+  .credential bdi { font-size: 12px; }
+  .account-links { gap: 4px; }
+  .mail .account-links button+button::before { margin-left: -16px; }
+}
+@media(max-height: 640px) {
+  .account-links { margin-top: 7px; }
+  .login-providers { margin-top: 14px; }
+  .login-providers + .account-links { margin-top: 5px; }
+}
+
+/* The same glass sheet follows each form's intrinsic size, even when an
+   invitation code, server preset, or localized validation message changes it. */
+.login-frame:has(.login-detail) { width: min(486px, 100%); }
+.login-frame:has([data-page='connect'] .connect-fields:first-child:not([hidden])) { width: min(528px, 100%); }
+.mail .login-add:has(.login-detail) { width: min(510px, calc(100vw - 28px)); }
+.login-center:not([data-page='login']) {
+  --mark-size: 52px;
+  padding: 25px clamp(21px, 6vw, 36px) 30px;
+}
+.login-center:not([data-page='login']) .login-emblem {
+  width: var(--mark-size);
+  height: var(--mark-size);
+  margin-bottom: 10px;
+}
+.login-center:not([data-page='login']) .login-emblem img { width: 69%; height: auto; }
+.login-content, .login-home { display: flow-root; }
+.login-detail {
+  --panel-error: #942f47;
+  position: relative;
+  text-align: left;
+  color: var(--text);
+}
+.mail[data-night='true'] .login-detail { --panel-error: #ffc1ce; }
+.login-inner .login-detail { padding: var(--panel-pad); }
+.flow-heading { text-align: center; margin-bottom: 22px; }
+.mail .flow-heading h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 580;
+  line-height: 1.35;
+  color: var(--title);
+  outline: none;
+}
+.mail .flow-heading p {
+  margin: 6px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mail .login-detail .flow-back {
+  position: absolute;
+  left: -6px;
+  top: calc(-10px - var(--mark-size) / 2 - 22px);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--sub);
+  border-radius: 50%;
+}
+.mail .login-inner .flow-heading { padding-inline: 40px; }
+.mail .login-inner .flow-heading h2 { font-size: 21px; }
+.mail .login-inner .flow-back { top: calc(var(--panel-pad) - 7px); left: calc(var(--panel-pad) - 8px); }
+.login-detail .connect-body {
+  padding: 0;
+  gap: 13px;
+  overflow: visible;
+  font-size: 13px;
+  font-weight: 500;
+}
+.login-detail .connect-fields:not([hidden]) { gap: 13px; }
+.login-detail .connect-second { animation: none; }
+.login-detail :is(p,h3) { margin: 0; }
+.login-detail .connect-password input { padding-right: 48px; }
+.login-detail .register-address {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin-top: 7px;
+  padding-right: 16px;
+  border-radius: var(--field-radius);
+  cursor: text;
+}
+.login-detail .register-address bdi {
+  max-width: 56%;
+  overflow-wrap: anywhere;
+  color: var(--sub);
+  font-weight: 450;
+  flex: none;
+}
+.mail .login-detail .register-address input {
+  background: none;
+  margin: 0;
+  box-shadow: none;
+  outline: none;
+}
+@media (hover:hover) and (prefers-reduced-motion: no-preference) {
+  .mail :is(.login-go, .flow-submit, .flow-back) svg { transition: translate var(--smooth) var(--spring); }
+  .mail .login-detail .flow-back:enabled:hover svg { translate: -2px; }
+  .mail :is(.login-go, .flow-submit):enabled:hover svg:not(.login-busy) { translate: 2px; }
+  .mail .login-detail .flow-back:enabled:hover { color: var(--focus); }
+}
+@media (max-width: 550px) {
+  .login-detail .connect-body, .login-detail .connect-fields:not([hidden]) { gap: 11px; }
+  .login-detail .connect-port select { padding-left: 10px; }
+  .login-detail .register-address bdi { font-size: 12px; }
+  .mail .flow-heading h2 { font-size: 22px; }
+}
+@media (max-height: 690px) {
+  .login-center:not([data-page='login']) { --mark-size: 44px; padding-block: 18px 22px; }
+  .login-center:not([data-page='login']) .flow-heading { margin-bottom: 14px; }
+  .mail .login-detail .flow-submit { margin-top: 16px; }
+  .login-detail .connect-body, .login-detail .connect-fields:not([hidden]) { gap: 10px; }
+}

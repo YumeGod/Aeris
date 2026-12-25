@@ -1,0 +1,390 @@
+import { randomBytes, createHash } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
+import ipaddr from 'ipaddr.js'
+import { connectMailbox, validMessageId } from './mail.mjs'
+import { createOAuth } from './oauth.mjs'
+import { createAccounts, loginOptions } from './accounts.mjs'
+import { manualIdentity, writeVault } from './hosted.mjs'
+
+const idle = 30 * 60 * 1000
+const sessionLife = 12 * 60 * 60 * 1000
+const field = (text, max) => typeof text === 'string' && text.length > 0 &&
+  text.length <= max && !/[\0-\x1f\x7f]/.test(text)
+const domain = /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z](?:[a-z\d-]{0,61}[a-z\d])?$/i
+const address = (s) => field(s, 254) && /^[\w.!#$%&'*+/=?^_`{|}~-]+@[^@]+$/.test(s) &&
+  domain.test(s.split('@')[1]) && !/(^\.|\.\.|\.@)/.test(s)
+function error(publicMessage, status = 400, code = 'INVALID') {
+  return Object.assign(new Error(publicMessage), { publicMessage, status, code })
+}
+function assert(valid, message = '请求参数不完整，请检查后重试。') {
+  if (!valid) throw error(message)
+}
+
+// Check all answers, then pin the connection to a checked IP. TLS still uses the
+// original DNS name for the server certificate and SNI.
+async function resolveHost(host, resolve) {
+  assert(field(host, 253) && domain.test(host), '请使用邮件服务器的完整域名。')
+  const answers = await resolve(host, { all: true })
+  assert(answers.length && answers.every(({ address }) => {
+    const ip = ipaddr.parse(address)
+    return ip.range() === 'unicast' && (ip.kind() === 'ipv4' || ip.match(ipaddr.parse('2000::'), 3))
+  }), '只能连接公网邮件服务器。')
+  return (answers.find(a => a.family === 4) ?? answers[0]).address
+}
+
+export async function settings(config, resolve = lookup) {
+  const { email, name, password, imapHost, smtpHost, imapPort, smtpPort } = config ?? {}
+  assert(field(password, 1024), '请检查邮箱地址、显示名称和授权码。')
+  return { ...await endpoints({ email, name, imapHost, smtpHost, imapPort, smtpPort }, resolve), password }
+}
+
+async function endpoints({ email, name, imapHost, smtpHost, imapPort, smtpPort }, resolve) {
+  assert(address(email) && field(name, 128), '请检查邮箱地址和显示名称。')
+  assert(imapPort === 993 && [465, 587].includes(smtpPort), '收信端口请使用 993，发信端口请使用 465 或 587。')
+  const [incoming, outgoing] = await Promise.all([resolveHost(imapHost, resolve), resolveHost(smtpHost, resolve)])
+  return { email, name, imapPort, smtpPort, imapHost: incoming, smtpHost: outgoing,
+    imapServername: imapHost, smtpServername: smtpHost }
+}
+
+function validatedDraft(draft) {
+  const { to, subject, body, inReplyTo, requestId, files } = draft ?? {}
+  assert(Array.isArray(to) && to.length > 0 && to.length <= 100 && to.every(address), '请检查收件人地址，每次最多发送给 100 人。')
+  assert(typeof subject === 'string' && (!subject || field(subject, 998)), '主题不能包含换行或超过 998 字符。')
+  assert(typeof body === 'string' && Buffer.byteLength(body) <= 2 * 1024 ** 2, '正文超过 2 MB。')
+  assert(field(requestId, 150) && /^[a-z0-9:-]+$/i.test(requestId))
+  assert(inReplyTo === undefined || field(inReplyTo, 998) && /^<[^<>\s]+>$/.test(inReplyTo))
+  assert(Array.isArray(files) && files.length <= 100, '每封邮件最多可添加 100 个附件。')
+  let bytes = 0
+  const attachments = files.map(file => {
+    const { name, type, base64 } = file ?? {}
+    assert(field(name, 255) && !/[\\/]/.test(name) && typeof type === 'string' &&
+      typeof base64 === 'string' && base64.length % 4 === 0 && !/[^A-Za-z0-9+/=]/.test(base64),
+      '附件名称或内容无效。')
+    bytes += Buffer.byteLength(base64, 'base64')
+    assert(bytes <= 20 * 1024 ** 2, '附件总大小不能超过 20 MB。')
+    return { name, base64, type: /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream' }
+  })
+  return { to: [...new Set(to)], subject, body, requestId, inReplyTo, files: attachments }
+}
+
+async function parse(req, max) {
+  if (Number(req.headers['content-length']) > max) throw error('请求体过大。', 413)
+  const parts = []
+  let size = 0
+  for await (const part of req) {
+    size += part.length
+    if (size > max) throw error('请求体过大。', 413)
+    parts.push(part)
+  }
+  try {
+    return JSON.parse(Buffer.concat(parts).toString())
+  } catch {
+    throw error('无效的请求。')
+  }
+}
+
+function reply(res, status, data) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+  })
+  res.end(JSON.stringify(data))
+}
+
+const expired = () => error('登录已过期，请重新登录。', 401, 'DISCONNECTED')
+const closed = async entry => {
+  entry.closing = true
+  await entry.queue
+  try { await entry.mail.close() } catch { /* the server may already have closed the stream */ }
+}
+
+// Reserve before contacting SMTP. A crash after DATA leaves an indeterminate
+// receipt. Only release a reservation when delivery definitely did not occur.
+const uncertain = () => error('服务器未确认上次投递结果，请先核对已发送，避免重复发送。', 409, 'SEND_UNKNOWN')
+const notSubmitted = new Set(['REJECTED', 'DISCONNECTED', 'AUTH', 'TOO_LARGE', 'INVALID_DRAFT', 'UNAVAILABLE'])
+async function deliver(entry, data, vault, account) {
+  const draft = validatedDraft(data)
+  const digest = createHash('sha256').update(JSON.stringify(draft)).digest('hex')
+  const sent = entry.sent
+  const previous = sent.get(draft.requestId)
+  if (previous) {
+    assert(previous.digest === digest, '这封草稿已有发送记录，请先查看已发送。')
+    if (previous.result) return previous.result
+    throw uncertain()
+  }
+  if (vault) {
+    const prior = vault.beginDelivery(account, draft.requestId, digest)
+    if (!prior.fresh) {
+      if (prior.result) return prior.result
+      throw uncertain()
+    }
+  }
+  let result
+  try {
+    result = await entry.mail.send(draft)
+  } catch (err) {
+    if (notSubmitted.has(err.code)) {
+      vault?.rejectDelivery(account, draft.requestId, digest)
+    } else {
+      sent.set(draft.requestId, { digest })
+      if (err.code !== 'SEND_UNKNOWN') throw uncertain()
+    }
+    throw err
+  } finally {
+    if (sent.size >= 200) sent.delete(sent.keys().next().value)
+  }
+  try {
+    vault?.finishDelivery(account, draft.requestId, digest, result)
+  } catch {
+    result = { ...result, warning: '邮件已提交，未能保存投递回执，请勿重复发送。' }
+  }
+  sent.set(draft.requestId, { digest, result })
+  return result
+}
+
+export function createMailApi({ connect = connectMailbox, resolve = lookup, hosted, provision, oauth = createOAuth({ clients: hosted?.clients }) } = {}) {
+  const secure = !!hosted?.origin
+  const managed = hosted?.policy && createAccounts({
+    policy: hosted.policy, vault: hosted.vault, oauth, address, provision,
+    open: async (profile, auth) => connect({ ...await endpoints(profile, resolve), ...auth }),
+  })
+  const sessions = new Map()
+  const attempts = new Map()
+  let connecting = 0
+  let largeRequests = 0
+  const limits = new Map()
+  function allowRequest(key, limit) {
+    const now = Date.now()
+    const prior = limits.get(key)
+    const item = prior?.until > now ? prior : { count: 0, until: now + 60_000 }
+    limits.set(key, item)
+    if (++item.count > limit) throw error('操作过于频繁，请稍后再试。', 429, 'RATE_LIMIT')
+  }
+
+  function prune() {
+    managed?.prune()
+    oauth.prune()
+    const now = Date.now()
+    for (const [key, session] of sessions) {
+      for (const [id, entry] of session.boxes) {
+        if (now - entry.last > idle || now - session.created > sessionLife) {
+          session.boxes.delete(id)
+          void closed(entry)
+        }
+      }
+      // Receipts survive re-authentication, without retaining a connection,
+      // credentials, draft text or files. Drop them at the session deadline.
+      const receipts = !hosted && [...session.receipts.values()].some(sent => sent.size)
+      if (!session.boxes.size && !session.pending && (!receipts || now - session.created > sessionLife))
+        sessions.delete(key)
+    }
+    for (const [ip, item] of limits) if (now > item.until) limits.delete(ip)
+    for (const [email, attempt] of attempts) if (now > attempt.until) attempts.delete(email)
+  }
+  const timer = setInterval(prune, 60_000)
+  timer.unref()
+  async function handle(req, res, next) {
+    if (!req.url.startsWith('/api/mail/')) return next()
+    let large = false
+    try {
+      const port = req.socket.localPort
+      const host = req.headers.host
+      const allowed = ['127.0.0.1', 'localhost'].some(h => host === h + ':' + port)
+      const origin = hosted?.origin ?? 'http://' + host
+      const op = req.url.slice('/api/mail/'.length)
+      const accountOp = ['account/login', 'account/create', 'account/link', 'account/update', 'account/authorize'].includes(op)
+      if (secure) {
+        if (origin !== 'https://' + host || req.headers['x-forwarded-proto'] !== 'https')
+          throw error('请求来源不正确。', 403)
+      } else if (!allowed || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
+        throw error('仅允许本机 Aeris 发起请求。', 403)
+      const ip = secure && req.headers['x-real-ip'] || req.socket.remoteAddress
+      if (hosted) {
+        allowRequest('all/' + ip, 360)
+        if (accountOp || ['connect', 'oauth/start', 'oauth/finish'].includes(op)) allowRequest('login/' + ip, 24)
+        if (op === 'account/create') allowRequest('create/' + ip, 5)
+      }
+      const callback = /^oauth\/(google|microsoft)\/callback(?:\?|$)/.exec(op)
+      if (req.method === 'GET' && callback) {
+        const location = oauth.callback(new URL(req.url, origin), callback[1])
+        res.writeHead(303, { Location: location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
+        return res.end()
+      }
+      if (req.method !== 'POST' || req.headers.origin !== origin ||
+          req.headers['x-aeris'] !== '1' || req.headers['content-type']?.split(';')[0] !== 'application/json')
+        throw error('请求来源不正确。', 403)
+      if (managed && op === 'connect') throw error('请使用账号密码登录或绑定已有邮箱。', 403)
+      assert((managed && accountOp) || ['connect', 'status', 'disconnect', 'sync', 'read', 'mutate', 'send', 'oauth/start', 'oauth/finish', 'bootstrap', 'vault/read', 'vault/save', 'logout'].includes(op))
+      prune()
+      const prefix = secure ? '__Host-aeris=' : 'aeris_' + port + '='
+      const flowPrefix = secure ? '__Host-aeris-flow=' : 'aeris_flow_' + port + '='
+      const attributes = secure ? '; Secure; HttpOnly; SameSite=Strict; Path=/' : '; HttpOnly; SameSite=Strict; Path=/api/mail/'
+      const cookie = key => req.headers.cookie?.split(/;\s*/).find(v => v.startsWith(key))?.slice(key.length)
+      const expireSession = () => {
+        sessions.delete(cookie(prefix))
+        res.setHeader('Set-Cookie', [prefix + attributes + '; Max-Age=0', flowPrefix + ((secure || managed) ? attributes : attributes + 'oauth/') + '; Max-Age=0'])
+      }
+      const binding = cookie(flowPrefix)
+      let session = sessions.get(cookie(prefix))
+      if (['send','vault/save','vault/read','read'].includes(op)) {
+        if (!session?.boxes.size) throw expired()
+        // Parsing a large message can temporarily require several times its
+        // wire size. Keep slow mail servers from accumulating queued uploads.
+        if (hosted) {
+          if (largeRequests >= 4) throw error('正在处理较大的邮件，请稍后再试。', 429, 'RATE_LIMIT')
+          large = true
+          largeRequests++
+        }
+      }
+      const data = await parse(req, op === 'send' ? 34 * 1024 ** 2 : op === 'vault/save' ? 36 * 1024 ** 2 : 8192)
+      if (session && sessions.get(cookie(prefix)) !== session) throw expired()
+      assert(data && typeof data === 'object' && !Array.isArray(data))
+      let id = data.account
+      if (op === 'bootstrap') return reply(res, 200, {
+        hosted: !!hosted,
+        ...(managed ? { login: loginOptions(hosted.policy) } : {}),
+        accounts: hosted && session ? [...session.boxes].map(([account, entry]) => ({ account, profile: entry.profile })) : [],
+        providers: hosted?.providers ?? ['google', 'microsoft'], domains: hosted?.allow ?? null,
+      })
+      if (op === 'logout') {
+        expireSession()
+        if (session) await Promise.all([...session.boxes.values()].map(closed))
+        return reply(res, 200, { connected: false })
+      }
+      if (op === 'oauth/start') {
+        if (hosted && (data.setup || !hosted.providers.includes(data.provider)))
+          throw error('请联系管理员开启此登录方式。', 403)
+        const browser = randomBytes(32).toString('hex')
+        const result = oauth.start(data, origin, port, browser)
+        if (result.url) res.setHeader('Set-Cookie', flowPrefix + browser + ((secure || managed) ? attributes : attributes + 'oauth/') + '; Max-Age=720')
+        return reply(res, 200, result)
+      }
+      const authorizing = op === 'oauth/finish'
+      if (!accountOp && !authorizing) assert(field(id, 80) && /^mail-[a-f\d-]{32,36}$/i.test(id))
+      if (op === 'connect' || authorizing || accountOp) {
+        if (connecting >= 4) throw error('正在连接其他邮箱，请稍后再试。', 429)
+        if (session && session.boxes.size >= 10 && !session.boxes.has(id) && op !== 'account/update')
+          throw error('同时连接的邮箱过多，请先断开不使用的邮箱。', 429)
+        function throttle(addr) {
+          assert(address(addr), '请检查邮箱地址。')
+          const attempt = attempts.get(addr) ?? { count: 0, until: Date.now() + 60_000 }
+          if (++attempt.count > 6) throw error('连接过于频繁，请稍后再试。', 429)
+          attempts.set(addr, attempt)
+        }
+        connecting++
+        if (session) session.pending++
+        try {
+          let profile, mail, addr, updated
+          if (managed) {
+            const result = await managed.authenticate(op, data, binding, session?.boxes.get(id), throttle)
+            if (result.enroll) return reply(res, 200, result)
+            ;({ id, profile, mail, updated } = result)
+            addr = profile.email.toLowerCase()
+          } else {
+            const identity = authorizing ? await oauth.finish(data.ticket, binding) : undefined
+            const manual = hosted && !identity ? manualIdentity(data.config, hosted.allow) : null
+            id = identity?.id ?? manual?.id ?? id
+            profile = identity?.profile ?? manual?.profile
+            addr = identity?.profile.email ?? data.config?.email?.toLowerCase?.()
+            throttle(addr)
+            const config = identity
+              ? { ...await endpoints(identity.profile, resolve), getAccessToken: identity.getAccessToken }
+              : await settings(data.config, resolve)
+            mail = await connect(config)
+          }
+          // A new upstream invalidates all older connections for this account.
+          if (updated) for (const active of sessions.values()) {
+            const prior = active.boxes.get(id)
+            if (active !== session && prior) {
+              active.boxes.delete(id)
+              void closed(prior)
+            }
+          }
+          if (res.destroyed || (session && sessions.get(cookie(prefix)) !== session)) {
+            await mail.close()
+            throw expired()
+          }
+          if (!session) {
+            const key = randomBytes(32).toString('hex')
+            session = { created: Date.now(), boxes: new Map(), receipts: new Map(), pending: 1 }
+            sessions.set(key, session)
+            res.setHeader('Set-Cookie', prefix + key + attributes)
+          }
+          const old = session.boxes.get(id)
+          const key = id + '/' + addr
+          const sent = session.receipts.get(key) ?? new Map()
+          session.receipts.set(key, sent)
+          // Finish an in-flight submission before the replacement can retry it.
+          const queue = old ? closed(old) : Promise.resolve()
+          session.boxes.set(id, { mail, profile, email: addr, queue, last: Date.now(), sent })
+          attempts.delete(addr)
+          return reply(res, 200, profile
+            ? { account: id, profile }
+            : { connected: true })
+        } finally {
+          connecting--
+          if (session) session.pending--
+        }
+      }
+      const entry = session?.boxes.get(id)
+      if (op === 'status') return reply(res, 200, { connected: !!entry, email: entry?.email })
+      if (op === 'disconnect') {
+        session?.boxes.delete(id)
+        if (hosted && session && !session.boxes.size) expireSession()
+        if (entry) await closed(entry)
+        return reply(res, 200, { connected: false })
+      }
+      if (!entry || data.email?.toLowerCase?.() !== entry.email) throw expired()
+      entry.last = Date.now()
+      if (op === 'vault/read' || op === 'vault/save') {
+        if (!hosted) throw error('未启用账户存储。', 404)
+        return reply(res, 200, op === 'vault/read' ? hosted.vault.read(id) : writeVault(hosted.vault, id, data))
+      }
+      if (hosted && op === 'send') allowRequest('send/' + id, 15)
+      const task = entry.queue.then(async () => {
+        if (entry.closing) throw expired()
+        if (op === 'sync') {
+          assert(Number.isInteger(data.limit) && data.limit >= 1 && data.limit <= 500)
+          return entry.mail.sync(data.limit)
+        }
+        if (op === 'send') return deliver(entry, data.draft, hosted?.vault, id)
+        assert(validMessageId(data.id))
+        if (op === 'read') return entry.mail.read(data.id)
+        const patch = data.patch ?? {}
+        const keys = Object.keys(patch)
+        assert(keys.length === 1 && (['unread', 'starred'].includes(keys[0]) && typeof patch[keys[0]] === 'boolean' ||
+          keys[0] === 'purge' && patch.purge === true && data.id.startsWith('trash:') ||
+          keys[0] === 'folder' && ['inbox', 'sent', 'trash', 'archive'].includes(patch.folder)))
+        return entry.mail.mutate(data.id, patch)
+      })
+      entry.queue = task.then(() => {}, () => {})
+      try {
+        reply(res, 200, await task)
+      } catch (e) {
+        if (e.code === 'DISCONNECTED' && session.boxes.get(id) === entry) {
+          session.boxes.delete(id)
+          void closed(entry)
+        }
+        throw e
+      }
+    } catch (err) {
+      const fallback = req.url.endsWith('/connect') ? '连接失败，请检查授权码与服务器设置。' : '邮件服务器暂时无法响应，请稍后重试。'
+      if (!res.headersSent && !res.destroyed) reply(res, err.publicMessage ? err.status || 502 : 502, {
+        error: err.publicMessage || fallback, code: err.publicMessage ? err.code : 'UNAVAILABLE',
+      })
+    } finally {
+      if (large) largeRequests--
+    }
+  }
+  handle.close = async () => {
+    clearInterval(timer)
+    managed?.close()
+    oauth.close()
+    const entries = [...sessions.values()].flatMap(s => [...s.boxes.values()])
+    sessions.clear()
+    await Promise.all(entries.map(closed))
+  }
+  return handle
+}

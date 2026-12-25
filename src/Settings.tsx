@@ -1,0 +1,574 @@
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
+import {
+  Check,
+  ChevronDown,
+  Image as ImageIcon,
+  Monitor,
+  Moon,
+  RotateCcw,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { Icon } from './Controls'
+import { dismissDialog, useDialog } from './dialog'
+import { defaultPreferences, type Mailbox, type Preferences } from './model'
+import './settings.css'
+
+interface SettingsProps {
+  account: Mailbox
+  night: boolean
+  onChange: (next: Preferences) => void
+  onClose: () => void
+  canEditConnection: boolean
+  onConnect: () => void
+  onDisconnect: () => Promise<void>
+  hosted: boolean
+  onLogout: () => Promise<void>
+  onRemove: () => Promise<void>
+  connected?: boolean
+}
+
+/** Keep the editor mounted underneath and the destructive action out of initial focus. */
+export function PanelConfirmation({
+  className,
+  title,
+  children,
+  action,
+  onConfirm,
+  onDismiss,
+}: {
+  className: string
+  title: ReactNode
+  children: ReactNode
+  action: string
+  onConfirm: () => void
+  onDismiss: () => void
+}) {
+  const panel = useRef<HTMLDialogElement>(null)
+  const heading = useId()
+  const description = useId()
+  useDialog(panel)
+
+  function dismiss(confirmed = false) {
+    dismissDialog(panel.current, () => {
+      panel.current?.close()
+      if (confirmed) onConfirm()
+      onDismiss()
+    })
+  }
+
+  return (
+    <dialog
+      ref={panel}
+      className={'aeris-panel liquid-surface panel-confirm ' + className}
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby={heading}
+      aria-describedby={description}
+      onCancel={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        dismiss()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) dismiss()
+      }}
+    >
+      <div className="panel-warning">
+        <h2 id={heading}>{title}</h2>
+        <p id={description}>{children}</p>
+        <div className="aeris-panel-actions">
+          <button type="button" onClick={() => dismiss()}>
+            取消
+          </button>
+          <button type="button" className="panel-danger" onClick={() => dismiss(true)}>
+            {action}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+function Choice<T extends string>({
+  label,
+  choices,
+  value,
+  onSelect,
+}: {
+  label: string
+  choices: [T, string, ReactNode?][]
+  value: T
+  onSelect: (value: T) => void
+}) {
+  return (
+    <div className="pref-line">
+      <span>{label}</span>
+      <div
+        className="pref-choices"
+        role="radiogroup"
+        aria-label={label}
+        style={
+          {
+            '--pref-count': choices.length,
+            '--pref-index': choices.findIndex(([key]) => key === value),
+          } as CSSProperties
+        }
+      >
+        <i className="pref-selection" aria-hidden />
+        {choices.map(([key, name, glyph]) => (
+          <label key={key}>
+            <input
+              type="radio"
+              name={label}
+              value={key}
+              checked={value === key}
+              onChange={() => onSelect(key)}
+            />
+            <span>
+              {glyph}
+              {name}
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const glassSettings = [
+  ['transparency', '玻璃透明度', 0.2],
+  ['blur', '模糊程度', 0.2],
+  ['waveStrength', '点击水波', 1],
+  ['highlightStrength', '动态高光', 1],
+] as const
+
+function Slider({
+  label,
+  value,
+  defaultValue,
+  onChange,
+  min = 0,
+  max = 100,
+  step = 1,
+  unit = '%',
+}: {
+  label: string
+  value: number
+  defaultValue: number
+  onChange: (value: number) => void
+  min?: number
+  max?: number
+  step?: number
+  unit?: string
+}) {
+  const id = useId()
+  const progress = (n: number) => ((n - min) / (max - min)) * 100 + '%'
+  const current = Math.round(value * 10) / 10
+  const isDefault = current === defaultValue
+  const spokenUnit = unit === ' px' ? ' 像素' : unit
+  return (
+    <div className="pref-line">
+      <label htmlFor={id}>{label}</label>
+      <span className="pref-range">
+        <input
+          id={id}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={current}
+          aria-label={label}
+          aria-valuetext={current + spokenUnit}
+          onChange={(e) => onChange(e.currentTarget.valueAsNumber)}
+          style={{
+            '--pref-progress': progress(current),
+            '--pref-tick': progress(defaultValue),
+          } as CSSProperties}
+        />
+        <button
+          type="button"
+          className="pref-value"
+          aria-label={`将${label}恢复为默认值 ${defaultValue}${spokenUnit}`}
+          title={`默认值 ${defaultValue}${unit}${isDefault ? '' : '，轻点恢复'}`}
+          aria-disabled={isDefault}
+          tabIndex={isDefault ? -1 : 0}
+          onClick={() => !isDefault && onChange(defaultValue)}
+        >
+          <RotateCcw aria-hidden />
+          {current}{unit}
+        </button>
+      </span>
+    </div>
+  )
+}
+
+export function Settings({
+  account,
+  night,
+  onChange,
+  onClose,
+  canEditConnection,
+  onConnect,
+  onDisconnect,
+  onRemove,
+  hosted,
+  onLogout,
+  connected,
+}: SettingsProps) {
+  const prefs = account.prefs
+  const provider = account.remote && 'provider' in account.remote ? account.remote.provider : undefined
+  const service = provider === 'google' ? 'Google' : provider === 'microsoft' ? 'Microsoft' : undefined
+  const panel = useRef<HTMLDialogElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const imageButton = useRef<HTMLButtonElement>(null)
+  const advanced = useRef<HTMLDivElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [pending, setPending] = useState<'disconnect' | 'remove'>()
+  const [failure, setFailure] = useState<{ action: 'disconnect' | 'remove'; message: string }>()
+  const [restored, setRestored] = useState(false)
+  const [wallError, setWallError] = useState('')
+  const [thumbnail, setThumbnail] = useState('')
+  const request = useRef(0)
+  const latest = useRef(prefs)
+  useDialog(panel)
+
+  useLayoutEffect(() => {
+    latest.current = prefs
+  }, [prefs])
+  useLayoutEffect(() => {
+    if (failure) panel.current?.querySelector('.pref-account-error')?.scrollIntoView({ block: 'nearest' })
+  }, [failure])
+  useLayoutEffect(() => {
+    return () => {
+      request.current++
+    }
+  }, [account.id])
+
+  useLayoutEffect(() => {
+    const url = prefs.wallpaper ? URL.createObjectURL(prefs.wallpaper) : ''
+    setThumbnail(url)
+    return () => {
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [prefs.wallpaper])
+
+  useEffect(() => {
+    if (!restored) return
+    const timer = window.setTimeout(() => setRestored(false), 1800)
+    return () => window.clearTimeout(timer)
+  }, [restored])
+
+  useLayoutEffect(() => {
+    if (expanded && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      advanced.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [expanded])
+
+  function apply(patch: Partial<Preferences>) {
+    setRestored(false)
+    if ('background' in patch) {
+      request.current++
+      setWallError('')
+    }
+    onChange({ ...latest.current, ...patch })
+  }
+
+  async function changeAccount(action: 'disconnect' | 'remove') {
+    const run = action === 'disconnect' ? onDisconnect : hosted ? onLogout : onRemove
+    if (pending) return
+    if (action === 'remove') request.current++
+    setPending(action)
+    setFailure(undefined)
+    try {
+      await run()
+    } catch (error) {
+      setFailure({ action, message: (error instanceof Error && error.message) || '操作失败，请稍后重试。' })
+    } finally {
+      setPending(undefined)
+    }
+  }
+
+  async function chooseImage(file: File) {
+    const id = ++request.current
+    const url = URL.createObjectURL(file)
+    try {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      if (id === request.current) apply({ wallpaper: file, background: 'wallpaper' })
+    } catch {
+      if (id === request.current) setWallError('无法打开这张图片，请换一张 JPG、PNG 或 WebP 图片。')
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+
+  const backgrounds: [Preferences['background'], string][] = [
+    ['glow', '雨霁'],
+    ['aurora', '水光'],
+    ['mist', '烟雨'],
+    ['dusk', '晚汐'],
+    ['plain', '纯色'],
+  ]
+  if (prefs.wallpaper) backgrounds.push(['wallpaper', '自定'])
+
+  return (
+    <dialog
+      className="aeris-panel liquid-surface aeris-settings"
+      ref={panel}
+      aria-labelledby="pref-title"
+      aria-describedby="pref-account"
+      onCancel={(e) => {
+        e.preventDefault()
+        if (!pending) onClose()
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        if (!pending && e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div className="pref-body">
+        <header className="aeris-panel-head">
+          <div>
+            <h2 id="pref-title">设置</h2>
+            <p id="pref-account">
+              {account.label} · {account.email}
+            </p>
+          </div>
+          <Icon label="关闭设置" icon={X} onClick={onClose} disabled={!!pending} />
+        </header>
+        <div className="pref-scroll">
+          <section className="pref-connection" aria-label="邮箱账户">
+            <span role="status" data-online={connected}>
+              {connected === undefined ? '正在检查连接…' : connected ? '已连接' : '已断开'}
+              {service && <span>{service}</span>}
+            </span>
+            {connected && (
+              <button type="button" disabled={!!pending} onClick={() => void changeAccount('disconnect')}>
+                {pending === 'disconnect' ? '正在断开…' : hosted ? '退出此账户' : '断开连接'}
+              </button>
+            )}
+            {canEditConnection && <button type="button" className="pref-link pref-edit-connection" disabled={!!pending} onClick={onConnect}>
+              修改邮箱连接 <span>IMAP / SMTP</span>
+            </button>}
+            {!canEditConnection && connected === false && (
+              <button type="button" className="pref-link" disabled={!!pending} onClick={onConnect}>
+                重新连接
+              </button>
+            )}
+            {failure?.action === 'disconnect' && (
+              <p role="alert" className="pref-error pref-account-error">
+                {failure.message}
+              </p>
+            )}
+          </section>
+          <div className="pref-swatches" role="radiogroup" aria-label="背景">
+            {backgrounds.map(([background, name]) => (
+              <label key={background}>
+                <input
+                  type="radio"
+                  name="background"
+                  value={background}
+                  checked={prefs.background === background}
+                  onChange={() => apply({ background })}
+                />
+                <span className="pref-swatch" data-background={background} data-night={night}>
+                  {background === 'wallpaper' && thumbnail && <img src={thumbnail} alt="" />}
+                </span>
+                <span className="pref-caption">
+                  {name}
+                  <Check aria-hidden />
+                </span>
+              </label>
+            ))}
+          </div>
+          <Choice<Preferences['theme']>
+            label="主题"
+            value={prefs.theme}
+            choices={[
+              ['light', '浅色', <Sun />],
+              ['dark', '深色', <Moon />],
+              ['system', '跟随系统', <Monitor />],
+            ]}
+            onSelect={(theme) => apply({ theme })}
+          />
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.rain}
+            className="pref-line pref-weather"
+            aria-label="微雨"
+            aria-describedby="pref-rain-description"
+            onClick={() => apply({ rain: !prefs.rain })}
+          >
+            <span>
+              微雨<small id="pref-rain-description">读信和写信时自动停雨</small>
+            </span>
+            <span className="pref-toggle" aria-hidden />
+          </button>
+          <div className="pref-rule" />
+          <Slider
+            label="正文字号"
+            min={14}
+            max={22}
+            unit=" px"
+            defaultValue={defaultPreferences.fontSize}
+            value={prefs.fontSize}
+            onChange={(fontSize) => apply({ fontSize })}
+          />
+          <Choice<Preferences['density']>
+            label="列表密度"
+            value={prefs.density}
+            choices={[
+              ['comfortable', '舒适'],
+              ['compact', '紧凑'],
+            ]}
+            onSelect={(density) => apply({ density })}
+          />
+          <div className="pref-rule" />
+          <button
+            type="button"
+            className="pref-expand"
+            aria-expanded={expanded}
+            aria-controls="pref-advanced"
+            onClick={() => setExpanded(!expanded)}
+          >
+            高级外观 <ChevronDown />
+          </button>
+          <div
+            id="pref-advanced"
+            className="pref-advanced"
+            ref={advanced}
+            inert={!expanded}
+            onTransitionEnd={(event) => {
+              if (
+                expanded &&
+                event.target === event.currentTarget &&
+                event.propertyName === 'grid-template-rows' &&
+                !event.currentTarget.contains(document.activeElement) &&
+                !event.currentTarget.matches(':active')
+              ) {
+                event.currentTarget.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+              }
+            }}
+          >
+            <div className="pref-advanced-inner">
+              <div className="pref-line pref-wallpaper">
+                <span>自定义壁纸</span>
+                <div className="pref-image-actions">
+                  <input
+                    type="file"
+                    aria-label="选择壁纸"
+                    accept="image/*"
+                    hidden
+                    ref={input}
+                    onChange={(e) => {
+                      const file = e.currentTarget.files?.[0]
+                      e.currentTarget.value = ''
+                      if (file) void chooseImage(file)
+                    }}
+                  />
+                  <button
+                    type="button"
+                    ref={imageButton}
+                    className="pref-image"
+                    onClick={() => input.current?.click()}
+                  >
+                    {thumbnail ? <img src={thumbnail} alt="" /> : <ImageIcon />}
+                    {prefs.wallpaper ? '更换图片' : '选择图片'}
+                  </button>
+                  {prefs.wallpaper && (
+                    <Icon
+                      icon={Trash2}
+                      className="trash-action"
+                      label="移除壁纸"
+                      onClick={() => {
+                        apply({
+                          wallpaper: undefined,
+                          background: prefs.background === 'wallpaper' ? defaultPreferences.background : prefs.background,
+                        })
+                        imageButton.current?.focus()
+                      }}
+                    />
+                  )}
+                </div>
+              </div>
+              {wallError && (
+                <p className="pref-error" role="alert">
+                  {wallError}
+                </p>
+              )}
+              {glassSettings.map(([key, label, step]) => (
+                <Slider
+                  key={key}
+                  label={label}
+                  value={prefs[key]}
+                  step={step}
+                  defaultValue={defaultPreferences[key]}
+                  onChange={(value) => apply({ [key]: value })}
+                />
+              ))}
+              <button
+                type="button"
+                className="pref-default"
+                aria-live="polite"
+                onClick={() => {
+                  request.current++
+                  setWallError('')
+                  setRestored(true)
+                  onChange({ ...defaultPreferences })
+                }}
+              >
+                {restored ? (
+                  <>
+                    <Check /> 已恢复默认外观
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw /> 恢复默认外观
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+          <div className="pref-rule" />
+          <section className="pref-data" aria-label="账户数据">
+            <h3>{hosted ? '登录管理' : '本地数据'}</h3>
+            <button type="button" disabled={!!pending} onClick={() => setConfirming(true)}>
+              {pending === 'remove' ? '正在处理…' : hosted ? '退出所有账户' : '移除本机账户'}
+            </button>
+            <p>{hosted ? '退出会结束当前浏览器的会话。已绑定的邮箱和保存的草稿、标签、外观会保留。' : '断开连接会清除本次会话的登录凭据。已缓存的邮件、附件和草稿会保留在本机。'}</p>
+            {failure?.action === 'remove' && (
+              <p role="alert" className="pref-error pref-account-error">
+                {failure.message}
+              </p>
+            )}
+          </section>
+        </div>
+      </div>
+      {confirming && (
+        <PanelConfirmation
+          className="pref-confirm"
+          title={hosted ? '退出所有邮箱？' : '从本机移除此账户？'}
+          action={hosted ? '确认退出' : '确认移除'}
+          onDismiss={() => setConfirming(false)}
+          onConfirm={() => void changeAccount('remove')}
+        >
+          {hosted ? '此浏览器中的所有邮箱都将退出。再次使用时需要重新登录。' : <>将清除 <bdi>{account.email}</bdi>{' '}
+          在本机的邮件缓存、草稿、附件、标签和设置。未发送的草稿无法恢复，服务器上的邮件不会受到影响。</>}
+        </PanelConfirmation>
+      )}
+    </dialog>
+  )
+}

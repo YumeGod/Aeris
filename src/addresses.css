@@ -1,0 +1,255 @@
+/* Keep the disclosure arrow visible when a long recipient is abbreviated. */
+.mail .reading .address small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.address small > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.address small > :not(:first-child) {
+  flex: none;
+}
+.mail .address[aria-expanded='true'] small {
+  color: var(--focus);
+}
+
+/* The rail starts underneath the sender's portrait. There is no nested card. */
+.envelope-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  container-type: inline-size;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--smooth) var(--ease-out),
+    opacity var(--quick);
+}
+.envelope-wrap[aria-hidden='true'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.routing-inner {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.routing {
+  --line: 35px;
+  --gutter: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 2px;
+  isolation: isolate;
+  position: relative;
+  margin: 3px 8px clamp(16px, 3.5cqw, 24px) 0;
+  padding-left: 55px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  transition: transform var(--smooth) var(--ease-out);
+}
+.envelope-wrap[aria-hidden='true'] .routing {
+  transform: translateY(-6px);
+}
+.routing::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 21px;
+  width: 1px;
+  background: linear-gradient(transparent, var(--hairline) 16% 78%, transparent);
+  box-shadow: 1px 0 var(--glass-side);
+}
+.routing-line {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  column-gap: 5px;
+  align-items: start;
+}
+.routing dt {
+  position: relative;
+  white-space: nowrap;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: var(--line);
+}
+.routing dd {
+  min-width: 0;
+  margin: 0;
+}
+.routing-label {
+  transition: opacity var(--quick);
+}
+.routing-label[data-repeat='true'],
+.routing-line[data-state='copied'] .routing-label {
+  opacity: 0;
+}
+.routing-ack {
+  position: absolute;
+  inset: 0;
+  color: var(--focus);
+  font-weight: 530;
+}
+.routing dd .remote-no-address {
+  padding-inline: var(--gutter);
+}
+.routing .routing-value {
+  display: grid;
+  grid-template-columns: minmax(0, auto) 14px;
+  align-items: center;
+  justify-content: start;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--line);
+  padding: calc((var(--line) - 1.5em) / 2) var(--gutter);
+  color: var(--text);
+  border-radius: 16px;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: start;
+}
+.mail .routing .routing-value:active {
+  scale: .99;
+}
+.routing-value :is(bdi, time) {
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: pre-wrap;
+  min-width: 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.routing-value time {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.routing-value svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.75;
+  opacity: 0;
+  transform: translateX(-3px);
+  transition:
+    opacity var(--quick),
+    transform var(--smooth) var(--ease-out);
+  pointer-events: none;
+}
+.routing-value:is(:hover, :focus-visible),
+.routing-line[data-state='copied'] .routing-value {
+  color: var(--focus);
+}
+.routing-value:is(:hover, :focus-visible) svg,
+.routing-line[data-state='copied'] svg {
+  opacity: 1;
+  transform: none;
+}
+.routing input {
+  width: 100%;
+  min-height: var(--line);
+  font-size: 16px;
+  cursor: text;
+  padding-inline: var(--gutter);
+  border-radius: 4px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.routing small {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+  margin: 3px var(--gutter) 5px;
+}
+.routing-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@container (max-width: 415px) {
+  .routing {
+    --gutter: 8px;
+    padding-left: 4px;
+  }
+  .routing::before {
+    display: none;
+  }
+  .routing-line {
+    column-gap: 3px;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .routing {
+    --line: 44px;
+  }
+  .routing-value :is(bdi, time) {
+    text-decoration: underline dotted color-mix(in srgb, currentColor 42%, transparent);
+    text-underline-offset: 4px;
+    color: var(--pearl-ink);
+  }
+  .routing-line[data-state='copied'] :is(bdi, time) {
+    text-decoration: none;
+    color: var(--focus);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .routing-ack {
+    animation: address-copied var(--smooth) var(--ease-out) both;
+  }
+  @keyframes address-copied {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* The detail surface only needs a CSS marker without WebGL. */
+.mail:not(.optical) .routing::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: 0;
+  top: 0;
+  width: var(--address-width, 0px);
+  height: var(--address-height, 0px);
+  transform: translate(var(--address-left, 0px), var(--address-top, 0px));
+  border-radius: 16px;
+  background: linear-gradient(156deg, var(--glass-side), transparent 66%), var(--control-fill);
+  box-shadow: var(--control-shadow);
+  opacity: 0;
+  transition:
+    opacity var(--quick),
+    transform var(--smooth) var(--ease-out),
+    width var(--smooth) var(--ease-out),
+    height var(--smooth) var(--ease-out);
+}
+.mail:not(.optical) .routing:not(:has(.routing-value:is(:hover, :focus-visible)))::after {
+  transition: opacity var(--quick);
+}
+.mail:not(.optical) .routing:has(.routing-value:is(:hover, :focus-visible))::after {
+  opacity: 1;
+}
+.mail .reading .letter .who {
+  transition: margin-bottom var(--smooth) var(--ease-out);
+}
+.mail .reading .letter .who:has(.address[aria-expanded='true']) {
+  margin-bottom: 9px;
+}
+@media (forced-colors: none) {
+  .mail .routing .routing-value:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--focus) 75%, transparent);
+    outline-offset: -1px;
+  }
+}
+.routing:has(.routing-value:hover) .routing-value:not(:hover) svg:not(.lucide-check) {
+  opacity: 0;
+}

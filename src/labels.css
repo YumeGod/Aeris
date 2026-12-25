@@ -1,0 +1,278 @@
+.mail .tag-edit {
+  width: min(410px, calc(100vw - 24px));
+}
+.label-content {
+  padding: 0 var(--panel-pad) var(--panel-pad);
+}
+.label-content .aeris-panel-head {
+  margin-inline: calc(-1 * var(--panel-pad));
+}
+.label-content small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+.label-stack {
+  display: flow-root;
+  overflow: clip;
+  margin-inline: -3px;
+}
+.label-list {
+  position: relative;
+  list-style: none;
+  padding: 3px;
+  margin: 0 0 18px;
+  max-height: clamp(96px, 36dvh, 276px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--muted) transparent;
+}
+.label-list li {
+  display: flex;
+  align-items: center;
+  border-radius: var(--field-radius);
+  transition:
+    background-color var(--quick),
+    opacity var(--quick);
+}
+.label-list li:is(:hover, :focus-within) {
+  background-color: var(--hover);
+}
+.label-list li[data-active='true'] {
+  background-color: color-mix(in srgb, var(--focus) 7%, transparent);
+}
+.mail .label-edit {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 7px 10px 7px 14px;
+  gap: 12px;
+  border-radius: var(--field-radius);
+  outline-offset: -2px;
+}
+.mail .label-edit:active {
+  scale: 0.985;
+}
+.label-content .dot {
+  width: 9px;
+  height: 9px;
+  transition:
+    scale var(--smooth) var(--spring),
+    background-color var(--quick);
+}
+.label-list li[data-active='true'] .dot,
+.label-field:focus-within .dot {
+  scale: 1.12;
+}
+.label-edit span {
+  margin-right: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.label-edit small {
+  flex: none;
+  margin-right: 9px;
+}
+.mail .label-list :is(.ico, .label-edit) svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: color-mix(in srgb, var(--sub) 84%, transparent);
+  stroke-width: 1.6;
+  transition:
+    color var(--quick),
+    transform var(--smooth) var(--spring);
+}
+.mail .label-list .label-edit:is(:hover, :focus-visible, [aria-current]) svg {
+  color: var(--focus);
+}
+.mail .label-list .label-remove {
+  border-radius: calc(var(--field-radius) - 2px);
+  outline-offset: -2px;
+}
+.mail .label-list .label-remove:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, var(--panel-error) 10%, transparent);
+}
+.mail .label-list .label-remove:is(:hover, :focus-visible) svg {
+  color: var(--panel-error);
+}
+
+.label-content form {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
+.label-field {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: 12px;
+  padding-inline: 14px;
+  border-radius: 21px;
+  cursor: text;
+}
+.mail .tag-edit .label-field:has([aria-invalid='true']) {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--panel-error) 66%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--panel-error) 7%, transparent);
+}
+.label-field small {
+  flex: none;
+  min-width: 5ch;
+  text-align: right;
+  transition: opacity var(--quick);
+}
+.label-field small[aria-hidden='true'] {
+  opacity: 0;
+  user-select: none;
+}
+.mail .tag-edit .label-field input {
+  flex: 1;
+  width: 0;
+  height: 48px;
+  color: var(--title);
+  caret-color: var(--title);
+  outline: none;
+  font-size: 15px;
+}
+.label-field input::placeholder {
+  color: var(--sub);
+  opacity: 0.9;
+}
+.label-content .label-error {
+  color: var(--panel-error);
+  margin-right: auto;
+}
+.label-palette {
+  position: relative;
+  display: grid;
+  /* Original account colors occupy an optional, collapsible last column. */
+  grid-template-columns: repeat(var(--label-base), minmax(0, 1fr)) minmax(0, var(--label-extra));
+  align-items: center;
+  transition: grid-template-columns var(--glide) var(--spring);
+}
+.label-palette::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(100% * (var(--label-selected) + 0.5) / var(--label-count));
+  translate: -50% -50%;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--label-color) 76%, var(--sub));
+  transition:
+    left var(--glide) var(--spring),
+    border-color var(--smooth),
+    scale var(--smooth) var(--spring);
+}
+.label-palette label {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  height: 44px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.label-palette input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.label-palette span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: currentColor;
+  outline: 1.5px solid transparent;
+  outline-offset: 2px;
+  transition:
+    scale var(--smooth) var(--spring),
+    outline-color var(--quick),
+    outline-offset var(--quick);
+}
+.label-palette svg {
+  width: 13px;
+  height: 13px;
+  color: white;
+  stroke-width: 2.5;
+  opacity: 0;
+  scale: 0.65;
+  transition:
+    opacity var(--quick),
+    scale var(--smooth) var(--spring);
+}
+.label-palette input:checked + span svg {
+  opacity: 1;
+  scale: 1;
+}
+.label-palette input:checked + span path {
+  animation: check-in var(--smooth) var(--ease-out) backwards;
+}
+.label-palette input:is([value='#f1a431'], [value='#e17a91'], [value='#7194ba']) + span svg {
+  color: #162637;
+}
+.label-palette input:focus-visible + span {
+  outline-color: var(--focus);
+  outline-offset: 4px;
+}
+.label-palette:has(input:focus-visible)::before {
+  opacity: 0;
+}
+.label-content .aeris-panel-actions {
+  margin-top: 8px;
+}
+@media (forced-colors: active) {
+  .label-field {
+    outline: 1px solid ButtonText;
+  }
+  .label-field:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .label-palette label:hover span {
+    scale: 1.08;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .label-palette:has(input:active)::before {
+    scale: 1.09 0.96;
+  }
+  .label-list li,
+  .label-content :is(form, .label-error) {
+    animation: panel-reveal var(--smooth) var(--ease-out);
+  }
+  .label-palette label:active span {
+    scale: 0.9;
+  }
+}
+@media (pointer: coarse), (max-width: 685px) {
+  .mail .tag-edit .label-field input {
+    font-size: 16px;
+  }
+}
+@media (max-height: 440px) {
+  .label-content {
+    padding-bottom: 10px;
+  }
+  .label-list {
+    margin-bottom: 6px;
+    max-height: 98px;
+  }
+  .label-content form {
+    gap: 6px;
+    min-height: 0;
+  }
+}

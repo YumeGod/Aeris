@@ -1,0 +1,31 @@
+{
+	# Keep callback parameters and cookies out of proxy error records.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+			}
+		}
+	}
+}
+
+{$AERIS_PUBLIC_ORIGIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	@static path /assets/* /pdfjs/*
+	encode @static zstd gzip
+
+	# Caddy is the only public edge and the site address already matches Host.
+	reverse_proxy app:5173 {
+		header_up Host {host}
+		header_up X-Forwarded-Host {host}
+		header_up X-Forwarded-Proto https
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up -Forwarded
+	}
+}

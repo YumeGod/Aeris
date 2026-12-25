@@ -1,0 +1,377 @@
+/* The large WebGL panes, HTML dialogs and small controls share these optics. */
+.mail {
+  --glass-top: #ffffff80;
+  --pearl-ink: #18486c;
+  --pearl-glow: linear-gradient(122deg, #ffffffa1, #d6f2ffac 45%, #d2e2ffa3);
+  --pearl-shadow: #254d7920;
+  --pearl-light: #ffffff70;
+  --glass-side: #ffffff42;
+  --glass-under: #6087ab1c;
+  --caustic: #ffffff50;
+  --bend: #447cbe24;
+  --pane-wash: #f4faff;
+  --control-fill: #fcfeff40;
+  --glint: #ffffff4d;
+  --control-shadow:
+    inset 0 0.6px 0.6px var(--glass-top), inset 0 -0.6px 1px var(--glass-under),
+    0 1px 2.5px #23466912, 0 4px 12px -3px #1438650d;
+  --field-radius: 15px;
+  --field-edge: #ffffff45;
+  --field-hover: #ffffff52;
+  --field-surface: linear-gradient(172deg, #8db0d311, #ffffff0a), #ffffff40;
+  --field-shadow: inset 0 1px 1.5px #35649614, inset 0 -0.5px var(--glass-side), 0 1px 1px #17335405;
+  --field-focus-shadow: inset 0 1px 2px #234fa009, 0 0 0 3px #418cf414, 0 4px 12px #306ca70b;
+  --popup-surface: linear-gradient(156deg, #ffffff82, #fafcff2e 49%, #d8ebff47), #f3f9ff84;
+  --popup-cast: 0 12px 34px -8px #1e426427, 0 30px 80px -15px #163b6b33;
+  --popup-shadow: var(--control-shadow), var(--popup-cast);
+}
+.mail[data-finish='liquid'][data-night='true'] {
+  --field-edge: #c4e1ff2b;
+  --field-hover: #08173061;
+  --field-surface: linear-gradient(174deg, #0a17352b, #bfdcff04), #07173252;
+  --field-shadow: inset 0 1px 3px #020a1d33, 0 1px #ffffff09;
+  --field-focus-shadow: inset 0 1px 3px #020a1d29, 0 0 0 2px #80bfff21, 0 5px 16px #020a2012;
+  --glass-top: #e6f6ff39;
+  --pearl-ink: #e0f5ff;
+  --pearl-glow: linear-gradient(122deg, #c8e9ff28, #92d8ff18 45%, #6d87fd22);
+  --pearl-shadow: #020e2533;
+  --pearl-light: #bce2ff17;
+  --glass-side: #d4eaff1b;
+  --glass-under: #010d2438;
+  --caustic: #8fbfff25;
+  --bend: #9cbfee26;
+  --pane-wash: #112137;
+  --control-fill: #dbeeff10;
+  --glint: #bbdfff24;
+  --popup-surface: linear-gradient(156deg, #adceff20, #081a330a 50%, #43558625), #112039b3;
+  --popup-cast: 0 14px 36px -7px #01091e50, 0 30px 74px -10px #030f2059;
+}
+/* The brighter lip belongs to the HTML glass only. Light falls from the
+   upper left, leaving the opposite edge shaded instead of outlining it. */
+.mail :where(.liquid-surface, .liquid-control, .reading .am-chip) {
+  --crest: #ffffffe8;
+  --glass-side: #ffffff6b;
+  --glass-under: #6998cc27;
+  --caustic: #ffffff93;
+  --glint: #ffffff70;
+  --fringe: #78d9ff40;
+  --control-shadow:
+    inset 0 1px 1px var(--crest), inset 1px 0 2px -0.5px var(--glass-side),
+    inset -1px -1px 1.5px var(--glass-under), 0 1px 2px #2346690d, 0 5px 13px #1438650a;
+}
+.mail[data-night='true'] :where(.liquid-surface, .liquid-control, .reading .am-chip) {
+  --crest: #e6f6ff52;
+  --glass-side: #d4eaff27;
+  --glass-under: #010d2438;
+  --caustic: #8fbfff25;
+  --glint: #bbdfff24;
+  --fringe: #66caff27;
+}
+.mail .liquid-surface {
+  --popup-shadow: var(--control-shadow), inset 0 -2px 3px -1px var(--caustic), var(--popup-cast);
+  background:
+    radial-gradient(ellipse 40% 17px at var(--shine-x) -5px, var(--glint), transparent),
+    radial-gradient(ellipse 18px 32% at -6px var(--shine-y), var(--glass-side), transparent),
+    radial-gradient(ellipse 11px 25% at 100% calc(100% - var(--shine-y)), var(--fringe), transparent),
+    radial-gradient(
+      ellipse 31% 11px at calc(100% - var(--shine-x)) calc(100% + 1px),
+      var(--caustic),
+      var(--fringe) 40%,
+      transparent
+    ),
+    var(--popup-surface);
+  box-shadow: var(--popup-shadow);
+  border: 1px solid transparent;
+  -webkit-backdrop-filter: blur(calc(12px + var(--frost))) saturate(132%);
+  backdrop-filter: blur(calc(12px + var(--frost))) saturate(132%);
+}
+.mail dialog::backdrop {
+  background: #1427441d;
+  -webkit-backdrop-filter: blur(2.75px) saturate(0.96);
+  backdrop-filter: blur(2.75px) saturate(0.96);
+}
+.mail .liquid-control {
+  background:
+    radial-gradient(ellipse 49% 44% at var(--shine-x) 0%, var(--glint), transparent),
+    radial-gradient(
+      ellipse 39% 7px at calc(100% - var(--shine-x)) 103%,
+      var(--caustic),
+      var(--fringe) 43%,
+      transparent
+    ),
+    linear-gradient(168deg, var(--glass-side), transparent 56%, var(--control-fill)), var(--control-fill);
+  box-shadow: var(--control-shadow);
+  -webkit-backdrop-filter: blur(9px) saturate(136%);
+  backdrop-filter: blur(9px) saturate(136%);
+}
+/* A moving highlight and a cooler trailing reflection, behind the control's text. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :where(.mail [data-glimmer]) {
+    position: relative;
+    isolation: isolate;
+  }
+  .mail [data-glimmer]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background:
+      radial-gradient(ellipse 20px 22px at var(--glimmer-head), var(--glass-top), transparent),
+      radial-gradient(ellipse 29px 23px at var(--glimmer-tail), var(--bend), transparent);
+    opacity: calc(var(--interaction-light) * var(--glimmer-gain, 0));
+    transition: opacity var(--smooth) var(--ease-out);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .mail .pref-choices [data-glimmer]::before,
+  .mail .pref-range[data-glimmer]::before {
+    border-radius: calc(var(--field-radius) - 3px);
+  }
+}
+@property --shine-y {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 30%;
+}
+@property --shine-x {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 27%;
+}
+/* A moving reflection remains available when WebGL cannot start. */
+.mail:not(.optical, .login-optical) :is(.case, .login-shell) {
+  transition: --shine-x var(--smooth) var(--ease-out), --shine-y var(--glide) var(--ease-out);
+}
+.mail:not(.optical, .login-optical) :is(.case, .login-shell)::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 145px 88px at var(--shine-x) var(--shine-y), var(--glass-side), transparent 82%),
+    radial-gradient(ellipse 23% 6px at var(--shine-x) 3px, var(--caustic), transparent),
+    radial-gradient(ellipse 6px 18% at calc(100% - 3px) var(--shine-y), var(--glint), transparent),
+    radial-gradient(ellipse 21% 9px at calc(100% - var(--shine-x)) 100%, var(--bend), transparent);
+}
+.mail :where(.liquid-surface, .liquid-control):not(.am-contacts, .popover, .notice, .hint) {
+  transition:
+    --shine-x var(--smooth) var(--ease-out),
+    --shine-y var(--glide) var(--ease-out),
+    color var(--quick),
+    background-color var(--smooth),
+    box-shadow var(--smooth),
+    scale var(--smooth) var(--spring);
+}
+/* A clear, tinted lens keeps its edge even against a pale sky. */
+.mail .dock .ico.compose,
+.mail button.primary {
+  background:
+    radial-gradient(ellipse 56% 96% at var(--shine-x) -5%, var(--glint), transparent),
+    radial-gradient(ellipse 46% 36% at calc(100% - var(--shine-x)) 108%, var(--caustic), transparent),
+    var(--pearl-glow), var(--control-fill);
+  color: var(--pearl-ink);
+  box-shadow:
+    var(--control-shadow),
+    0 5px 14px -5px var(--pearl-shadow);
+  transition:
+    --shine-x var(--smooth) var(--ease-out),
+    color var(--quick),
+    background-color var(--smooth),
+    box-shadow var(--smooth),
+    scale var(--smooth) var(--spring),
+    width var(--glide) var(--ease-out),
+    border-radius var(--smooth);
+}
+.mail .dock .ico.compose:hover,
+.mail button.primary:enabled:hover {
+  background-color: var(--pearl-light);
+  color: var(--title);
+  box-shadow:
+    var(--control-shadow),
+    0 7px 18px -3px var(--pearl-shadow);
+}
+.mail .dock .ico.compose:is(:active, [aria-pressed='true']),
+.mail button.primary:enabled:active {
+  background-color: var(--bend);
+  box-shadow:
+    inset 0 1px 3px var(--bend),
+    inset 0 -1px 1px var(--glass-top);
+}
+.mail .current-folder small,
+.mail .total,
+.mail .am-status svg:not(.am-saving) {
+  animation: tool-in var(--smooth) var(--ease-out);
+}
+.mail .empty-glass {
+  box-shadow: var(--control-shadow);
+  background: linear-gradient(155deg, var(--glass-side), transparent 78%), var(--control-fill);
+}
+.mail .row:has(.row-actions):is(:hover, :focus-within) .row-actions {
+  border-radius: 24px;
+  box-shadow: var(--control-shadow);
+  background: var(--control-fill);
+}
+.mail .ico:not(:disabled):active,
+.mail button:active {
+  transition-duration: 85ms;
+}
+.mail :where(button, a[download]) {
+  transition:
+    background-color var(--quick),
+    color var(--quick),
+    box-shadow var(--smooth),
+    scale var(--smooth) var(--spring);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mail .filter-icon[aria-pressed='true'] svg,
+  .mail .am-token-name:focus-visible,
+  .mail .stamps span {
+    animation: tool-in var(--smooth) var(--ease-out);
+  }
+  .mail .row[data-suggested='true'] .face {
+    transform: scale(1.045);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .mail :is(.liquid-surface, .liquid-control) {
+    background: var(--pane-wash);
+  }
+}
+
+.mail .rain {
+  mask-image: linear-gradient(to right, #000, #0003 13% 87%, #000);
+}
+.mail .am-contacts {
+  transition:
+    opacity var(--quick),
+    transform var(--quick) var(--ease-out),
+    --shine-x var(--smooth) var(--ease-out),
+    --shine-y var(--glide) var(--ease-out);
+}
+
+/* The menu cursor follows either the pointer or keyboard selection.
+   The current folder keeps its tint after the cursor slides away. */
+.mail :is(.popover, .am-contacts)::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0 7px auto;
+  height: var(--mark-height, 0);
+  transform: translateY(var(--mark-y, 0px));
+  --shine-x: inherit;
+  background:
+    radial-gradient(ellipse 34% 8px at var(--shine-x) -1px, var(--glint), transparent),
+    linear-gradient(161deg, var(--glass-side), transparent 78%), var(--control-fill);
+  border-radius: 14px;
+  opacity: 0;
+  box-shadow: var(--control-shadow);
+  transition:
+    transform var(--smooth) var(--ease-out),
+    height var(--smooth) var(--ease-out),
+    opacity var(--quick);
+}
+.mail .am-contacts::before {
+  inset-inline: 5px;
+  border-radius: calc(var(--field-radius) - 4px);
+}
+.mail .am-contacts:is([data-navigating], :hover):has([aria-selected='true'])::before,
+.mail .popover:has(button:hover, button:focus-visible)::before {
+  opacity: .54;
+}
+.mail .popover button,
+.mail .am-contacts li {
+  position: relative;
+  transition:
+    background-color var(--quick),
+    color var(--quick),
+    scale var(--smooth) var(--spring),
+    box-shadow var(--smooth);
+}
+.mail .popover button:hover:not([aria-pressed='true']) {
+  background-color: transparent;
+  color: var(--focus);
+}
+.mail .popover button[aria-pressed='true'],
+.mail .am-contacts li[aria-selected='true'] {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  box-shadow: none;
+  color: var(--focus);
+}
+.mail :is(.pop-accounts, .pop-more) button[aria-pressed='true'] {
+  background: transparent;
+}
+.mail :is(.hint, .notice).liquid-surface {
+  box-shadow:
+    var(--control-shadow),
+    inset 0 -1px 1px var(--caustic),
+    0 6px 24px #172d511d;
+}
+.mail .empty-action {
+  box-shadow: var(--control-shadow);
+}
+
+/* These surfaces get their shape and transmission from the optical pass.
+   Keep the DOM for type, native hit testing and keyboard focus. */
+.mail.optical .dock .ico.compose,
+.mail.optical .am-head .am-send.primary {
+  background: transparent;
+  box-shadow: none;
+  color: var(--title);
+}
+.mail.optical .dock .ico.compose:active,
+.mail.optical .am-head .am-send.primary:active {
+  background-color: var(--bend);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (min-width:686px) {
+  .mail.optical .pile .row:not([aria-current='true']):hover {
+    background: transparent;
+  }
+  .mail.optical .pile .row:not([aria-current='true'])::after {
+    content: none;
+  }
+}
+
+/* CSS-only selection. Two easing rates stretch a single marker in either
+   direction, including keyboard changes. Once both ends arrive it relaxes. */
+@property --drop-lead {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+@property --drop-tail {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pref-weather[aria-checked='true'] .pref-toggle { --drop-index: 1; }
+  .mail:not(.optical) .scope[data-scope='unread'] { --drop-index: 1; }
+  .mail:not(.optical) .scope[data-scope='files'] { --drop-index: 2; }
+  dialog:not([data-control-optics]) .pref-choices { --drop-index: var(--pref-index); }
+  dialog:not([data-control-optics]) .label-palette { --drop-index: var(--label-selected); }
+  .mail:not(.optical) .scope::before {
+    translate: calc(100% * var(--drop-index, 0)) 0;
+  }
+  .pref-toggle::after,
+  .mail:not(.optical) .scope::before,
+  .mail dialog:not([data-control-optics]) .pref-choices .pref-selection,
+  dialog:not([data-control-optics]) .label-palette::before {
+    --drop-lead: var(--drop-index, 0);
+    --drop-tail: var(--drop-index, 0);
+    --drop-lag: calc(var(--drop-lead) - var(--drop-tail));
+    --drop-stretch: min(.11, max(var(--drop-lag), -1 * var(--drop-lag)) * .4);
+    transform: scale(calc(1 + var(--drop-stretch)), calc(1 - .32 * var(--drop-stretch)));
+    transition:
+      --drop-lead var(--smooth) var(--ease-out),
+      --drop-tail var(--glide) var(--spring),
+      translate var(--smooth) var(--spring),
+      left var(--smooth) var(--spring),
+      scale var(--quick) var(--spring),
+      background-color var(--smooth),
+      border-color var(--smooth);
+  }
+}

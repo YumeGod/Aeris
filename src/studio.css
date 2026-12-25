@@ -1,0 +1,865 @@
+/* One case, with two possible arrangements of its contents. */
+.mail :where(.expanded, .scope, .row-tag, .signature, .case, .dock-space) {
+  display: none;
+}
+.mail .utilities {
+  display: contents;
+}
+.mail.optical .dock .active::after {
+  content: none;
+}
+/* Keep a single refractive surface per action group. Icon colour and
+   keyboard outlines remain on the real buttons above the canvas. */
+.mail .bottom .move {
+  border-radius: 22px;
+}
+.mail.optical .heading :is(.mail-connection,.filter-icon,.search-icon,.cancel-search),
+.mail.optical .list .empty .empty-action,
+.mail.optical .list .mail-load button,
+.mail.optical .list .row .row-actions {
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.mail.optical .list .empty-glass {
+  box-shadow: none;
+  background: none;
+  border-color: transparent;
+  transform: none;
+}
+.mail.optical .empty-glass > svg { rotate: -6deg; }
+@container (max-width:685px) {
+  .mail .dock :is(.nav-trash, .nav-sent, .nav-drafts) {
+    display: none;
+  }
+  .mail .dock .ico {
+    width: clamp(39px, 11.8cqw, 46px);
+  }
+}
+@container (min-width:686px) {
+  .mail {
+    --gutter: max(clamp(15px, calc(8.2cqw - 40px), 5.8cqw), calc((100% - 1650px) / 2));
+    --pad: clamp(8px, 0.87cqw, 14px);
+    --top: clamp(15px, calc(11dvh - 33px), 7.2dvh);
+    --slim: clamp(66px, 6.25cqw, 94px);
+    --sidebar: var(--slim);
+    --view-left: calc(var(--gutter) + var(--sidebar));
+    --column: clamp(264px, 33.6cqw, 512px);
+    --btn: clamp(38px, 5.45dvh, 46px);
+    --dock-gap: clamp(2px, 0.42dvh, 5px);
+  }
+  .mail .case {
+    position: absolute;
+    inset: var(--top) var(--gutter);
+    display: block;
+    border-radius: 38px;
+    pointer-events: none;
+    box-shadow:
+      0 24px 62px -20px #224c793d,
+      0 3px 10px #183f6820;
+  }
+  /* A single sheet even if WebGL is unavailable or a custom photo is used. */
+  .mail:not(.optical) .case {
+    --tint: calc(20% + var(--veil) * 78%);
+    z-index: -1;
+    background: linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--pane-wash) var(--tint), transparent),
+      color-mix(in srgb, var(--pane-wash) calc(var(--tint) + 21%), transparent) 38% 100%
+    );
+    box-shadow: var(--lens-edge), var(--popup-cast);
+    -webkit-backdrop-filter: saturate(114%) blur(max(0px, var(--frost)));
+    backdrop-filter: saturate(114%) blur(max(0px, var(--frost)));
+  }
+  .mail[data-finish='liquid']:not(.optical) :is(.dock.base, .pile.base) {
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: none !important;
+  }
+  .mail:not(.optical):not(.joined)[data-finish='liquid'] .front.base {
+    background-color: color-mix(in srgb, var(--pane-wash) 63%, transparent);
+  }
+  .mail .dock.base::before {
+    content: '';
+    position: absolute;
+    inset: 6% 0 6% auto;
+    width: 1px;
+    pointer-events: none;
+    background: linear-gradient(transparent, var(--hairline) 11% 88%, transparent);
+    opacity: 0.64;
+  }
+  .mail .dock.base {
+    top: var(--top);
+    bottom: var(--top);
+    translate: none;
+    left: var(--gutter);
+    width: var(--sidebar);
+    padding: clamp(12px, 2.5dvh, 27px) 0 clamp(12px, 2.1dvh, 24px);
+    gap: var(--dock-gap);
+    transition:
+      width var(--fold),
+      padding var(--fold),
+      gap var(--fold);
+  }
+  .mail .signature {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    font:
+      560 24px/1.1 -apple-system,
+      BlinkMacSystemFont,
+      Arial,
+      sans-serif;
+    letter-spacing: -0.04em;
+    min-height: var(--btn);
+    margin-bottom: clamp(4px, 1dvh, 14px);
+    color: var(--title);
+  }
+  .mail .signature img {
+    width: 36px;
+    height: 36px;
+    filter: drop-shadow(0 2px 4px #1951bb1f);
+  }
+  .mail .dock .ico {
+    width: var(--btn);
+    height: var(--btn);
+    min-height: 0;
+    position: relative;
+    gap: 12px;
+    border-radius: calc(var(--btn) / 2);
+    white-space: nowrap;
+    transition-property: width, height, border-radius, background-color, color, box-shadow, scale, filter;
+    transition-duration:
+      var(--glide), var(--smooth), var(--glide), var(--quick), var(--quick), var(--smooth), var(--smooth),
+      var(--quick);
+    transition-timing-function: var(--ease-out);
+  }
+  .mail .dock .ico:focus-visible {
+    outline-offset: -1px;
+  }
+  .mail .dock .ico svg {
+    width: 20px;
+    height: 20px;
+  }
+  .mail .dock .compose {
+    margin-bottom: clamp(8px, 1.75dvh, 21px);
+    font-weight: 560;
+    letter-spacing: 0.035em;
+  }
+  .mail .dock .compose svg {
+    stroke-width: 1.9;
+  }
+  .mail .dock-space {
+    display: block;
+    flex: 1;
+  }
+  .mail .dock .owner {
+    width: 32px;
+    height: 32px;
+  }
+  .mail .dock .account {
+    margin-top: 3px;
+  }
+  .mail .dock .nav-item.active {
+    font-weight: 600;
+  }
+  .mail[data-spread] .pile,
+  .mail[data-spread] .front {
+    top: calc(var(--top) + var(--pad));
+    bottom: calc(var(--top) + var(--pad));
+  }
+  .mail[data-spread] .pile {
+    left: var(--view-left);
+    right: calc(100% - var(--gutter) - var(--slim) - var(--column));
+    width: auto;
+    transition: none;
+    padding: clamp(13px, 2dvh, 24px) clamp(23px, 2.15cqw, 34px) 14px clamp(8px, 1cqw, 15px);
+  }
+  .mail[data-spread] .front {
+    left: calc(var(--gutter) + var(--slim) + var(--column) - 20px);
+    right: calc(var(--gutter) + var(--pad));
+  }
+  .mail[data-spread='no'] .pile {
+    right: calc(var(--gutter) + var(--pad));
+    padding: clamp(16px, 2.7dvh, 34px) clamp(14px, 1.85cqw, 34px) clamp(13px, 2.35dvh, 28px);
+  }
+  .mail[data-spread='no'] .heading {
+    padding-inline: 16px 13px;
+    margin-bottom: clamp(7px, 1.9dvh, 24px);
+    gap: 14px;
+  }
+  .mail[data-spread='no'] .heading h2 {
+    font-size: clamp(22px, 2cqw, 30px);
+    font-weight: 630;
+  }
+  .mail[data-spread='no'] .current-folder {
+    gap: 10px;
+  }
+  .mail[data-spread='no'] .current-folder small {
+    font:
+      550 13px/1.65 -apple-system,
+      sans-serif;
+    color: var(--focus);
+    padding: 0 8px;
+    border-radius: 10px;
+    background: var(--action);
+  }
+  .mail[data-spread='no'] .heading .filter-icon {
+    display: none;
+  }
+  .mail[data-spread='no'] .heading .actions {
+    gap: clamp(10px, 1.35cqw, 24px);
+  }
+  .mail[data-spread='no'] .scope {
+    display: flex;
+    position: relative;
+    isolation: isolate;
+    padding: 3px;
+    border-radius: 32px;
+    background: var(--well);
+    box-shadow: var(--field-shadow);
+  }
+  .scope::before {
+    content: '';
+    position: absolute;
+    inset: 3px auto 3px 3px;
+    width: calc((100% - 6px) / 3);
+    border-radius: inherit;
+    background:
+      linear-gradient(156deg, var(--glass-side), transparent),
+      color-mix(in srgb, var(--pane-wash) 70%, var(--control-fill));
+    box-shadow: var(--control-shadow);
+    z-index: -1;
+    transition: transform var(--smooth) var(--ease-out);
+  }
+  .scope[data-scope='unread']::before {
+    transform: translateX(100%);
+  }
+  .scope[data-scope='files']::before {
+    transform: translateX(200%);
+  }
+  .mail .scope button {
+    color: var(--sub);
+    font-weight: 500;
+    font-size: 13px;
+    height: 32px;
+    width: clamp(50px, 4.2cqw, 70px);
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .mail .scope button:is(:hover, [aria-pressed='true']) {
+    color: var(--focus);
+  }
+  .mail[data-spread='no'][data-density='comfortable'] .list {
+    --row-height: clamp(62px, calc((100% + 4px) / var(--visible-rows, 8) - 4px), 90px);
+  }
+  .mail[data-spread='no'][data-density='compact'] .list {
+    --row-height: clamp(48px, calc((100% + 4px) / var(--visible-rows, 9) - 4px), 60px);
+  }
+  .mail[data-spread='no'] .list .row {
+    --status-x: 14px;
+    padding: 5px 16px 5px 28px;
+    border-radius: 17px;
+    gap: 0;
+  }
+  .mail[data-spread='no'] .row .open-message {
+    grid-template-columns: clamp(49px, 4.3cqw, 56px) minmax(91px, 19%) minmax(0, 1fr) 0 36px 69px;
+    grid-template-rows: 1fr 1fr;
+    gap: 3px 0;
+  }
+  .mail[data-spread='no'] .row .open-message::after {
+    position: absolute;
+    content: '';
+    bottom: -2px;
+    height: 1px;
+    left: 22px;
+    right: 16px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent 0%, var(--hairline) 8% 93%, transparent);
+    opacity: 0.65;
+    transition: opacity var(--quick);
+  }
+  .mail[data-spread='no'] .row:is(:hover, :has(+ .row:hover), :last-child) .open-message::after {
+    opacity: 0;
+  }
+  .mail[data-spread='no'] .row .open-message :is(.from, .copy) {
+    display: contents;
+  }
+  .mail[data-spread='no'] .row .open-message :is(.face, strong, .row-tag, time) {
+    grid-row: 1/-1;
+    align-self: center;
+  }
+  .mail[data-spread='no'] .open-message .face {
+    grid-column: 1;
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+  .mail[data-spread='no'] .open-message .from strong {
+    grid-column: 2;
+    font-size: clamp(14px, 1.09cqw, 15.5px);
+    font-weight: 520;
+    padding-right: 14px;
+  }
+  .mail[data-spread='no'] .open-message .subject {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: end;
+    font-size: clamp(14.5px, 1.12cqw, 16px);
+    font-weight: 510;
+    padding-right: 18px;
+    color: var(--title);
+  }
+  .mail[data-spread='no'] .row.unread .open-message :is(strong, .subject) {
+    font-weight: 650;
+  }
+  .mail[data-spread='no'][data-density='compact'] .open-message .subject {
+    align-self: center;
+    grid-row: 1/-1;
+  }
+  .mail[data-spread='no'] .open-message .tease {
+    grid-column: 3;
+    grid-row: 2;
+    align-self: start;
+    font-size: clamp(13px, 1cqw, 14px);
+    color: var(--sub);
+    opacity: 0.88;
+    padding-right: 25px;
+  }
+  .mail[data-spread='no'] .row-tag {
+    grid-column: 4;
+  }
+  .mail[data-spread='no'] .row .open-message time {
+    grid-column: 6;
+    font-size: 12px;
+  }
+  .mail[data-spread='no'] .row .row-actions {
+    top: calc(50% - 16px);
+    right: 11px;
+  }
+  .mail[data-spread='no'] .row-actions .ico {
+    width: 32px;
+    height: 32px;
+  }
+}
+@container (min-width:940px) {
+  /* Both layouts share the same icon track. Its width follows the two
+     inset edges of the rail so reversing part way never restarts a button. */
+  .mail {
+    --wide-rail: clamp(210px, 18.55cqw, 286px);
+  }
+  .mail .dock.base {
+    --space: clamp(15px, 1.4cqw, 24px);
+    overflow: clip;
+    align-items: stretch;
+    padding-inline: calc((var(--slim) - var(--btn)) / 2);
+  }
+  .mail[data-spread='no'] {
+    --sidebar: var(--wide-rail);
+  }
+  .mail[data-spread='no'] .dock.base {
+    padding-inline: var(--space);
+  }
+  .mail .dock > .ico,
+  .mail .dock > .ico.compose {
+    width: 100%;
+    justify-content: flex-start;
+    font-size: 14.5px;
+    transition:
+      padding var(--fold),
+      height var(--fold),
+      gap var(--fold),
+      border-radius var(--fold),
+      --shine-x var(--smooth) var(--ease-out),
+      background-color var(--quick),
+      color var(--quick),
+      scale var(--smooth) var(--spring),
+      box-shadow var(--smooth);
+  }
+  .mail[data-spread='no'] .dock > .ico {
+    border-radius: 16px;
+  }
+  .mail .dock .expanded {
+    display: block;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    translate: -8px 0;
+    transition:
+      opacity var(--quick) var(--ease-in),
+      translate var(--smooth) var(--ease-out),
+      visibility 0s var(--quick);
+  }
+  .mail[data-spread='no'] .dock .expanded {
+    pointer-events: auto;
+    opacity: 1;
+    visibility: visible;
+    translate: none;
+    transition:
+      opacity var(--smooth) var(--ease-out) 175ms,
+      translate var(--fold) 105ms,
+      visibility 0s;
+  }
+  .mail .dock .signature {
+    justify-content: flex-start;
+    padding-left: calc((var(--btn) - 36px) / 2);
+    transition:
+      margin var(--fold),
+      padding var(--fold);
+  }
+  .mail[data-spread='no'] .signature {
+    padding-left: 10px;
+    margin-bottom: clamp(10px, 2.4dvh, 30px);
+  }
+  .mail .signature img,
+  .mail .account .owner {
+    flex: none;
+    transition:
+      width var(--fold),
+      height var(--fold),
+      scale var(--smooth) var(--spring);
+  }
+  .mail[data-spread='no'] .signature img {
+    width: 39px;
+    height: 39px;
+  }
+  .mail .dock .ico.compose {
+    /* Center the icon itself in the compact lens, the entire group in the wide one. */
+    /* Use the endpoint sizes. A percentage would resolve against a moving
+       parent again when the browser hands a transition back mid-fold. */
+    padding-left: calc(var(--btn) / 2 - 10px);
+    gap: 12px;
+  }
+  .mail[data-spread='no'] .dock .ico.compose {
+    padding-left: calc(var(--wide-rail) / 2 - var(--space) - 39px);
+    height: clamp(42px, 5.6dvh, 48px);
+    border-radius: 18px;
+  }
+  /* Reveal whole captions through the rail, without changing their ellipsis
+     on each frame as the available width grows. */
+  .mail .dock .compose span,
+  .mail .dock > .nav-item span {
+    flex: none;
+  }
+  .mail .dock .nav-item {
+    justify-content: start;
+    gap: 14px;
+    padding-inline: 16px;
+    overflow: hidden;
+  }
+  .mail[data-spread='yes'] .dock > .nav-item {
+    padding-inline: calc((var(--btn) - 20px) / 2);
+  }
+  .mail .dock .nav-item span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mail .dock .nav-item .total {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 570;
+    font-variant-numeric: tabular-nums;
+  }
+  .mail .dock .tag-section {
+    width: calc(var(--wide-rail) - 2 * var(--space));
+    min-height: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    margin-top: clamp(5px, 1.75dvh, 24px);
+  }
+  .tag-title {
+    font-size: 12px;
+    letter-spacing: 0.07em;
+    font-weight: 540;
+    color: var(--sub);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px 0 17px;
+    flex: none;
+  }
+  .mail .tag-title .ico {
+    width: 32px;
+    height: 32px;
+  }
+  .mail .tag-title .ico svg {
+    width: 16px;
+    height: 16px;
+  }
+  .mail .nav-tags {
+    scroll-snap-type: y proximity;
+    overflow: auto;
+    scrollbar-width: none;
+    overscroll-behavior: contain;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .mail .nav-tags .ico {
+    scroll-snap-align: start;
+    width: 100%;
+    height: clamp(32px, 4.2dvh, 36px);
+    font-size: 13.5px;
+    border-radius: 13px;
+  }
+  .mail .nav-tags .dot,
+  .mail .row-tag .dot {
+    width: 8px;
+    height: 8px;
+    margin: 0 6px;
+    border-radius: 50%;
+    flex: none;
+    box-shadow:
+      inset 0 1px 1px #fff7,
+      0 0 0 1px #ffffff61;
+  }
+  .mail .dock .dock-space {
+    display: none;
+  }
+  /* The two utility buttons round the corner without changing flex direction. */
+  .mail .utilities {
+    position: relative;
+    display: block;
+    flex: none;
+    height: calc(2 * var(--btn) + var(--dock-gap));
+    transition:
+      height var(--fold),
+      margin var(--fold);
+  }
+  .mail .dock .utilities .ico {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    border-radius: 50%;
+    transition:
+      left var(--fold),
+      bottom var(--fold),
+      width var(--fold),
+      height var(--fold),
+      background-color var(--quick),
+      color var(--quick),
+      scale var(--smooth) var(--spring);
+  }
+  .mail .dock .utilities .theme {
+    bottom: calc(var(--btn) + var(--dock-gap));
+  }
+  .mail[data-spread='no'] .utilities {
+    height: 37px;
+    margin-top: 6px;
+  }
+  .mail[data-spread='no'] .utilities .ico {
+    left: 4px;
+    bottom: 0;
+    width: 37px;
+    height: 37px;
+  }
+  .mail[data-spread='no'] .utilities .preferences {
+    left: 46px;
+  }
+  .mail .dock .account {
+    padding: 0 calc((var(--btn) - 32px) / 2);
+    gap: 8px;
+    overflow: clip;
+  }
+  .mail[data-spread='no'] .dock .account {
+    padding: 0 6px;
+    height: 50px;
+  }
+  .mail[data-spread='no'] .account .owner {
+    width: 34px;
+    height: 34px;
+    font-size: 15px;
+  }
+  .mail .account-copy {
+    /* Reserve the avatar, the gaps and the account switcher at full width. */
+    --switcher: 23px;
+    flex: none;
+    max-width: calc(var(--wide-rail) - 2 * var(--space) - 54px - var(--switcher));
+    font-size: 14px;
+    font-weight: 590;
+    line-height: 1.45;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mail .account-copy small {
+    display: block;
+    font-weight: 410;
+    font-size: 11.5px;
+    color: var(--sub);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mail .dock .account svg.expanded {
+    margin-left: auto;
+    width: 15px;
+    height: 15px;
+  }
+}
+@container (min-width:1080px) {
+  .mail[data-spread='no'] .row .open-message {
+    grid-template-columns:
+      clamp(50px, 4.3cqw, 56px) minmax(116px, 18.5%) minmax(0, 1fr) clamp(81px, 7cqw, 118px)
+      42px 75px;
+  }
+  .mail[data-spread='no'] .row .row-tag {
+    display: block;
+    justify-self: start;
+    font-size: 12px;
+    color: var(--sub);
+    max-width: 93%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mail[data-spread='no'] .row .row-tag .dot {
+    display: inline-block;
+    vertical-align: 1px;
+    margin: 0 7px 0 0;
+    width: 6px;
+    height: 6px;
+  }
+}
+@media (min-width: 686px) and (max-height: 650px) {
+  .mail .dock.base {
+    --btn: 35px;
+    padding-block: 9px;
+    --dock-gap: 1px;
+  }
+  .mail .dock .signature {
+    margin-block: 0 8px;
+  }
+  .mail .dock .compose {
+    margin-bottom: 6px;
+  }
+  .mail[data-spread='no'] .tag-section {
+    margin-top: 2px;
+  }
+}
+@media (min-width: 686px) and (max-height: 525px) {
+  .mail .dock .tag-section.expanded,
+  .mail .dock .signature {
+    display: none;
+  }
+  .mail .dock .dock-space {
+    display: block;
+  }
+}
+@media (min-width: 686px) and (max-height: 414px) {
+  .mail .dock :is(.nav-sent, .nav-drafts, .nav-trash) {
+    display: none;
+  }
+}
+
+.mail .pop-filter {
+  width: 166px;
+}
+.mail .pop-filter button {
+  gap: 12px;
+}
+@container (min-width:940px) and (max-width:1199px) {
+  .mail .account-copy {
+    --switcher: 0px;
+  }
+  .mail[data-spread='no'] .dock .account svg.expanded {
+    display: none;
+  }
+}
+@container (min-width:686px) {
+  .mail[data-spread] .front {
+    transition-property: opacity, transform, visibility;
+  }
+  .mail[data-spread='no'] .front {
+    opacity: 0;
+    transform: translateX(14px) scale(0.98);
+  }
+  .mail .front[aria-hidden='true'] {
+    transition-timing-function: var(--ease-in), var(--ease-out), linear;
+  }
+  .mail[data-spread='yes'] .front[aria-hidden='false'] {
+    transition-duration: var(--smooth), var(--glide), 0ms;
+    transition-delay: 185ms, 85ms, 0ms;
+  }
+  /* A cancellation during the brief lead-in has no layout animation to
+     bring these captions back. Let them resume from their current alpha. */
+  .mail .pile:not([data-folding]) .row :is(.tease, .row-tag) {
+    transition: opacity var(--fold-lead) ease-in-out;
+  }
+  .mail[data-arranging] .pile .heading :is(.actions, .search-lane),
+  .mail[data-arranging] .pile .list .row :is(.row-file, .row-tag, .row-actions, .row-action-toggle, .tease, .row-star, time),
+  .mail[data-arranging] .pile .list .row .open-message::after {
+    opacity: 0;
+    transition: opacity var(--fold-lead) ease-in-out;
+  }
+  .mail[data-arranging] .list .row:hover::after,
+  .mail .pile[data-folding] .list .row:hover::after {
+    opacity: 0;
+  }
+  .mail[data-spread='no'] .list,
+  .mail[data-spread='yes'] .list {
+    overflow-anchor: none;
+  }
+  /* Expose secondary controls when the two columns have cleared each other. */
+  .mail .pile[data-folding] .row .row-actions,
+  .mail .pile[data-folding] .list .row .open-message::after {
+    opacity: 0;
+    pointer-events: none;
+    transition: none;
+  }
+  .mail .pile .row .open-message {
+    transition:
+      outline-color var(--quick),
+      scale var(--smooth) var(--spring);
+  }
+  .mail[data-arranging] .row .open-message:focus-visible,
+  .mail .pile[data-folding] .row .open-message:focus-visible {
+    outline-color: transparent;
+  }
+  .mail .pile[data-folding] .list .row:hover {
+    background: transparent;
+  }
+  .mail .pile[data-folding] .row .open-message .face {
+    transform: none;
+  }
+}
+/* Trade a little vertical space between folders for room at the bottom of
+   the glass. Interpolate rather than switching the whole dock at 720p. */
+@media (min-width: 940px) and (max-height: 884px) {
+  .mail[data-spread='no'] .dock.base {
+    --btn: clamp(35px, calc(7dvh - 14.75px), 46px);
+    --dock-gap: clamp(1.5px, calc(1.1dvh - 6px), 0.42dvh);
+  }
+  .mail[data-spread='no'] .tag-section {
+    margin-top: clamp(3px, calc(6dvh - 37px), 1.75dvh);
+  }
+  .mail[data-spread='no'] .signature {
+    margin-bottom: clamp(6px, calc(7dvh - 41px), 2.4dvh);
+  }
+}
+@media (min-width: 940px) and (max-height: 626px) {
+  .mail[data-spread='no'] .tag-section {
+    margin-top: 0;
+  }
+  .mail[data-spread='no'] .dock .signature {
+    margin-bottom: 4px;
+  }
+  .mail[data-spread='no'] .dock.base {
+    --btn: 34px;
+    --dock-gap: 1px;
+  }
+}
+@media (min-width: 940px) and (max-height: 555px) {
+  .mail[data-spread='no'] .tag-section {
+    display: none;
+  }
+  .mail[data-spread='no'] .dock-space {
+    display: block;
+  }
+}
+
+/* The clip has its own hit area above the message, without nested buttons.
+   Leave its column in place as the time gives way to quick actions. */
+.mail .row .row-file {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  top: calc(50% - 17px);
+  right: 95px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--sub);
+  border-radius: 50%;
+}
+.row-file svg {
+  grid-area: 1 / 1;
+  width: 15px;
+  height: 15px;
+  pointer-events: none;
+  stroke-width: 1.8;
+  transition:
+    opacity var(--quick),
+    transform var(--smooth) var(--ease-out);
+}
+.row-file svg:first-child {
+  opacity: 0.83;
+}
+.row-file svg + svg {
+  width: 17px;
+  height: 17px;
+  opacity: 0;
+  transform: scale(0.74) rotate(-12deg);
+}
+.mail .row .row-file:is(:hover, :focus-visible) {
+  color: var(--focus);
+  background: var(--control-fill);
+  box-shadow: var(--control-shadow);
+}
+.row-file:is(:hover, :focus-visible) svg:first-child {
+  opacity: 0;
+  transform: scale(0.68) rotate(14deg);
+}
+.row-file:is(:hover, :focus-visible) svg + svg {
+  opacity: 1;
+  transform: none;
+}
+@container (min-width:1080px) {
+  .mail[data-spread='no'] .row .row-file {
+    right: 103px;
+  }
+}
+@container (min-width:686px) {
+  .mail[data-spread='yes'] .row:has(.row-file) .from {
+    padding-right: 36px;
+  }
+  .mail[data-spread='yes'] .row:has(.row-file) .row-actions {
+    right: 45px;
+  }
+  .mail[data-spread='yes'] .row .row-file {
+    right: 7px;
+    top: calc(50% - 30px);
+  }
+}
+@container (max-width:685px) {
+  .mail .row:has(.row-file) .from {
+    padding-right: 38px;
+  }
+  .mail .row .row-file {
+    right: 3px;
+    width: 40px;
+    height: 40px;
+    top: calc(50% - 44px);
+  }
+  .mail[data-density='compact'] .row .row-file {
+    top: calc(50% - 32px);
+  }
+}
+.file-picker header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.file-picker header h2 {
+  margin: 0;
+  font-size: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.file-picker header .ico {
+  padding: 0;
+}
+.file-picker .am-chip {
+  width: 100%;
+}
+.file-picker .am-peek {
+  flex: 1;
+  padding-inline: 9px;
+}

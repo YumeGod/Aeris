@@ -1,0 +1,146 @@
+/* The star keeps a fixed position even as the message becomes read. */
+.mail .list .row {
+  --status-x: 11px;
+  padding-left: 22px;
+}
+.mail .row .row-star {
+  position: absolute;
+  left: calc(var(--status-x) - 7px);
+  top: calc(50% - 7px);
+  pointer-events: none;
+  color: #c17d1b;
+  fill: #ffc15d;
+  stroke-width: 1.65;
+  opacity: 0;
+  scale: .55;
+  rotate: -14deg;
+  transition:
+    top var(--smooth) var(--spring),
+    scale var(--smooth) var(--spring),
+    rotate var(--smooth) var(--spring),
+    opacity var(--quick);
+}
+.mail[data-night='true'] .row .row-star {
+  color: #ffda8b;
+}
+.mail .row[data-starred] .row-star {
+  opacity: 1;
+  scale: 1;
+  rotate: 0deg;
+}
+.mail .row .open-message .face {
+  overflow: visible;
+}
+.mail .row .face::before {
+  content: '';
+  position: absolute;
+  top: 14%;
+  right: 14%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  translate: 50% -50%;
+  background: radial-gradient(circle at 35% 20%, #82c3ff, #3476ef 60%, #2d5cc9);
+  box-shadow: 0 0 0 1.35px #ecf3ffda, 0 1px 4px #165fb854;
+  z-index: 1;
+  opacity: 0;
+  scale: .35;
+  transition: opacity var(--quick), scale var(--smooth) var(--spring);
+}
+.mail[data-night='true'] .row .face::before {
+  box-shadow: 0 0 0 1.35px #223150df, 0 0 5px #559cff80;
+  background: #80baff;
+}
+.mail .row.unread .face::before {
+  opacity: 1;
+  scale: 1;
+}
+.mail .row-actions .ico.delete-forever {
+  color: #a42e4b;
+}
+.mail[data-night='true'] .row-actions .ico.delete-forever {
+  color: #ffb6c0;
+}
+
+/* On touch, the disclosure button sits over the time, separate from both
+   the message and its attachment. The pair of actions takes its place. */
+.mail .row .row-action-toggle {
+  display: none;
+}
+@media (max-width: 685px), (hover: none), (pointer: coarse) {
+  .mail .list .row {
+    --actions-top: calc(50% - 20px);
+    --actions-end: 9px;
+  }
+  .mail .list .row .row-action-toggle,
+  .mail .list .row:has(.row-action-toggle) .row-actions {
+    position: absolute;
+    top: var(--actions-top);
+    right: var(--actions-end);
+    width: 80px;
+    height: 40px;
+    border-radius: 20px;
+  }
+  .mail .list .row .row-action-toggle {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 4px;
+    color: var(--sub);
+    transition: opacity var(--quick), scale var(--smooth) var(--spring);
+  }
+  .mail .row-action-toggle svg {
+    width: 13px;
+    height: 13px;
+    opacity: .8;
+  }
+  .mail .list .row:has(.row-action-toggle) .open-message .copy .from time {
+    padding-right: 14px;
+    min-width: 72px;
+  }
+  .mail .list .row .row-actions .ico {
+    width: 40px;
+    height: 40px;
+  }
+  .mail .list .row[data-actions-open] .row-action-toggle,
+  .mail .list .row[data-actions-open] .open-message time {
+    opacity: 0;
+    pointer-events: none;
+    transition-delay: 0s;
+  }
+  .mail .list .row[data-actions-open] .row-actions {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    transition-delay: 0s;
+  }
+  .mail:not(.optical) .row[data-actions-open] .row-actions {
+    box-shadow: var(--control-shadow);
+    background: var(--control-fill);
+  }
+  .mail .row .row-action-toggle[aria-expanded='true']:focus-visible + .row-actions {
+    outline: 2px solid var(--focus);
+    outline-offset: -1px;
+  }
+  @container (min-width:686px) {
+    .mail[data-spread='yes'] .list .row {
+      --actions-top: max(0px, calc(50% - 33px));
+      --actions-end: 6px;
+    }
+    .mail[data-spread='yes'] .list .row:has(.row-file) {
+      --actions-end: 44px;
+    }
+  }
+  @container (max-width:685px) {
+    .mail .list .row {
+      --actions-top: calc(50% - 44px);
+      --actions-end: 7px;
+    }
+    .mail[data-density='compact'] .list .row {
+      --actions-top: max(0px, calc(50% - 32px));
+    }
+    .mail .list .row:has(.row-file) {
+      --actions-end: 45px;
+    }
+  }
+}

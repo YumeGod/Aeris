@@ -1,0 +1,96 @@
+# 自有域名邮箱与 mailcow
+
+Aeris 提供登录、读写邮件和账户管理。mailcow 负责创建真实邮箱、接收和投递邮件、验证邮箱密码、管理配额及保存邮箱原件。两套服务需要分别配置。**只想让已有邮箱登录时，不需要为 Aeris 提供 mailcow API 密钥。**
+
+本指南用 `example.com` 代表你管理的邮箱域名。请先确认域名所有权和当前邮件流向。仓库模板中的 `yumegod.com` 默认关闭，复制模板不会开通邮箱或更改 DNS。
+
+| 用途 | 举例 | 指向 |
+| --- | --- | --- |
+| 用户邮箱 | `alice@example.com` | mailcow 中的邮箱 |
+| 邮件服务器 | `mail.example.com` | mailcow 的公网主机，提供 IMAP、SMTP、管理员面板和 API |
+| Aeris 登录页 | `https://webmail.example.com` | [Aeris 的 Caddy 入口](deployment.md) |
+
+## 1. 准备邮件服务
+
+已有可用邮件服务器且仅需登录时，可直接跳到第 3 步。需要在 Aeris 中注册新邮箱时，先准备一套独立运行的 mailcow。
+
+1. 为 mailcow 选择支持反向 DNS 且允许邮件端口的主机。直接与公网邮件服务器交换邮件通常需要双向 TCP 25。Aeris 需要访问 mailcow 的 IMAP 993、SMTP 587 或 465，调用注册 API 还需 HTTPS 443。按官方清单核对系统、资源、端口和防火墙。[mailcow 系统与网络要求](https://docs.mailcow.email/getstarted/prerequisite-system/)
+2. 建议分别部署 Aeris 和 mailcow，避免 Caddy 与 mailcow 自带的 Web 服务争用 80 和 443。先为邮件主机配置地址记录，再按[官方安装步骤](https://docs.mailcow.email/getstarted/install/)部署 mailcow，设置 `MAILCOW_HOSTNAME=mail.example.com`，确认 HTTPS 和邮件服务证书有效。
+3. 进入 mailcow 管理后台，先更换初始管理员密码，再添加并启用邮箱域名 `example.com`。设置域名邮箱数、总配额和单邮箱上限。先手动创建一个受控邮箱，验证收信、SMTP 提交和 IMAP 访问。注册 API 按 MiB 分配邮箱额度，不能超出管理员设置的限额。[mailcow 邮箱 API 定义](https://github.com/mailcow/mailcow-dockerized/blob/master/data/web/api/openapi.yaml)
+
+## 2. 检查 DNS 和迁移时机
+
+若该域名正在使用其他邮箱服务，先准备所有现有地址、别名、邮件迁移和回退方案。**切换 MX 会改变后续来信的投递位置**。先用测试域名或子域名验收，确认目标邮箱就绪后再切换生产域名。
+
+以下按 [mailcow 官方 DNS 指南](https://docs.mailcow.email/getstarted/prerequisite-dns/)整理。应根据现有发信系统和 DNS 服务商的记录格式调整。
+
+| 记录 | 配置与核对 |
+| --- | --- |
+| `mail` 的 A / AAAA | 指向 mailcow 主机的公网 IP。仅在 IPv6 可用时发布 AAAA |
+| `webmail` 的 A / AAAA | 指向 Aeris 主机 |
+| 根域的 MX | 例如优先级 10，目标 `mail.example.com.`，指向邮件主机 |
+| 发信 IP 的 PTR | 在主机服务商处设置反向解析，返回 `mail.example.com`，正向解析应匹配 |
+| 根域的 SPF TXT | 将全部合法发信来源纳入同一策略，保留仍在使用的发信服务 |
+| DKIM TXT | 在 mailcow 中为该域生成密钥，按界面给出的选择器和公钥发布。私钥留在邮件服务器 |
+| `_dmarc` 的 TXT | 先检查 SPF、DKIM 和发件域对齐情况，结合报告逐步调整拒收策略 |
+
+可以从独立网络检查 DNS 结果。把下列域名和 DKIM 选择器改为实际值，再对每个发信 IP 执行 `dig -x` 核对 PTR。
+
+```sh
+dig +short A mail.example.com
+dig +short AAAA mail.example.com
+dig +short MX example.com
+dig +short TXT example.com
+dig +short TXT dkim._domainkey.example.com
+dig +short TXT _dmarc.example.com
+```
+
+## 3. 先开放已有邮箱登录
+
+本机编辑项目根目录的 `aeris.config.json`。托管时编辑 `AERIS_CONFIG_FILE` 指向的独立 JSON，默认部署步骤使用 `/etc/aeris/aeris.config.json`。下例仅允许自有域名的已有邮箱登录。若还需要绑定外部邮箱，保留原来的 `external` 和 `oauth` 配置。
+
+```json
+{
+  "domain": {
+    "enabled": true,
+    "name": "example.com",
+    "imap": { "host": "mail.example.com", "port": 993 },
+    "smtp": { "host": "mail.example.com", "port": 587 },
+    "registration": "closed",
+    "mailcow": {
+      "origin": "https://mail.example.com",
+      "apiKey": "",
+      "quotaMiB": 1024,
+      "inviteCode": ""
+    }
+  },
+  "external": { "enabled": false, "allowCustom": false, "presets": {} }
+}
+```
+
+保存并重启 Aeris，使用 `alice` 或 `alice@example.com` 和邮箱密码直接登录。Aeris 会连接配置的 IMAP 和 SMTP 服务器验证身份，无需预先建立独立的 Aeris 登录记录。密码由邮件服务器管理，Aeris 不把域名密码写入账户库。先确认读信和保存草稿正常，再考虑开放注册。
+
+## 4. 可选的自助开户
+
+1. 在 mailcow 管理后台的「System → Configuration → Access → Administrators」下找到 API，为 Aeris 单独创建并启用可写密钥。只允许 Aeris 实际出口 IP 或受控的 CIDR 网段，不跳过来源检查。核对该版本实例的 `/api` 文档是否支持创建邮箱。[mailcow API 密钥管理](https://docs.mailcow.email/manual-guides/mailcow-UI/u_e-mailcow_ui-api/)
+2. 设置 `AERIS_MAILCOW_API_KEY` 和 `AERIS_INVITE_CODE`。托管时填写在受保护的 `/etc/aeris/aeris.env`，本机可用进程环境变量。也能直接写入私有 JSON 的 `domain.mailcow.apiKey` 与 `domain.mailcow.inviteCode`。非空环境变量优先。不要将两者放入公开模板、网页或日志。
+3. **若环境变量和 JSON 中的邀请码均为空，所有能访问站点的人都可以申请真实邮箱。** 建议先设置独立邀请码。当前邀请码由所有获邀者共用，可重复使用。若需停止注册，改回 `closed`，重启 Aeris 并停用不再需要的写入密钥。
+4. 将 `domain.registration` 改为 `mailcow`。`domain.mailcow.origin` 只填写 mailcow 的 HTTPS 来源，使用默认 443 端口，省略 `/admin`、`/api` 和其他路径。`quotaMiB` 是分给每个新邮箱的正整数额度，默认 1024。确认没有把 API 指向 Aeris 站点。
+5. 应用配置后，用获准的新地址执行一次注册验收。用户名可包含英文字母、数字、点、下划线和连字符，首尾须为字母或数字，不允许连续点。系统保留地址不可注册。新密码需 12 至 256 个字符，并满足 mailcow 的密码策略。
+
+提交注册时，[Aeris 开户逻辑](../server/mailcow.mjs)通过 HTTPS 向 mailcow 的 `POST /api/v1/add/mailbox` 提交地址、显示名称、用户输入的原始新密码和配额。只有邮箱开通后才尝试登录。Aeris 不会为恢复失败的请求而修改已有邮箱。
+
+| 现象 | 如何处理 |
+| --- | --- |
+| 注册入口未显示 | 核对配置文件路径、`domain.enabled` 和 `registration`，确认重启后实际加载了这份配置 |
+| 注册服务不可用 | 核对 mailcow HTTPS 证书、可写 API 密钥、出口 IP 白名单、域名和配额 |
+| 无法确认是否创建 | 先用刚设置的密码登录并请管理员核对邮箱列表，避免重复开户 |
+| 已开通但未能连接 | 检查 IMAP、SMTP 访问权限及证书，稍后直接登录，无需再次注册 |
+| 能登录但收不到公网邮件 | 核对 MX、目标主机地址、入站 TCP 25 和 mailcow 邮件队列 |
+| 外发被拒绝或进入垃圾箱 | 检查 SMTP 响应、PTR、SPF、DKIM、DMARC、发信 IP 信誉与投递限制 |
+
+## 5. 对外开放前
+
+用受控地址验证真实收发、重启后再次登录、错误邀请码拒绝注册和重复地址保护。配置邮箱限额、外发限制、异常注册告警与滥用投诉处理。制定停用、数据删除和凭据轮换流程。Aeris 中退出账户不会注销 mailcow 邮箱。
+
+分别备份 Aeris 的账户库和 mailcow 的邮件、配置、密钥与数据库。安排两套恢复演练。[Aeris 备份流程](deployment.md)、[mailcow 备份工具](https://docs.mailcow.email/backup/)

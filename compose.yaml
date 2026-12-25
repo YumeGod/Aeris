@@ -1,0 +1,72 @@
+name: aeris
+
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 2m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    environment:
+      PORT: "5173"
+      AERIS_PUBLIC_ORIGIN: "${AERIS_PUBLIC_ORIGIN:?Set AERIS_PUBLIC_ORIGIN to your HTTPS origin}"
+      AERIS_DATA_DIR: /var/lib/aeris
+      AERIS_CONFIG_FILE: /etc/aeris/aeris.config.json
+      AERIS_MASTER_KEY: "${AERIS_MASTER_KEY:?Set AERIS_MASTER_KEY to 32 random bytes in base64}"
+      AERIS_MAILCOW_API_KEY: "${AERIS_MAILCOW_API_KEY:-}"
+      AERIS_INVITE_CODE: "${AERIS_INVITE_CODE:-}"
+      AERIS_GOOGLE_CLIENT_ID: "${AERIS_GOOGLE_CLIENT_ID:-}"
+      AERIS_GOOGLE_CLIENT_SECRET: "${AERIS_GOOGLE_CLIENT_SECRET:-}"
+      AERIS_MICROSOFT_CLIENT_ID: "${AERIS_MICROSOFT_CLIENT_ID:-}"
+      AERIS_MICROSOFT_CLIENT_SECRET: "${AERIS_MICROSOFT_CLIENT_SECRET:-}"
+    volumes:
+      - mail_data:/var/lib/aeris
+      - type: bind
+        source: "${AERIS_CONFIG_FILE:-./aeris.config.example.json}"
+        target: /etc/aeris/aeris.config.json
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5173/readyz', {signal: AbortSignal.timeout(3500)}).then(r => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))"
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging: &logging
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      AERIS_PUBLIC_ORIGIN: "${AERIS_PUBLIC_ORIGIN:?Set AERIS_PUBLIC_ORIGIN to your HTTPS origin}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  mail_data:
+  caddy_data:
+  caddy_config:

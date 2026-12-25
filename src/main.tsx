@@ -1,0 +1,1408 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Archive,
+  Check,
+  ChevronDown,
+  ChevronsUpDown,
+  Paperclip,
+  Plus,
+  CircleAlert,
+  FilePenLine,
+  Inbox,
+  ListFilter,
+  Mail,
+  MailPlus,
+  CloudOff,
+  RefreshCw,
+  Moon,
+  CheckCircle2,
+  Search,
+  Send,
+  Settings2,
+  SquarePen,
+  Star,
+  Sun,
+  Tags,
+  Trash2,
+} from 'lucide-react'
+import { motionStyle } from './motion'
+import { useReflections } from './surfaces'
+import { usePopupOptics } from './popupOptics'
+import { createGlass } from './glass'
+import { Composer } from './Composer'
+import { PanelConfirmation, Settings } from './Settings'
+import { Connect } from './Connect'
+import { useWebmail, errorText } from './useWebmail'
+import { maxLimit, request } from './remote'
+import { Reader } from './Reader'
+import { Icon, Owner, Popover, type Menu } from './Controls'
+import { TagEditor } from './TagEditor'
+import { Hint } from './Hint'
+import { MailSearch } from './MailSearch'
+import { MailRow, useRowCommands } from './MailRow'
+import { revealRow } from './listLayout'
+import { recipientError } from './recipients'
+import { dismissDialog } from './dialog'
+import {
+  DepartingPane,
+  useDeparture,
+  useListLayout,
+  useListMode,
+  useListMotion,
+  useReversal,
+  useRowCount,
+  focusResult,
+  saveListPosition,
+  restoreListPosition,
+  type ListPosition,
+} from './transitions'
+import type { Draft, Folder, Mailbox, Message, View } from './model'
+import { glassMaterial } from './appearance'
+import { AddAccount, StartupError, Welcome } from './Login'
+import { preview, previewEntry } from './preview'
+import { bootstrap, runtime, selectOnLogin, signIn } from './persistence'
+import { useMailbox } from './useMailbox'
+import {
+  belongs,
+  names,
+  newDraft,
+  patchMessage,
+  rowsFor,
+  changeQuery,
+  saveDraft,
+  start,
+  type Session,
+} from './mail'
+import './app.css'
+import './polish.css'
+import './liquid.css'
+import './studio.css'
+import './search.css'
+import './popupOptics.css'
+import './webmail.css'
+
+const folders = {
+  inbox: Inbox,
+  starred: Star,
+  drafts: FilePenLine,
+  sent: Send,
+  archive: Archive,
+  trash: Trash2,
+}
+const folderKeys = Object.keys(folders) as (keyof typeof names)[]
+const scopes = { all: '全部', unread: '未读', files: '附件' }
+const scopeKeys = Object.keys(scopes) as (keyof typeof scopes)[]
+const compact = matchMedia('(max-width:685px)')
+function observeCompact(update: () => void) {
+  compact.addEventListener('change', update)
+  return () => compact.removeEventListener('change', update)
+}
+const isCompact = () => compact.matches
+const dark = matchMedia('(prefers-color-scheme:dark)')
+const rain = Array.from({ length: 46 }, (_, n) => (
+  <i
+    key={n}
+    style={{
+      left: ((n * 47.241) % 105) + '%',
+      height: 14 + ((n * 13) % 50),
+      animationDuration: 3 + (n % 8) * 0.63 + 's',
+      animationDelay: -((n * 6.1) % 8) + 's',
+      opacity: 0.18 + (n % 5) * 0.11,
+    }}
+  />
+))
+interface Notice {
+  text: string
+  undo?: { id: string; folder: Folder; previousFolder?: Message['previousFolder']; reopen: boolean }
+  resumeId?: string
+}
+function Aeris({ initial, arriving, onEmpty }: { initial: Mailbox[]; arriving: boolean; onEmpty: () => void }) {
+  const store = useMailbox(initial, onEmpty)
+  const { box, boxes, edit } = store
+  const { id, prefs } = box
+  const material = glassMaterial(prefs)
+  const [sessions, setSessions] = useState<Record<string, Session>>({})
+  const session = sessions[id] ?? start
+  const { view, selected, writing, searching, query, unread, withFiles } = session
+  const message = box.messages.find((m) => m.id === selected)
+  const spread = !!(writing || message)
+  const narrow = useSyncExternalStore(observeCompact, isCompact)
+  const single = narrow && spread
+  const searchOnPhone = narrow && searching && !spread
+  const [systemDark, setSystemDark] = useState(dark.matches)
+  const night = prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark)
+  const [menu, setMenu] = useState<Menu>()
+  const [settings, setSettings] = useState(false)
+  const [tags, setTags] = useState(false)
+  const [notice, setNotice] = useState<Notice>()
+  const [connection, setConnection] = useState<{ account?: Mailbox }>()
+  const [sendError, setSendError] = useState<string>()
+  const [moving, setMoving] = useState(false)
+  const [purging, setPurging] = useState<Message | Draft>()
+  const removingDraft = purging && 'mode' in purging
+  const [discarding, setDiscarding] = useState(false)
+  const web = useWebmail(store, text => setNotice({ text }))
+  const busy = store.busy || web.sending || moving || discarding
+  const offline = web.connected === false
+  const syncLabel = offline ? '重新连接邮箱' : web.syncing ? '正在同步邮件' : '同步邮件'
+  const ConnectionIcon = offline || web.error ? CloudOff : RefreshCw
+  useEffect(() => {
+    if (!runtime.hosted || !sessionEvents) return
+    const signedOut = (event: MessageEvent) => {
+      if (event.data?.all || store.get(event.data?.account)) window.location.replace('/')
+    }
+    sessionEvents.addEventListener('message', signedOut)
+    return () => sessionEvents.removeEventListener('message', signedOut)
+  }, [boxes])
+  useEffect(() => {
+    if (!runtime.hosted || !offline) return
+    // A hosted session is the only authority for access to a cached mailbox.
+    window.location.replace('/')
+  }, [offline])
+  function connect(account?: Mailbox) {
+    setMenu(undefined)
+    setNotice(undefined)
+    setConnection({ account })
+  }
+  function closeConnection() {
+    dismissDialog(root.current?.querySelector<HTMLDialogElement>('.aeris-connect[open]') ?? null,
+      () => setConnection(undefined))
+  }
+  function refresh() {
+    if (offline) connect(box)
+    else if (!web.syncing) void web.sync()
+  }
+  const panel = useDeparture(menu, id)
+  const toast = useDeparture(notice, id)
+  const [hoveredToast, setHoveredToast] = useState<Notice>()
+  const [focusedToast, setFocusedToast] = useState<Notice>()
+  const [suggestion, setSuggestion] = useState(-1)
+  const [showReply, setShowReply] = useState(false)
+  const root = useRef<HTMLElement>(null)
+  useReflections(root)
+  usePopupOptics(root)
+  const glass = useRef<ReturnType<typeof createGlass> | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const pane = useRef<HTMLElement>(null)
+  const { split, pending: pendingLayout } = useListMode(list, spread, narrow, id)
+  const returnIndex = useRef<number | 'compose' | undefined>(undefined)
+  const positions = useRef(new Map<string, ListPosition>())
+  const search = useRef<HTMLInputElement>(null)
+  const focusSearch = useRef(false)
+  const touch = useRef<{ x: number; y: number } | null>(null)
+  const cancelSwipe = () => {
+    touch.current = null
+    const el = root.current!
+    el.removeAttribute('data-swiping')
+    el.style.removeProperty('--drag')
+    el.style.removeProperty('--drag-alpha')
+  }
+  const listKey = id + '/' + view + '/' + unread + '/' + withFiles + '/' + query
+  const location = (split ? 'split/' : 'list/') + listKey
+  const today = new Date().toDateString()
+  const rows = useMemo(() => rowsFor(box, session),
+    [view === 'drafts' ? box.drafts : box.messages, view, query, unread, withFiles, unread && selected])
+  const rowIds = useMemo(() => rows.map(item => item.id).join('/'), [rows])
+  const rowCommands = useRowCommands({
+    onOpen: open,
+    onFetchFiles: offline ? async () => { connect(box); return false } : web.fetchFiles,
+    onToggle: toggleRow,
+    onMove: moveRow,
+    onRemove: requestRemoval,
+  })
+  const outsideScope =
+    !rows.length && query.trim() && (unread || withFiles)
+      ? rowsFor(box, { ...session, unread: false, withFiles: false }).length
+      : 0
+  const current = writing ? (view === 'drafts' ? writing.id : writing.originalId) : selected
+  const index = rows.findIndex((m) => m.id === current)
+  const viewTitle = view.startsWith('tag:')
+    ? box.tags.find((t) => t.id === view.slice(4))?.name
+    : names[view as keyof typeof names]
+  const count = (v: View) =>
+    v === 'drafts' ? box.drafts.length : box.messages.filter((m) => m.unread && belongs(m, v)).length
+  const failed = store.state === 'failed'
+  const EmptyIcon = query.trim()
+    ? Search
+    : withFiles
+      ? Paperclip
+      : unread
+        ? Mail
+        : (folders[view as keyof typeof folders] ?? Tags)
+  const preparing = !!box.remote && !box.lastSync && !web.error && !offline
+  const emptyText = box.remote && view !== 'drafts' && !query && !box.messages.length &&
+    (preparing || web.syncing || web.error || offline)
+    ? (preparing || web.syncing ? '正在同步邮件…' : web.error || '邮箱已断开，可以重新连接')
+    : query.trim()
+    ? outsideScope
+      ? (unread ? '未读' : '带附件的') + '邮件中没有匹配结果'
+      : '没有找到相关邮件'
+    : withFiles
+      ? '没有带附件的邮件'
+      : unread
+        ? '没有未读邮件'
+        : view === 'drafts'
+          ? '暂无草稿'
+          : view === 'starred'
+            ? '还没有星标邮件'
+            : '暂无邮件'
+
+  function navigate(changes: Partial<Session>) {
+    if (busy) return
+    if ('writing' in changes) setSendError(undefined)
+    if (notice?.resumeId) setNotice(undefined)
+    setMenu(undefined)
+    setSuggestion(-1)
+    setShowReply(false)
+    setSessions((old) => ({ ...old, [id]: { ...session, ...changes } }))
+  }
+  function folder(next: View) {
+    navigate({ ...start, view: next, writing: undefined, selected: undefined })
+  }
+  const selectedScope = unread ? 'unread' : withFiles ? 'files' : 'all'
+  function filter(scope: keyof typeof scopes) {
+    navigate({
+      unread: scope === 'unread',
+      withFiles: scope === 'files',
+      selected: undefined,
+      writing: undefined,
+    })
+  }
+  function toggle(type: Menu['type'], anchor: HTMLElement) {
+    setMenu(menu?.type === type ? undefined : { type, anchor })
+  }
+  function choose(next: string) {
+    if (next === id) {
+      setMenu(undefined)
+      return
+    }
+    setNotice(undefined)
+    setSuggestion(-1)
+    setMenu(undefined)
+    setShowReply(false)
+    setSendError(undefined)
+    store.select(next)
+  }
+  function back() {
+    if (writing) {
+      const saved = box.drafts.some((draft) => draft.id === writing.id)
+      navigate({ writing: undefined })
+      if (saved && !failed) setNotice({ text: '已收起至草稿箱', resumeId: writing.id })
+    } else navigate({ selected: undefined })
+    if (!writing || !selected) {
+      if (index >= 0) returnIndex.current = index
+      else if (writing) returnIndex.current = 'compose'
+    }
+  }
+  function open(item: Message | Draft) {
+    if ('mode' in item) {
+      if (writing?.id === item.id) {
+        // Editing the current row should return to the mounted editor and preserve its caret.
+        const field = recipientError(writing.to) ? 'to' : !writing.subject.trim() ? 'subject' : 'body'
+        root.current?.querySelector<HTMLElement>(`.am-compose [name="${field}"]`)?.focus()
+        return
+      }
+      navigate({ selected: undefined, writing: item, searching: !!query })
+    } else {
+      navigate({ selected: item.id, writing: undefined, searching: !!query })
+      if (item.loaded === false && !offline) void web.read(item)
+      else if (item.unread && !offline) void web.flag(item, 'unread', false)
+    }
+  }
+  function step(n: number) {
+    if (index < 0 && spread) return
+    const next = rows[index < 0 ? (n < 0 ? rows.length - 1 : 0) : index + n]
+    if (next) open(next)
+  }
+  function startDraft(mode: Draft['mode']) {
+    if (busy) return
+    const original = mode === 'new' ? undefined : message
+    if (original?.loaded === false) return
+    const existing = original && box.drafts.find((d) => d.mode === mode && d.originalId === original.id)
+    const draft = existing ?? newDraft(box, mode, original)
+    // Prefilled addresses and quoted text alone should not create a draft.
+    navigate({ writing: draft })
+    setNotice(undefined)
+  }
+  function changeDraft(draft: Draft) {
+    navigate({ writing: draft })
+    edit(saveDraft(box, draft), draft.files === writing?.files)
+  }
+  async function sendDraft() {
+    if (!writing || busy) return
+    setSendError(undefined)
+    if (offline) {
+      setSendError('邮箱连接已断开。重新连接后，请再次确认发送。')
+      connect(box)
+      return
+    }
+    try {
+      const result = await web.send(writing)
+      void web.sync(false, true)
+      navigate({ writing: undefined })
+      setShowReply(!!(message && writing.threadId === message.threadId))
+      setNotice({ text: result.rejected.length
+        ? '部分收件人未接受，已为他们单独保留草稿'
+        : result.warning || '已提交给发件服务器' })
+    } catch (error) {
+      setSendError(errorText(error))
+    }
+  }
+  async function discardDraft(draft: Draft) {
+    if (busy) return
+    if (notice?.resumeId === draft.id) setNotice(undefined)
+    setDiscarding(true)
+    const committed = await web.discard(draft).catch(() => false)
+    setDiscarding(false)
+    if (committed) {
+      // A different draft may still be open on the right.
+      if (writing?.id === draft.id) navigate({ writing: undefined })
+      if (view === 'drafts') {
+        setSuggestion(-1)
+        const removed = rows.findIndex(row => row.id === draft.id)
+        if (removed >= 0) returnIndex.current = removed
+      }
+      setNotice({ text: '草稿已丢弃' })
+    } else setNotice({ text: '操作失败，草稿已保留，请重试。' })
+  }
+  function changeMessage(patch: Partial<Message>) {
+    if (!message || busy) return
+    if (offline && (patch.starred !== undefined || patch.unread !== undefined)) return connect(box)
+    const next = patchMessage(box, message.id, patch)
+    const updated = { ...message, ...patch }
+    if (!query.trim() && !belongs(updated, view)) navigate({ selected: undefined })
+    if (patch.starred !== undefined) void web.flag(message, 'starred', patch.starred)
+    else if (patch.unread !== undefined) void web.flag(message, 'unread', patch.unread)
+    else edit(next)
+  }
+  function toggleRow(item: Message, key: 'starred' | 'unread') {
+    if (busy || item.folder === 'trash') return
+    if (offline) return connect(box)
+    const next = patchMessage(box, item.id, { [key]: !item[key] })
+    if (
+      item.id === selected &&
+      ((key === 'unread' && !item.unread) || !rowsFor(next, session).some((m) => m.id === item.id))
+    ) {
+      navigate({ selected: undefined })
+    }
+    void web.flag(item, key, !item[key])
+  }
+  function star() {
+    if (message && message.folder !== 'trash') changeMessage({ starred: !message.starred })
+  }
+  function afterRemoval(item: Message, newId?: string | null) {
+    if (item.id === selected || writing?.originalId === item.id) {
+      navigate({
+        selected: selected === item.id ? undefined : selected,
+        writing: writing?.originalId === item.id ? { ...writing, originalId: newId ?? undefined } : writing,
+      })
+    }
+    if (!writing && (!selected || selected === item.id))
+      returnIndex.current = rows.findIndex(m => m.id === item.id)
+  }
+  async function moveRow(item: Message, to: Folder) {
+    if (busy || item.folder === to) return
+    if (offline) return connect(box)
+    const { folder, previousFolder } = item
+    let movedId: string | null
+    setMoving(true)
+    try {
+      movedId = await web.move(item, to)
+    } catch (e) {
+      web.report(e)
+      return
+    } finally { setMoving(false) }
+    afterRemoval(item, movedId)
+    setNotice({
+      text: folder === 'trash' ? '已恢复到「' + names[to] + '」' : to === 'archive' ? '已归档'
+        : to === 'trash' ? '已移至回收站' : '已取消归档，移回收件箱',
+      undo: movedId ? { id: movedId, folder, previousFolder, reopen: selected === item.id } : undefined,
+    })
+  }
+  function requestRemoval(item: Message | Draft) {
+    if (busy) return
+    if (!('mode' in item)) {
+      if (item.folder !== 'trash') return
+      if (offline) return connect(box)
+    }
+    setMenu(undefined)
+    setPurging(item)
+  }
+  async function confirmPurge() {
+    if (busy || !purging) return
+    if ('mode' in purging) return discardDraft(purging)
+    setMoving(true)
+    try {
+      await web.purge(purging)
+      afterRemoval(purging)
+      setNotice({ text: '邮件已永久删除' })
+    } catch (error) {
+      web.report(error)
+    } finally { setMoving(false) }
+  }
+  async function undo() {
+    if (!notice?.undo || busy) return
+    const { id, folder, previousFolder, reopen } = notice.undo
+    const item = box.messages.find(m => m.id === id)
+    if (!item) return setNotice({ text: '这封邮件已变动，请同步后查看。' })
+    setMoving(true)
+    try {
+      const newId = await web.move(item, folder, previousFolder)
+      setNotice({ text: '已撤销移动' })
+      if (writing?.originalId === id) navigate({ writing: { ...writing, originalId: newId ?? undefined } })
+      if (reopen && !writing && !selected && newId && view === folder) {
+        navigate({ selected: newId })
+        if (item.loaded === false) void web.read({ ...item, id: newId })
+      }
+    } catch (e) { web.report(e) }
+    finally { setMoving(false) }
+  }
+  function toggleTag(tag: string) {
+    if (!message) return
+    const before = message.tags
+    changeMessage({ tags: before.includes(tag) ? before.filter((t) => t !== tag) : [...before, tag] })
+  }
+  function openTags() {
+    setMenu(undefined)
+    setTags(true)
+  }
+  function applyTags(next: Mailbox) {
+    edit(next)
+    if (view.startsWith('tag:') && !next.tags.some((t) => 'tag:' + t.id === view)) folder('inbox')
+  }
+  function changeSearch(value: string) {
+    navigate(changeQuery(session, message, value))
+  }
+  function clearSearch() {
+    changeSearch('')
+    search.current?.focus({ preventScroll: true })
+  }
+  function exitSearch() {
+    search.current?.blur()
+    navigate({ ...changeQuery(session, message, ''), searching: false })
+    requestAnimationFrame(() => {
+      const icon = root.current?.querySelector<HTMLButtonElement>('.heading .search-icon')
+      if (icon?.offsetWidth) icon.focus({ preventScroll: true })
+    })
+  }
+  function find() {
+    if (searching && !single) {
+      search.current?.focus({ preventScroll: true })
+      search.current?.select()
+      return
+    }
+    focusSearch.current = true
+    navigate({ searching: true, ...(compact.matches ? { writing: undefined, selected: undefined } : {}) })
+  }
+  useLayoutEffect(() => {
+    if (!focusSearch.current || !searching) return
+    focusSearch.current = false
+    search.current?.focus({ preventScroll: true })
+    search.current?.select()
+  }, [searching, spread, id])
+  function suggest(cursor: number) {
+    setSuggestion(cursor)
+    if (cursor >= 0) list.current?.querySelector('#result-' + cursor)?.scrollIntoView({ block: 'nearest' })
+  }
+
+  // Safari may pan the visual viewport without changing the layout height
+  // while a software keyboard is open. Preserve the mounted editor and caret.
+  useLayoutEffect(() => {
+    const screen = window.visualViewport,
+      el = root.current!
+    if (!screen || !(writing || searchOnPhone)) return
+    const fit = () => {
+      if (screen.scale !== 1) return
+      el.style.height = Math.round(screen.height) + 'px'
+      el.style.top = Math.round(screen.offsetTop) + 'px'
+    }
+    fit()
+    screen.addEventListener('resize', fit)
+    screen.addEventListener('scroll', fit)
+    return () => {
+      screen.removeEventListener('resize', fit)
+      screen.removeEventListener('scroll', fit)
+      el.style.removeProperty('height')
+      el.style.removeProperty('top')
+    }
+  }, [writing?.id, searchOnPhone])
+  useEffect(() => {
+    const change = () => setSystemDark(dark.matches)
+    dark.addEventListener('change', change)
+    return () => dark.removeEventListener('change', change)
+  }, [])
+  // Only hold an actionable notice while it is being used. Its replacement
+  // (for example "已撤销移动") always starts with a fresh two seconds.
+  const holdToast = !!(notice?.undo || notice?.resumeId) && (hoveredToast === notice || focusedToast === notice)
+  useEffect(() => {
+    if (!notice || holdToast) return
+    const timer = setTimeout(() => setNotice(current => current === notice ? undefined : current), 2000)
+    return () => clearTimeout(timer)
+  }, [notice, holdToast])
+  // A horizontal phone dock has different geometry from the desktop rail.
+  // Don't interpolate its padding through the desktop buttons on rotation.
+  useLayoutEffect(() => {
+    const host = root.current!
+    const wide = matchMedia('(min-width:940px)')
+    let frame = 0
+    function realign() {
+      cancelAnimationFrame(frame)
+      host.dataset.realign = ''
+      frame = requestAnimationFrame(() => {
+        glass.current?.refresh()
+        frame = requestAnimationFrame(() => { delete host.dataset.realign })
+      })
+    }
+    compact.addEventListener('change', realign)
+    wide.addEventListener('change', realign)
+    return () => {
+      cancelAnimationFrame(frame)
+      compact.removeEventListener('change', realign)
+      wide.removeEventListener('change', realign)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const gl = (glass.current = createGlass(root.current!))
+    return () => gl.destroy()
+  }, [])
+  useRowCount(list, split, prefs.density === 'compact', () => glass.current?.refresh())
+  useLayoutEffect(() => {
+    const el = list.current!
+    const anchor = () =>
+      positions.current.get(location) ?? (split ? positions.current.get('list/' + listKey) : undefined)
+    restoreListPosition(el, anchor())
+    const restore = () =>
+      requestAnimationFrame(() => {
+        restoreListPosition(el, anchor())
+      })
+    compact.addEventListener('change', restore)
+    return () => compact.removeEventListener('change', restore)
+  }, [location, split, prefs.density])
+  useLayoutEffect(() => {
+    const el = list.current!
+    const row = el.querySelector<HTMLElement>('.row[aria-current=true]')
+    if (!row) return
+    const reveal = () => {
+      if (!el.clientHeight || compact.matches) return
+      revealRow(el, row)
+    }
+    reveal()
+    const onResize = () => requestAnimationFrame(reveal)
+    compact.addEventListener('change', onResize)
+    return () => compact.removeEventListener('change', onResize)
+  }, [current, id, prefs.density, location])
+  // Restore keyboard focus and scroll before measuring the returning rows.
+  useLayoutEffect(() => {
+    if (split !== spread || moving || discarding) return
+    const target = returnIndex.current
+    returnIndex.current = undefined
+    if (target === undefined || (spread && view !== 'drafts')) return
+    if (target === 'compose') {
+      root.current?.querySelector<HTMLElement>('.dock .compose')?.focus({ preventScroll: true })
+      return
+    }
+    const el = list.current!
+    if (el.querySelector('.open-message')) return focusResult(el, target)
+    const actions = root.current!.querySelectorAll<HTMLElement>(
+      '.scope [aria-pressed=true], .filter-icon, .current-folder, .heading .find input',
+    )
+    const visible = [...actions].filter((e) => e.offsetWidth && getComputedStyle(e).visibility === 'visible')
+    const action =
+      visible.find((e) => e.matches(query.trim() ? '.find input' : '.scope button, .filter-icon')) ?? visible[0]
+    action?.focus({ preventScroll: true })
+  }, [split, spread, id, moving, discarding])
+  useListMotion(
+    list,
+    id + '/' + view,
+    unread + '/' + withFiles + '/' + query,
+    rowIds,
+    prefs.density + '/' + split,
+  )
+  useListLayout(list, split, listKey, pendingLayout)
+  useReversal(pane, split && spread, 'transform')
+  useLayoutEffect(() => {
+    glass.current?.sync(prefs, night, id, !!writing)
+  })
+  useEffect(() => {
+    // A held Escape belongs to the topmost layer that handled the first
+    // press. It must not also close the draft or reader underneath.
+    const ignoreRepeat = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !event.repeat || event.isComposing || event.keyCode === 229) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    window.addEventListener('keydown', ignoreRepeat, true)
+    return () => window.removeEventListener('keydown', ignoreRepeat, true)
+  }, [])
+  useEffect(() => {
+    function keys(e: KeyboardEvent) {
+      if (
+        e.isComposing ||
+        e.keyCode === 229 ||
+        busy ||
+        arriving ||
+        menu ||
+        document.querySelector('dialog[open]') ||
+        e.defaultPrevented
+      )
+        return
+      const field = (e.target as HTMLElement)?.matches('input,textarea,[contenteditable]')
+      if (e.key === 'Escape') {
+        if (searching && e.target === search.current) exitSearch()
+        else if (spread) back()
+        else if (searching) exitSearch()
+        return
+      }
+      if ((e.key === '/' && !field) || ((e.metaKey || e.ctrlKey) && e.key === 'k')) {
+        if (!writing) {
+          e.preventDefault()
+          find()
+        }
+        return
+      }
+      if (!field && notice?.undo && !e.shiftKey && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        undo()
+        return
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || field) return
+      const target = e.target as HTMLElement
+      const strip = target.closest('.dock,.tools')
+      if (strip && e.key.startsWith('Arrow')) {
+        const items = [...strip.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(
+          (b) => b.offsetWidth,
+        )
+        const cursor = items.indexOf(target as HTMLButtonElement)
+        const delta = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1
+        items[(cursor + delta + items.length) % items.length]?.focus()
+        e.preventDefault()
+        return
+      }
+      const scope = target.closest('.scope')
+      if (scope && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+        const items = [...scope.querySelectorAll('button')]
+        const i = items.indexOf(target as HTMLButtonElement)
+        const delta = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1
+        e.preventDefault()
+        items[
+          e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? items.length - 1
+              : (i + delta + items.length) % items.length
+        ]?.focus()
+        return
+      }
+      if (writing) return
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        if (target.closest('.heading, .bottom, .notice, .empty, .header')) return
+        const article = target.closest('article')
+        if (article && article.scrollHeight > article.clientHeight) return
+        e.preventDefault()
+        const n = e.key === 'ArrowDown' ? 1 : -1
+        if (target.closest('.row')) {
+          const active = rows.findIndex(
+            (m) => m.id === (e.target as HTMLElement).closest<HTMLElement>('[data-record]')?.dataset.record,
+          )
+          const next = active + n
+          if (spread && target.matches('.open-message') && rows[next]) open(rows[next])
+          focusResult(list.current, next)
+        } else {
+          step(n)
+        }
+      } else if (e.key === 'c') startDraft('new')
+      else if (message && e.key === 'r') startDraft('reply')
+      else if (message && e.key === 's') star()
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  })
+
+  return (
+    <main
+      className="mail"
+      ref={root}
+      data-night={night}
+      data-live="true"
+      data-arriving={arriving || undefined}
+      inert={arriving}
+      data-writing={!!writing}
+      data-searching={searching}
+      data-menu={menu?.type}
+      data-spread={split ? 'yes' : 'no'}
+      data-arranging={spread !== split || undefined}
+      data-neutral={prefs.background === 'plain'}
+      data-finish="liquid"
+      data-layers="on"
+      data-density={prefs.density}
+      data-background={prefs.background}
+      data-rain={prefs.rain && !spread}
+      aria-label={'Aeris 邮箱 · ' + box.label}
+      style={
+        {
+          ...motionStyle,
+          '--body-size': prefs.fontSize + 'px',
+          '--veil': material.veil,
+          '--frost': material.blurPx + 'px',
+          '--interaction-light': prefs.highlightStrength / 100,
+          '--wave-strength': prefs.waveStrength,
+        } as CSSProperties
+      }
+      onTouchCancel={cancelSwipe}
+      onTouchMove={(e) => {
+        const start = touch.current
+        if (!start) return
+        const { clientX, clientY } = e.touches[0]
+        const dx = clientX - start.x,
+          dy = Math.abs(clientY - start.y)
+        if (e.touches.length > 1 || dy > Math.max(11, dx * 0.72) || dx < -5) {
+          cancelSwipe()
+          return
+        }
+        if (dx < 6) return
+        const el = e.currentTarget
+        const offset = 86 * (1 - Math.exp(-dx / 130))
+        el.dataset.swiping = 'true'
+        el.style.setProperty('--drag', offset + 'px')
+        el.style.setProperty('--drag-alpha', String(1 - offset / 230))
+        glass.current?.refresh()
+      }}
+      onTouchStart={(e) => {
+        const p = e.touches[0]
+        touch.current =
+          compact.matches &&
+          spread &&
+          !menu &&
+          e.touches.length === 1 &&
+          p.clientX < 56 &&
+          !(e.target as Element).closest('textarea,input,button') &&
+          !document.querySelector('dialog[open]')
+            ? { x: p.clientX, y: p.clientY }
+            : null
+      }}
+      onTouchEnd={(e) => {
+        const initial = touch.current,
+          p = e.changedTouches[0]
+        cancelSwipe()
+        if (
+          initial &&
+          p.clientX - initial.x > 70 &&
+          Math.abs(p.clientY - initial.y) < 45 &&
+          !document.querySelector('dialog[open]')
+        )
+          back()
+      }}
+    >
+      <canvas aria-hidden className="glass-canvas" />
+      <div aria-hidden className="rain">
+        {rain}
+      </div>
+      <div className="case" aria-hidden />
+      <svg aria-hidden className="waterline">
+        <path />
+        <path className="tinywave" style={{ fill: 'none', strokeLinecap: 'round' }} opacity="0" />
+      </svg>
+      <nav className="dock base" aria-label="邮箱操作" inert={busy || single}>
+        <div className="signature" aria-label="Aeris">
+          <img src="/aeris.svg" alt="" width="36" height="36" />
+          <span className="expanded">Aeris</span>
+        </div>
+        <button
+          type="button"
+          className="ico compose"
+          data-tip="写邮件"
+          aria-label="写邮件"
+          aria-pressed={writing?.mode === 'new'}
+          onClick={() => {
+            if (writing?.mode === 'new')
+              root.current?.querySelector<HTMLInputElement>('.am-compose [name=to]')?.focus()
+            else startDraft('new')
+          }}
+        >
+          <SquarePen />
+          <span className="expanded">写邮件</span>
+        </button>
+        {folderKeys.map((v) => {
+          const Glyph = folders[v]
+          const tally = count(v)
+          return (
+            <button
+              type="button"
+              key={v}
+              aria-label={names[v]}
+              data-tip={names[v]}
+              className={'ico nav-item nav-' + v + (view === v ? ' active' : '')}
+              aria-pressed={view === v}
+              onClick={() => folder(v)}
+            >
+              <Glyph />
+              <span className="expanded">{names[v]}</span>
+              {tally > 0 && (
+                <span className="expanded total" key={tally}>
+                  {tally}
+                </span>
+              )}
+            </button>
+          )
+        })}
+        <div className="tag-section expanded" inert={split}>
+          <div className="tag-title">
+            标签
+            <Icon label="管理标签" icon={Plus} onClick={openTags} />
+          </div>
+          <div className="nav-tags">
+            {box.tags.map((t) => {
+              const category: View = `tag:${t.id}`
+              return (
+                <button
+                  type="button"
+                  key={t.id}
+                  aria-pressed={view === category}
+                  className={'ico nav-item' + (view === category ? ' active' : '')}
+                  onClick={() => folder(category)}
+                >
+                  <i className="dot" style={{ background: t.color }} />
+                  <span>{t.name}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        <div className="dock-space" />
+        <div className="utilities">
+          <Icon
+            className="theme"
+            label={night ? '切换浅色' : '切换深色'}
+            icon={night ? Sun : Moon}
+            onClick={() => edit({ ...box, prefs: { ...prefs, theme: night ? 'light' : 'dark' } })}
+          />
+          <Icon label="设置" icon={Settings2} className="preferences" onClick={() => setSettings(true)} />
+        </div>
+        <button
+          className="account ico"
+          data-tip={'切换账户 · ' + box.label}
+          aria-label={'切换账户 · ' + box.label}
+          aria-expanded={menu?.type === 'accounts'}
+          onClick={(e) => toggle('accounts', e.currentTarget)}
+        >
+          <Owner box={box} />
+          <span className="expanded account-copy">
+            {box.name}
+            <small title={box.email}>{box.email}</small>
+          </span>
+          <ChevronsUpDown className="expanded" />
+        </button>
+      </nav>
+      <section className="pile base" aria-label="邮件列表" inert={busy || single}>
+        <div className="heading">
+          <h2>
+            {query.trim() ? (
+              <span className="results-title">搜索结果</span>
+            ) : (
+              <button
+                className="current-folder"
+                aria-expanded={menu?.type === 'folders'}
+                aria-label={'文件夹与标签 · ' + viewTitle}
+                onClick={(e) => toggle('folders', e.currentTarget)}
+              >
+                <span key={id + view}>{viewTitle}</span>
+                {count(view) > 0 && <small key={count(view)}>{count(view)}</small>}
+                <ChevronDown />
+              </button>
+            )}
+          </h2>
+          <div className="actions">
+            <button
+              type="button"
+              className={'ico mail-connection' + (web.syncing ? ' is-syncing' : '')}
+              aria-label={syncLabel}
+              data-tip={syncLabel}
+              onClick={refresh}
+              aria-busy={!!web.syncing}
+              aria-haspopup={offline ? 'dialog' : undefined}
+            >
+              <ConnectionIcon key={syncLabel} aria-hidden />
+              {offline && <span>重新连接</span>}
+            </button>
+            {view !== 'drafts' && (
+              <div className="scope" role="group" aria-label="筛选邮件" data-scope={selectedScope}>
+                {scopeKeys.map((key) => (
+                  <button key={key} aria-pressed={selectedScope === key} onClick={() => filter(key)}>
+                    {scopes[key]}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="ico search-icon"
+              aria-label="搜索邮件"
+              data-tip="搜索邮件"
+              onClick={find}
+            >
+              <Search />
+            </button>
+            {view !== 'drafts' && (
+              <Icon
+                icon={withFiles ? Paperclip : ListFilter}
+                className="filter-icon"
+                label={'筛选邮件 · ' + scopes[selectedScope]}
+                aria-pressed={unread || withFiles}
+                aria-expanded={menu?.type === 'filter'}
+                onClick={(e) => toggle('filter', e.currentTarget)}
+              />
+            )}
+          </div>
+
+          <MailSearch
+            key={id}
+            field={search}
+            query={query}
+            rows={rows}
+            suggestion={suggestion}
+            placeholder={
+              view === 'trash' || view === 'drafts'
+                ? '搜索' + viewTitle
+                : unread
+                  ? '搜索未读邮件'
+                  : withFiles
+                    ? '搜索带附件的邮件'
+                    : '搜索已同步邮件'
+            }
+            change={changeSearch}
+            clear={clearSearch}
+            exit={exitSearch}
+            suggest={suggest}
+            activate={() => {
+              if (!searching) navigate({ searching: true })
+            }}
+            open={item => {
+              // Enter in search should leave keyboard navigation on the
+              // chosen result, or inside the single-column reader on mobile.
+              open(item)
+              if ('mode' in item) return
+              if (!narrow) focusResult(list.current, rows.indexOf(item))
+              else requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.front .back')?.focus({ preventScroll: true }))
+            }}
+          />
+        </div>
+        <div
+          className="list"
+          id="mail-results"
+          ref={list}
+          onPointerMove={(e) => {
+            if (e.pointerType !== 'mouse' || (!narrow && root.current?.classList.contains('optical'))) return
+            const row = (e.target as Element).closest<HTMLElement>('.row')
+            if (!row || row.getAttribute('aria-current') === 'true') return
+            const rect = row.getBoundingClientRect()
+            row.style.setProperty('--spot', `${e.clientX - rect.left}px ${e.clientY - rect.top}px`)
+          }}
+          onScroll={(e) => {
+            if (e.currentTarget.clientHeight && !single)
+              saveListPosition(positions.current, location, e.currentTarget)
+          }}
+        >
+          <div className="focus" aria-hidden />
+          {!rows.length && (
+            <div className="empty" key={emptyText}>
+              <div className="empty-glass" aria-hidden>
+                {box.remote && !box.messages.length && view !== 'drafts' && (preparing || web.syncing)
+                  ? <RefreshCw className="mail-pulse" size={23} strokeWidth={1.5} />
+                  : <EmptyIcon size={26} strokeWidth={1.5} />}
+              </div>
+              <span role="status">{emptyText}</span>
+              {box.remote && view !== 'drafts' && !box.messages.length && (preparing || offline || web.error || web.syncing) ? (
+                !preparing && !web.syncing && <button className="empty-action" onClick={refresh}>
+                  {offline ? '重新连接' : '重试'}
+                </button>
+              ) : outsideScope ? (
+                <button
+                  className="empty-action"
+                  onClick={() => {
+                    search.current?.focus({ preventScroll: true })
+                    navigate({ unread: false, withFiles: false, searching: true })
+                  }}
+                >
+                  查看全部 {outsideScope} 封匹配邮件
+                </button>
+              ) : box.remote && view !== 'drafts' && box.hasMore && (box.syncLimit ?? 0) < maxLimit ? (
+                <button className="empty-action" disabled={web.syncing} onClick={() => offline ? connect(box) : void web.sync(true)}>
+                  {offline ? '重新连接' : web.syncing ? '同步中…' : '载入更早的邮件'}
+                </button>
+              ) : query.trim() ? (
+                <button className="empty-action" onClick={clearSearch}>
+                  清空搜索
+                </button>
+              ) : unread || withFiles ? (
+                <button
+                  className="empty-action"
+                  onClick={() => navigate({ unread: false, withFiles: false })}
+                >
+                  查看全部邮件
+                </button>
+              ) : view === 'drafts' || view === 'sent' || view === 'inbox' ? (
+                <button className="empty-action" onClick={() => startDraft('new')}>
+                  写邮件
+                </button>
+              ) : (
+                <button className="empty-action" onClick={() => folder('inbox')}>
+                  返回收件箱
+                </button>
+              )}
+            </div>
+          )}
+          {rows.map((item, i) => (
+            <MailRow
+              key={id + '/' + item.id}
+              item={item}
+              view={view}
+              tag={'tags' in item ? box.tags.find((t) => item.tags.includes(t.id)) : undefined}
+              email={box.email}
+              current={current === item.id}
+              query={query}
+              index={i}
+              suggested={suggestion === i && searching}
+              today={today}
+              commands={rowCommands}
+            />
+          ))}
+          {box.remote && view !== 'drafts' && !!rows.length && box.hasMore && (
+            <div className="mail-load">
+              {(box.syncLimit ?? 0) < maxLimit ?
+                <button className="liquid-control" disabled={web.syncing} onClick={() => offline ? connect(box) : void web.sync(true)}>
+                  {offline ? '重新连接' : web.syncing ? '同步中…' : '载入更早的邮件'}
+                </button> : <span>每个文件夹显示最近 {maxLimit} 封邮件</span>}
+            </div>
+          )}
+        </div>
+      </section>
+      <section
+        ref={pane}
+        className="front base"
+        aria-label={writing ? '邮件编辑' : '邮件正文'}
+        aria-hidden={!spread}
+        inert={!spread || moving}
+      >
+        <DepartingPane key={id}>
+          {writing ? (
+            <Composer
+              key={writing.id}
+              draft={writing}
+              account={box}
+              status={
+                failed
+                  ? '更改未保存'
+                  : store.state === 'saving' || busy
+                    ? '正在保存…'
+                    : box.drafts.some((d) => d.id === writing.id)
+                      ? '草稿已保存'
+                      : '尚未编辑'
+              }
+              onBack={back}
+              onChange={changeDraft}
+              onDiscard={() => discardDraft(writing)}
+              onSend={sendDraft}
+              sendError={sendError}
+              busy={busy}
+            />
+          ) : message ? (
+            <Reader
+              key={id}
+              box={box}
+              message={message}
+              loading={web.reading === message.id}
+              loadError={offline ? '重新连接邮箱后即可读取这封邮件。' : web.readError}
+              retryLabel={offline ? '重新连接' : undefined}
+              onRetry={() => offline ? connect(box) : void web.read(message)}
+              back={back}
+              step={step}
+              move={to => moveRow(message, to)}
+              onDeleteForever={() => requestRemoval(message)}
+              hasPrev={index > 0}
+              hasNext={index >= 0 && index < rows.length - 1}
+              star={star}
+              scrollToReply={showReply}
+              resume={box.drafts.some((draft) => draft.mode === 'reply' && draft.originalId === message.id)}
+              forwarding={() => startDraft('forward')}
+              moreOpen={menu?.type === 'more'}
+              more={(button) => toggle('more', button)}
+              reply={() => startDraft('reply')}
+            />
+          ) : null}
+        </DepartingPane>
+      </section>
+      {panel && (
+        <Popover key={panel.type} menu={panel} exiting={!menu} close={() => setMenu(undefined)}>
+          {panel.type === 'filter' ? (
+            scopeKeys.map((key) => {
+              const Glyph = { all: Inbox, unread: Mail, files: Paperclip }[key]
+              return (
+                <button key={key} aria-pressed={selectedScope === key} onClick={() => filter(key)}>
+                  <Glyph />
+                  <span>{scopes[key]}</span>
+                  {selectedScope === key && <Check />}
+                </button>
+              )
+            })
+          ) : panel.type === 'accounts' ? (
+            <>
+              <h3>邮箱账户</h3>
+              <button onClick={() => connect()}><MailPlus /><span>连接新邮箱</span></button>
+              {box.remote && (
+                <button onClick={() => { setMenu(undefined); refresh() }}>
+                  {offline ? <CloudOff /> : <RefreshCw />}
+                  <span>{syncLabel}<small>{web.error || (offline ? '正在查看本机缓存' :
+                    box.lastSync ? '上次同步 ' + new Date(box.lastSync).toLocaleTimeString('zh-CN') : '正在准备邮箱')}</small></span>
+                </button>
+              )}
+              {boxes.map((b) => (
+                <button key={b.id} aria-pressed={id === b.id} onClick={() => choose(b.id)}>
+                  <Owner box={b} />
+                  <span>
+                    {b.label}
+                    <small>{b.email}</small>
+                  </span>
+                  {store.states[b.id] === 'failed' ? <CircleAlert /> : id === b.id && <Check />}
+                </button>
+              ))}
+            </>
+          ) : panel.type === 'folders' ? (
+            <>
+              {folderKeys.map((v) => {
+                const Glyph = folders[v]
+                return (
+                  <button key={v} aria-pressed={view === v} onClick={() => folder(v)}>
+                    <Glyph />
+                    <span>{names[v]}</span>
+                    {count(v) > 0 && <b className="tally">{count(v)}</b>}
+                  </button>
+                )
+              })}
+            </>
+          ) : (
+            message && (
+              <>
+                <button
+                  onClick={() => {
+                    changeMessage({ unread: true })
+                    back()
+                  }}
+                >
+                  <Mail />
+                  标为未读
+                </button>
+              </>
+            )
+          )}
+          {(panel.type === 'folders' || panel.type === 'more') && (
+            <>
+              {box.tags.length > 0 && <h3>{panel.type === 'folders' ? '标签' : '添加标签'}</h3>}
+              {box.tags.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() =>
+                    panel.type === 'folders' ? folder(('tag:' + t.id) as View) : toggleTag(t.id)
+                  }
+                  aria-pressed={
+                    panel.type === 'folders' ? view === 'tag:' + t.id : !!message?.tags.includes(t.id)
+                  }
+                >
+                  <i className="dot" style={{ background: t.color }} />
+                  <span>{t.name}</span>
+                  {panel.type === 'more' && message?.tags.includes(t.id) && <Check />}
+                </button>
+              ))}
+              <button onClick={openTags}>
+                <Tags />
+                管理标签
+              </button>
+            </>
+          )}
+        </Popover>
+      )}
+      {purging && (
+        <PanelConfirmation
+          className="purge-confirm"
+          title={removingDraft ? '丢弃这封草稿？' : '永久删除这封邮件？'}
+          action={removingDraft ? '确认丢弃' : '永久删除'}
+          onDismiss={() => setPurging(undefined)}
+          onConfirm={confirmPurge}
+        >
+          <bdi className="purge-subject">
+            {purging.subject.trim() || (removingDraft && (purging.to.trim() || purging.files[0]?.name)) || '（无主题）'}
+          </bdi>
+          {removingDraft
+            ? '草稿和附件将一并删除，无法恢复。'
+            : <>这封邮件及其附件将从 <bdi>{box.email}</bdi> 的回收站中永久删除。此操作无法撤销。</>}
+        </PanelConfirmation>
+      )}
+      {settings && (
+        <Settings
+          night={night}
+          account={box}
+          onChange={(next) => edit({ ...box, prefs: next }, true)}
+          onClose={() =>
+            dismissDialog(
+              root.current?.querySelector<HTMLDialogElement>('.aeris-settings[open]') ?? null,
+              () => setSettings(false),
+            )
+          }
+          connected={web.connected}
+          onConnect={() => {
+            dismissDialog(root.current?.querySelector<HTMLDialogElement>('.aeris-settings[open]') ?? null, () => {
+              setSettings(false)
+              connect(box)
+            })
+          }}
+          canEditConnection={!!runtime.login?.allowExternal && !box.remote?.provider &&
+            !box.email.toLowerCase().endsWith('@' + runtime.login.domain)}
+          hosted={runtime.hosted}
+          onDisconnect={runtime.hosted ? async () => {
+            await web.remove()
+            setSettings(false)
+            setNotice({ text: '已退出 ' + box.email })
+            setSessions(old => { const next = { ...old }; delete next[id]; return next })
+            setSendError(undefined)
+            sessionEvents?.postMessage({ account: id })
+          } : web.disconnect}
+          onLogout={async () => {
+            await store.settle()
+            await request(null, 'logout')
+            sessionEvents?.postMessage({ all: true })
+            try { localStorage.removeItem('aeris-current-account') } catch { /* optional */ }
+            window.location.replace('/')
+          }}
+          onRemove={async () => {
+            await web.remove()
+            setSettings(false)
+            setNotice({ text: '已移除本机账户' })
+            setSessions(old => { const next = { ...old }; delete next[id]; return next })
+            setSendError(undefined)
+          }}
+        />
+      )}
+      {connection && (!connection.account || connection.account.remote?.provider ? (
+        <AddAccount boxes={boxes} beforeLeave={store.settle}
+          onClose={() => setConnection(undefined)}
+          enter={next => {
+            void store.install(next)
+            setConnection(undefined)
+            setNotice({ text: '邮箱已连接' })
+          }} />
+      ) : (
+        <Connect
+          account={connection.account}
+          onClose={closeConnection}
+          onConnect={async (config, password) => {
+            await store.settle()
+            const next = await signIn('update', { config, password }, boxes, connection.account)
+            await store.install(next)
+            sessionEvents?.postMessage({ account: next.id })
+            closeConnection()
+            setSendError(undefined)
+            navigate({ selected: undefined })
+            void web.sync(false, true)
+            setNotice({ text: '邮箱连接已更新' })
+          }}
+        />
+      ))}
+      {tags && (
+        <TagEditor
+          box={box}
+          close={() =>
+            dismissDialog(root.current?.querySelector<HTMLDialogElement>('.tag-edit[open]') ?? null, () =>
+              setTags(false),
+            )
+          }
+          apply={applyTags}
+        />
+      )}
+      {failed ? (
+        <div role="alert" className="notice liquid-surface">
+          <CircleAlert size={16} aria-hidden />
+          <span>{runtime.hosted ? store.error || '无法保存更改，请检查网络' : '未保存，请检查本地空间'}</span>
+          <button onClick={store.retry}>重试</button>
+        </div>
+      ) : (
+        toast && (
+          <div
+            role="status"
+            className="notice liquid-surface"
+            data-leaving={!notice}
+            inert={!notice}
+            key={toast.text}
+            onPointerEnter={e => { if (e.pointerType !== 'touch') setHoveredToast(toast) }}
+            onPointerLeave={() => setHoveredToast(undefined)}
+            onPointerCancel={() => setHoveredToast(undefined)}
+            onFocus={() => setFocusedToast(toast)}
+            onBlur={() => setFocusedToast(undefined)}
+          >
+            <CheckCircle2 size={16} aria-hidden />
+            <span>{toast.text}</span>
+            {toast.resumeId && (
+              <button
+                onClick={() => {
+                  const draft = box.drafts.find((item) => item.id === toast.resumeId)
+                  if (draft) navigate({ writing: draft })
+                }}
+              >
+                继续写
+              </button>
+            )}
+            {toast.undo && (
+              <button title="⌘ / Ctrl + Z" onClick={undo}>
+                撤销
+              </button>
+            )}
+          </div>
+        )
+      )}
+      <Hint />
+    </main>
+  )
+}
+
+function App({ initial, ticket }: { initial: Mailbox[]; ticket?: string }) {
+  const [boxes, setBoxes] = useState(initial)
+  const [view, setView] = useState<'login' | 'opening' | 'inbox'>(!initial.length || ticket || previewEntry() ? 'login' : 'inbox')
+  useEffect(() => {
+    if (previewEntry()) history.replaceState(null, '', '/')
+  }, [])
+  const [callback, setCallback] = useState(ticket)
+  const enter = (box: Mailbox) => {
+    selectOnLogin(box)
+    setBoxes([box, ...boxes.filter(b => b.id !== box.id)])
+    setView('opening')
+  }
+  const done = () => {
+    setCallback(undefined)
+    setView('inbox')
+  }
+  return <>
+    {view !== 'login' && <Aeris initial={boxes} arriving={view === 'opening'} onEmpty={() => {
+      setBoxes([])
+      setView('login')
+    }} />}
+    {view !== 'inbox' && <Welcome boxes={boxes} ticket={callback} rain={rain} opening={view === 'opening'}
+      enter={enter} done={done} cancel={done}/>}
+  </>
+}
+
+const app = createRoot(document.getElementById('root')!)
+if (preview) document.title = 'Aeris 邮箱 · 本地模拟'
+// Other tabs must re-check the authenticated session immediately on sign-out,
+// without passing credentials, mail content or addresses between tabs.
+const sessionEvents = typeof BroadcastChannel === 'function' ? new BroadcastChannel('aeris-session') : null
+const ticket = /^#aeris-oauth=([a-zA-Z0-9_-]+)$/.exec(window.location.hash)?.[1]
+if (ticket) history.replaceState(null, '', '/')
+window.addEventListener('pageshow', e => { if (e.persisted) window.location.reload() })
+async function boot() {
+  try {
+    const boxes = await bootstrap()
+    app.render(<App initial={boxes} ticket={ticket} />)
+  } catch {
+    app.render(<StartupError rain={rain} retry={boot} />)
+  }
+}
+boot()

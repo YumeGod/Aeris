@@ -1,0 +1,1036 @@
+/* Type colours and interaction states. See liquid.css for shared materials. */
+.mail {
+  --hairline: color-mix(in srgb, var(--sub) 17%, transparent);
+  --action: color-mix(in srgb, var(--accent) 12%, transparent);
+  --floating: 0 12px 30px #13284914, inset 0 1px 1px var(--border), inset 0 -1px 1px #ffffff56;
+}
+.mail[data-finish='liquid'][data-night='false'] {
+  --title: #122740;
+  --text: #213951;
+  --sub: #324964;
+  --soft: #354d6a;
+  --focus: #104da5;
+  --accent: #226cf1;
+}
+.mail[data-finish='liquid'][data-night='true'] {
+  --sub: #c2d6ea;
+  --soft: #c6daef;
+  --title: #f6fbff;
+  --text: #e4effc;
+}
+.mail .front {
+  opacity: 1;
+  transform-origin: left center;
+  transition:
+    opacity var(--smooth) var(--ease-out),
+    transform var(--glide) var(--ease-out),
+    visibility 0s;
+}
+.mail .front[aria-hidden='true'] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(14px) scale(0.98);
+  transition-duration: var(--quick), var(--smooth), 0s;
+  transition-delay: 0s, 0s, var(--smooth);
+}
+.mail .pile {
+  transition-property: left, width, padding;
+  transition-duration: var(--glide);
+  transition-timing-function: var(--ease-out);
+}
+.mail .list .row {
+  display: block;
+  position: relative;
+  /* Row height is set by the list. Skip off-screen text and controls
+     while the columns move, leaving space for the hairline separator. */
+  content-visibility: auto;
+  overflow-clip-margin: 4px;
+  background: transparent;
+  transition:
+    background-color var(--quick),
+    box-shadow var(--smooth);
+}
+.mail .row .open-message {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: inherit;
+  border-radius: inherit;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  padding: inherit;
+}
+.mail .row .open-message:focus-visible {
+  outline-offset: -3px;
+}
+.mail .row .open-message:active {
+  scale: 0.988;
+}
+.row .open-message .face {
+  transition: transform var(--smooth) var(--ease-out);
+}
+.row .open-message .copy {
+  gap: 5px;
+}
+.row .copy .from {
+  justify-content: flex-start;
+  min-width: 0;
+  gap: 7px;
+}
+.mail .row .copy .from time {
+  font-size: 12px;
+  font-weight: 440;
+  transition:
+    opacity 90ms 60ms,
+    transform var(--smooth) var(--spring);
+}
+.row .copy .tease {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.row .copy .subject {
+  font-weight: 425;
+}
+.row .copy .from strong {
+  font-weight: 585;
+}
+.mail .row.unread .from strong {
+  font-weight: 665;
+}
+.mail .row .row-actions {
+  position: absolute;
+  right: 10px;
+  top: calc(50% - 28px);
+  gap: 0;
+  display: flex;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(5px, 0) scale(0.94);
+  transition:
+    visibility 0s linear var(--quick),
+    opacity var(--quick),
+    transform var(--smooth) var(--ease-out);
+}
+[data-spread='no'][data-density='comfortable'] .row .row-actions {
+  top: calc(50% - 39px);
+}
+.mail .row-actions .ico {
+  width: 28px;
+  height: 28px;
+  color: var(--sub);
+}
+.mail .row-actions svg {
+  width: 16px;
+  height: 16px;
+}
+.mail .row-actions .ico:hover {
+  background: var(--hover);
+  color: var(--focus);
+}
+.mail .row-actions .ico.golden {
+  color: #df8d18;
+}
+.row:has(.row-actions) .from {
+  padding-right: 2px;
+}
+.row:has(.row-actions) .from time {
+  min-width: 59px;
+  text-align: right;
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 686px) {
+  .mail .row:hover .row-actions {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    transition-delay: 140ms;
+  }
+  .mail .row:has(.row-actions):hover time {
+    opacity: 0;
+    transform: translateX(-4px);
+    transition-delay: 85ms;
+    transition-duration: 100ms;
+  }
+  .mail .row:has(:focus-visible) .row-actions {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    transition-delay: 0s;
+  }
+  .mail .row:has(.row-actions):has(:focus-visible) time {
+    opacity: 0;
+  }
+  .mail .row:hover .open-message .face {
+    transform: scale(1.045);
+  }
+  .mail[data-finish='liquid'] .row:not([aria-current='true']):hover {
+    background-color: color-mix(in srgb, var(--hover) 66%, transparent);
+  }
+}
+.mail .row[data-suggested='true'] {
+  background: var(--action);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.row mark {
+  color: var(--focus);
+  background: var(--action);
+  border-radius: 4px;
+}
+/* The field surface is shared by search, addressing, writing and labels. */
+.mail :is(input:not([type='range']), textarea) {
+  caret-color: var(--title);
+}
+.mail :is(input, textarea, .paper-body)::selection,
+.mail .paper-body ::selection {
+  background: color-mix(in srgb, var(--accent) 21%, transparent);
+}
+.mail .reading .who {
+  flex-wrap: wrap;
+  row-gap: 9px;
+}
+.mail .reading .address {
+  max-width: calc(100% - 174px);
+}
+.mail .reading .who time {
+  max-width: 100%;
+  white-space: normal;
+  text-align: right;
+}
+.mail .who .stamps {
+  margin: 0;
+  max-width: 46%;
+  gap: 4px;
+}
+.mail .stamps span {
+  box-shadow: inset 0 1px var(--border);
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  font-weight: 480;
+  border-radius: 14px;
+}
+.mail .address svg,
+.mail .current-folder svg {
+  transition: transform var(--smooth) var(--ease-out);
+}
+.mail .address[aria-expanded='true'] svg,
+.mail .current-folder[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.mail .address:hover small {
+  color: var(--focus);
+}
+.mail .quick {
+  overflow: hidden;
+  padding: 4px;
+  gap: 0;
+  justify-content: space-between;
+  height: 50px;
+  color: var(--text);
+}
+.mail .quick:hover {
+  background-color: transparent;
+}
+.mail .quick .reply-action,
+.mail .quick .forward-action {
+  height: 100%;
+  padding: 0 15px;
+  gap: 10px;
+  transition:
+    color var(--quick),
+    background-color var(--quick),
+    scale var(--smooth) var(--spring);
+}
+.mail .quick .reply-action {
+  flex: 1;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+.mail .quick .reply-action span {
+  margin: 0;
+}
+.mail .quick .forward-action {
+  flex: none;
+}
+.mail .quick .divider {
+  width: 1px;
+  height: 16px;
+  background: var(--hairline);
+}
+.mail .quick button:hover {
+  background: var(--hover);
+  color: var(--focus);
+}
+.mail .quick button:focus-visible {
+  outline-offset: -2px;
+}
+.mail .quick button svg {
+  transition: transform var(--smooth) var(--ease-out);
+}
+.mail .quick .reply-action:hover svg {
+  transform: translate(-2px, -1px);
+}
+.mail .quick .forward-action:hover svg {
+  transform: translate(2px, -1px);
+}
+.mail .bottom .move {
+  align-items: center;
+}
+.mail .bottom .move .ico {
+  height: 42px;
+}
+@container (max-width:920px) {
+  .mail .quick .forward-action span {
+    display: none;
+  }
+  .mail .reading .address {
+    max-width: calc(100% - 148px);
+  }
+  .mail .who .stamps {
+    order: 2;
+    width: 100%;
+    max-width: none;
+  }
+  .mail .who .stamps:empty {
+    display: none;
+  }
+  .mail .row .from {
+    gap: 4px;
+  }
+  .mail .row .copy .from time {
+    font-size: 11px;
+  }
+}
+@container (max-width:685px) {
+  .mail .pile {
+    transition: none;
+  }
+
+  .mail .quick .reply-action {
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .mail .quick .forward-action {
+    width: 41px;
+    padding: 0;
+  }
+  .mail .quick {
+    gap: 1px;
+    padding: 3px;
+  }
+  .mail .who .stamps {
+    margin-top: 3px;
+  }
+  .mail .reading .who {
+    margin-bottom: 21px;
+  }
+}
+/* A small set of entrances. Message changes affect opacity, never glyph geometry. */
+@keyframes air-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes mail-in {
+  from {
+    opacity: 0.48;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes tool-in {
+  from {
+    opacity: 0.15;
+    transform: scale(0.925);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* A dismissal adds its own transform, starting at zero velocity. The
+   incoming translate and scale keep coasting underneath it. */
+@keyframes scene-in {
+  from {
+    translate: 0 var(--float-distance);
+    scale: var(--float-scale);
+  }
+  to {
+    translate: 0 0;
+    scale: 1;
+  }
+}
+@keyframes select-in {
+  from {
+    opacity: 0.2;
+    transform: scale(0.74) rotate(-12deg);
+  }
+  65% {
+    transform: scale(1.1) rotate(3deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes check-in {
+  from {
+    stroke-dasharray: 30;
+    stroke-dashoffset: 30;
+  }
+  to {
+    stroke-dasharray: 30;
+    stroke-dashoffset: 0;
+  }
+}
+.mail dialog[open].liquid-surface {
+  --float-distance: 14px;
+  --float-scale: .965;
+  --surface-fade: var(--smooth) var(--ease-out);
+  animation: scene-in var(--smooth) var(--ease-out);
+  opacity: 1;
+  transition:
+    --shine-x var(--smooth) var(--ease-out),
+    --shine-y var(--glide) var(--ease-out),
+    color var(--quick), background-color var(--smooth), box-shadow var(--smooth),
+    opacity var(--surface-fade),
+    transform var(--quick) var(--ease-in);
+}
+/* Matching endpoints let the browser shorten both fades by exactly the
+   same amount when Escape interrupts a partially visible dialog. */
+.mail dialog[open]::backdrop {
+  opacity: 1;
+  transition: opacity var(--smooth) var(--ease-out);
+}
+@starting-style {
+  .mail dialog[open].liquid-surface,
+  .mail dialog[open]::backdrop { opacity: 0; }
+}
+.mail dialog[open][data-closing='true'] {
+  --surface-fade: var(--quick) var(--ease-in);
+  opacity: 0;
+  transform: translateY(6px) scale(.978);
+  pointer-events: none;
+}
+.mail dialog[data-closing='true']::backdrop {
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease-in);
+}
+.mail .popover {
+  --float-distance: 3px;
+  --float-scale: .95;
+  animation: scene-in var(--smooth) var(--ease-out);
+  transition:
+    --shine-x var(--smooth) var(--ease-out),
+    --shine-y var(--glide) var(--ease-out),
+    opacity var(--quick) var(--ease-out),
+    transform var(--quick) var(--ease-in);
+}
+.mail .popover[data-leaving='true'] {
+  opacity: 0;
+  transform: scale(.967) translateY(3px);
+  transition-duration: var(--quick);
+  transition-timing-function: var(--ease-in);
+  pointer-events: none;
+}
+@starting-style {
+  .mail .popover { opacity: 0; }
+}
+.popover button {
+  transition:
+    color var(--quick),
+    background-color var(--quick),
+    scale var(--smooth) var(--ease-out);
+}
+.popover button[aria-pressed='true'] svg:last-child path {
+  animation: check-in var(--smooth) var(--ease-out);
+}
+.popover .dot,
+.popover .owner {
+  transition: transform var(--smooth) var(--ease-out);
+}
+.popover button:hover .dot {
+  transform: scale(1.23);
+}
+.popover button:hover .owner {
+  transform: scale(1.06);
+}
+.mail .notice {
+  padding: 5px 6px 5px 15px;
+  box-shadow: var(--floating);
+  border: 1px solid var(--border);
+  --float-distance: 7px;
+  --float-duration: var(--smooth);
+}
+.mail .notice[role='status'] > svg {
+  color: var(--focus);
+  flex: none;
+}
+.mail .hint {
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 11px;
+  box-shadow: var(--floating);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(22px);
+  --float-distance: 3px;
+  --float-duration: var(--quick);
+}
+.mail :is(.notice, .hint).liquid-surface {
+  transition:
+    --shine-x var(--smooth) var(--ease-out),
+    --shine-y var(--glide) var(--ease-out),
+    opacity var(--float-duration) var(--ease-out),
+    transform var(--quick) var(--ease-in);
+}
+.mail :is(.notice, .hint).liquid-surface[data-leaving='true'] {
+  opacity: 0;
+  transform: translateY(var(--float-distance));
+  transition-duration: var(--quick);
+  transition-timing-function: var(--ease-in);
+  pointer-events: none;
+}
+@starting-style {
+  .mail :is(.notice, .hint).liquid-surface { opacity: 0; }
+}
+/* Preserve the horizontal centring offset of both kinds of feedback. */
+@supports (animation-composition: add) {
+  .mail :is(.notice, .hint).liquid-surface {
+    --float-scale: 1;
+    animation: scene-in var(--float-duration) var(--ease-out);
+    animation-composition: add;
+  }
+}
+.hint kbd {
+  display: inline-block;
+  font: inherit;
+  font-size: 11px;
+  color: var(--sub);
+  padding: 0 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 5px;
+}
+.mail .current-folder {
+  transition:
+    color var(--quick),
+    scale var(--smooth) var(--spring);
+}
+.mail .current-folder:hover {
+  color: var(--focus);
+}
+.current-folder > span {
+  animation: mail-in var(--smooth) var(--ease-out);
+}
+.empty {
+  animation: mail-in var(--smooth) var(--ease-out) backwards;
+}
+.mail .stamps span {
+  animation: tool-in var(--smooth) var(--ease-out);
+}
+.mail .ico:not(:disabled):active {
+  scale: 0.91;
+  transition-duration: 0.085s;
+}
+.mail .ico[aria-expanded='true'] {
+  background: var(--hover);
+  color: var(--focus);
+}
+.mail .ico,
+.mail .owner {
+  transition:
+    scale var(--smooth) var(--ease-out),
+    background-color var(--quick),
+    color var(--quick),
+    box-shadow var(--smooth);
+}
+.mail .ico svg {
+  transition:
+    transform var(--smooth) var(--ease-out),
+    stroke var(--quick),
+    fill var(--quick);
+}
+.mail .ico:hover:enabled svg {
+  transform: scale(1.065);
+}
+.mail .ico.trash-action:hover {
+  color: #b73754;
+  background: #ff748330;
+}
+.mail[data-night='true'] .ico.trash-action:hover {
+  color: #ffb6c0;
+}
+.mail .dock .theme svg,
+.mail .dock .owner,
+.mail .dock .active svg,
+.mail .tools .ico.golden svg,
+.mail .row:is(:hover, :focus-within, [data-actions-open]) .row-actions .golden svg,
+.mail .filter-icon[aria-pressed='true'] svg {
+  animation: select-in var(--smooth) var(--ease-out) backwards;
+}
+.mail .tools .ico[aria-pressed='false'] svg,
+.mail .row:is(:hover, :focus-within, [data-actions-open]) .row-actions svg {
+  animation: tool-in var(--smooth) var(--ease-out);
+}
+.mail .dock .theme:hover svg {
+  transform: rotate(16deg);
+}
+.mail .dock .compose:hover svg {
+  transform: translate(1px, -1px) rotate(-6deg);
+}
+.mail .dock .account:hover .owner {
+  scale: 1.07;
+}
+.mail .back:hover svg {
+  transform: translateX(-2px);
+}
+.mail .move .prev:hover:enabled svg {
+  transform: translateY(-2px);
+}
+.mail .move .next:hover:enabled svg {
+  transform: translateY(2px);
+}
+.mail .paper-body,
+.mail .respond {
+  animation: mail-in var(--smooth) var(--ease-out);
+}
+.mail .header > .tools,
+.mail .bottom .quick,
+.mail .bottom .move {
+  animation: tool-in var(--smooth) var(--ease-out) backwards;
+}
+.mail .am-compose {
+  animation: air-in var(--smooth) var(--ease-out) backwards;
+}
+.mail .thread {
+  animation: air-in var(--smooth) var(--ease-out) backwards;
+}
+.mail .pile .from strong,
+.mail .row .subject,
+.mail .row .tease,
+.mail .address small,
+.mail .reading p,
+.mail .reading h1,
+.mail .who b,
+.mail .who time,
+.mail .current-folder,
+.mail .from time {
+  transition:
+    color var(--smooth),
+    opacity var(--quick),
+    font-weight var(--quick);
+}
+.mail .reading .copytext p {
+  transition:
+    font-size var(--smooth) var(--spring),
+    color var(--smooth);
+}
+.mail .row-actions .ico {
+  transition:
+    scale var(--smooth) var(--ease-out),
+    background-color var(--quick),
+    color var(--quick);
+}
+.mail .row-actions .ico:active {
+  scale: 0.88;
+}
+.mail .list {
+  padding-bottom: 1px;
+}
+.mail .list .empty svg {
+  opacity: 0.73;
+}
+/* Fade only an edge with content beyond it. A non-scrolling pane retains
+   the zero-length defaults and text at either end remains fully opaque. */
+@property --fade-before {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-after {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes fade-before {
+  from { --fade-before: 0px; }
+  to { --fade-before: 12px; }
+}
+@keyframes fade-after {
+  from { --fade-after: 12px; }
+  to { --fade-after: 0px; }
+}
+@supports (animation-timeline: scroll(self)) and (animation-range: 0px 12px) {
+  .mail :is(.reading, .pref-scroll, .label-list, .list, .nav-tags) {
+    mask-image: linear-gradient(
+      transparent, black var(--fade-before), black calc(100% - var(--fade-after)), transparent
+    );
+    animation: fade-before linear both, fade-after linear both;
+    animation-timeline: scroll(self), scroll(self);
+    animation-range: 0px 12px, calc(100% - 12px) 100%;
+  }
+}
+/* Keep the mobile list mounted through an interrupted open/back gesture.
+   Replaying an entrance here used to reset a half-visible list to zero. */
+@container (max-width:685px) {
+  .mail {
+    --page-in: var(--smooth) cubic-bezier(.36,.04,.26,1);
+  }
+  .mail .pile, .mail .dock {
+    transition: opacity var(--page-in), visibility 0s;
+  }
+  .mail[data-spread='yes'] :is(.pile, .dock) {
+    transition: opacity var(--quick) var(--ease-out), visibility 0s var(--quick);
+  }
+  .mail[data-swiping] .front {
+    transform: translateX(var(--drag));
+    opacity: var(--drag-alpha);
+    transition: none;
+  }
+  .mail .front[aria-hidden='true'] {
+    transform: translateX(84px) scale(0.985);
+    transition-timing-function: var(--ease-out), var(--ease-out), linear;
+  }
+  .mail .row .open-message .copy .from time {
+    transform: none;
+    min-width: 0;
+  }
+  .mail .front {
+    transition: opacity var(--page-in), transform var(--smooth) var(--ease-out), visibility 0s;
+  }
+  .mail .hint {
+    display: none;
+  }
+  .mail .notice {
+    bottom: calc(max(env(safe-area-inset-bottom), 2.7dvh, 14px) + 70px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mail *,
+  .mail *::before,
+  .mail *::after,
+  .mail dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .mail button:active,
+  .mail .ico:hover:enabled svg,
+  .mail .row:hover .open-message .face {
+    scale: 1;
+    transform: none;
+  }
+}
+/* Use the same local art and night tint for thumbnails and the CSS fallback. */
+:is(.mail:not(.optical), .pref-swatch):is(
+  [data-background='glow'],
+  [data-background='aurora'],
+  [data-background='mist'],
+  [data-background='dusk']
+) {
+  --sky-art: url(/after-rain.png) center / cover no-repeat;
+  --sky-night: #0000;
+  background: linear-gradient(var(--sky-night), var(--sky-night)), var(--sky-art);
+}
+:is(.mail:not(.optical), .pref-swatch)[data-background='aurora'] {
+  --sky-art: url(/aurora.svg) center / 100% 100% no-repeat;
+}
+:is(.mail:not(.optical), .pref-swatch)[data-background='mist'] {
+  --sky-art: url(/rain-veil.jpg) 23% 65% / cover no-repeat;
+}
+:is(.mail:not(.optical), .pref-swatch)[data-background='dusk'] {
+  --sky-art: url(/evening-tide.jpg) 65% 65% / cover no-repeat;
+}
+:is(.mail:not(.optical), .pref-swatch)[data-night='true'] {
+  --sky-night: #071a3db9;
+}
+.mail .heading .ico:hover {
+  background-color: var(--hover);
+}
+
+/* Keep the fixed selection blue and the moving lens colourless. */
+.mail .dock .active {
+  color: var(--focus);
+}
+.mail .dock .active svg {
+  stroke-width: 2;
+}
+.mail .dock .active::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  background: linear-gradient(145deg, #fff0, #589aff1a);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.mail .dock .split {
+  opacity: 0.13;
+}
+.mail .dock .account .owner {
+  font-weight: 590;
+  letter-spacing: -0.025em;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .mail :is(.dock, .tools) .ico:hover:not(.compose):not([aria-expanded='true']) {
+    background-color: transparent;
+  }
+  .mail :is(.dock, .tools) .ico:hover:not(.compose, .trash-action, .golden, .active) {
+    color: var(--title);
+  }
+  .mail:not(.optical) [data-glide]::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--lens-radius, 50%);
+    pointer-events: none;
+    z-index: -1;
+    transform-origin: 0 0;
+    transform: var(--lens-position);
+    opacity: var(--lens-strength);
+    background: linear-gradient(150deg, var(--hover), transparent 160%);
+    box-shadow:
+      inset 0 1px 1px var(--border),
+      inset 0 -1px 2px #a7d1fe55,
+      0 2px 6px #2b559e1a;
+  }
+}
+.mail .popover,
+.mail .notice,
+.mail .hint {
+  background: var(--popup-surface);
+  border-color: var(--field-edge);
+  box-shadow: var(--popup-shadow);
+  -webkit-backdrop-filter: saturate(135%) blur(25px);
+  backdrop-filter: saturate(135%) blur(25px);
+}
+.mail .hint {
+  border-radius: 11px;
+  box-shadow: var(--floating);
+}
+.mail .hint .hint-label {
+  max-width: 208px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail .popover {
+  border-radius: 22px;
+  padding: 7px;
+}
+.popover h3 {
+  font-weight: 550;
+  letter-spacing: 0.035em;
+  margin: 9px 11px 5px;
+}
+.popover h3:not(:first-child) {
+  margin-top: 6px;
+  padding-top: 11px;
+  border-top: 1px solid var(--hairline);
+}
+.popover button {
+  border-radius: 14px;
+  gap: 11px;
+  min-height: clamp(40px, 5.9dvh, 44px);
+  color: var(--text);
+}
+.popover button:focus-visible {
+  outline-offset: -2px;
+}
+.popover button[aria-pressed='true'] {
+  color: var(--focus);
+  font-weight: 540;
+}
+.popover button span:not(.owner) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.popover .owner {
+  height: 35px;
+  width: 35px;
+}
+.popover small {
+  margin-top: 1px;
+  font-weight: 400;
+}
+.popover .tally {
+  font-weight: 480;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.mail .pop-accounts button {
+  padding: 10px 12px;
+}
+.mail .current-folder {
+  gap: 8px;
+}
+.mail .current-folder small {
+  padding: 2px 7px;
+  background: var(--action);
+  color: var(--focus);
+  font-size: 12px;
+  font-weight: 590;
+  font-variant-numeric: tabular-nums;
+  border-radius: 9px;
+  line-height: 1.35;
+}
+.mail .heading h2 {
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  font-size: clamp(21px, 2.08cqw, 25px);
+}
+.mail .row .copy .subject {
+  color: color-mix(in srgb, var(--text) 76%, var(--sub));
+  font-weight: 410;
+}
+.mail .row .from strong {
+  font-weight: 565;
+}
+.mail .row.unread .copy .subject {
+  color: var(--title);
+  font-weight: 520;
+}
+.mail .row[aria-current='true'] .from strong {
+  font-weight: 625;
+}
+.mail .face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 1px 1px #ffffff69,
+    inset 0 -1px 2px #21365712;
+  border-radius: inherit;
+}
+.mail .reading h1 {
+  font-size: clamp(22px, 2.34cqw, 30px);
+  letter-spacing: -0.016em;
+  font-weight: 610;
+  line-height: 1.37;
+  margin-bottom: clamp(19px, 1.75cqw, 25px);
+  text-wrap: balance;
+}
+.mail .reading .who {
+  margin-bottom: clamp(18px, 2.3cqw, 30px);
+}
+.mail .reading .who time,
+.mail .row .from time {
+  letter-spacing: 0.008em;
+}
+.mail .reading .copytext {
+  max-width: 46em;
+}
+.mail .reading .copytext p {
+  letter-spacing: 0.012em;
+  line-height: 1.85;
+  margin-bottom: clamp(10px, 1.1cqw, 15px);
+}
+.mail .reading .copytext p:last-child {
+  margin-bottom: 0;
+}
+.mail .stamps span {
+  box-shadow: none;
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+.mail .quick .respond {
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail .quick .reply-action:hover .respond {
+  color: var(--focus);
+}
+.mail .list .empty {
+  gap: 12px;
+  padding: 26px 10px;
+  justify-content: center;
+}
+.empty .empty-glass {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 54px;
+  border-radius: 19px;
+  color: var(--sub);
+  border: 1px solid var(--field-edge);
+  background: linear-gradient(142deg, var(--hover), transparent);
+  box-shadow:
+    inset 0 1px var(--border),
+    0 6px 23px #1b437510;
+  margin-bottom: 4px;
+  transform: rotate(-6deg);
+}
+.mail .empty .empty-action {
+  font-size: 13px;
+  color: var(--focus);
+  font-weight: 520;
+  padding: 8px 14px;
+  background: var(--hover);
+}
+.mail .empty .empty-action:hover {
+  background: var(--action);
+}
+.sr-mail {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mail .face.z0 {
+  background: linear-gradient(164deg, #84b7eb, #f8d1cb 37%, #ffcd97 56%);
+}
+.mail .face.z2 {
+  background: linear-gradient(145deg, #d7eee6, #8cbac8 66%);
+}
+.mail .face.z3 {
+  background: linear-gradient(146deg, #baa1eb, #7058ae 78%);
+}
+.mail .face.z4 {
+  background: linear-gradient(148deg, #76bbfb, #536fd5 85%);
+}
+
+@media (pointer: fine) and (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .mail .row:not([aria-current='true'])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: radial-gradient(ellipse 170px 92px at var(--spot, 50% 50%), var(--hover), transparent);
+    box-shadow:
+      inset 0 1px color-mix(in srgb, var(--border) 62%, transparent),
+      inset 0 -1px #eaf4ff22;
+    opacity: 0;
+    z-index: -1;
+    transition: opacity 0.22s ease-out;
+  }
+  .mail .row:not([aria-current='true']):hover::after {
+    opacity: 1;
+  }
+}
+
+/* A single short tag fits beside the sender. Let longer sets take a full line. */
+@container (min-width: 378px) and (max-width: 920px) {
+  .mail .reading .who .stamps[data-inline='true'] {
+    width: auto;
+    order: 0;
+    margin: 0;
+  }
+}

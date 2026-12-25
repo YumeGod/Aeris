@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.DS_Store
+.vite/
+*.log
+public/pdfjs/
+
+.env
+.env.*
+!.env.example
+*.sqlite*
+aeris.config*.json*
+!aeris.config.example.json

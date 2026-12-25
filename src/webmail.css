@@ -1,0 +1,76 @@
+.mail .heading .mail-connection {
+  flex: none;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mail .mail-connection span {
+  display: none;
+}
+.mail .mail-connection:is(:hover, :focus-visible, [aria-busy='true']) {
+  color: var(--focus);
+}
+@container (min-width: 1000px) {
+  .mail[data-spread='no'] .heading .mail-connection:has(span) {
+    width: auto;
+    padding: 0 12px;
+    border-radius: 24px;
+  }
+  .mail[data-spread='no'] .mail-connection span {
+    display: inline;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mail .mail-connection.is-syncing svg,
+  .mail .empty .mail-pulse {
+    animation: aeris-sync 1.35s linear infinite;
+  }
+  @keyframes aeris-sync {
+    to { rotate: 360deg; }
+  }
+}
+.mail .mail-load {
+  display: flex;
+  justify-content: center;
+  padding: 18px 0;
+  color: var(--sub);
+  font-size: 13px;
+  animation: mail-in var(--smooth) var(--ease-out);
+}
+.mail .mail-load button {
+  font-size: inherit;
+  color: var(--focus);
+  padding: 10px 20px;
+  border-radius: 24px;
+}
+.mail .pop-accounts {
+  width: 300px;
+  overscroll-behavior: contain;
+}
+.mail .pop-accounts button span:not(.owner),
+.mail .pop-accounts small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mail .pop-accounts button > svg:first-child {
+  margin-inline: 8.5px;
+}
+.mail .pop-accounts button:has(> svg:first-child) small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mail[data-realign] .dock.base,
+.mail[data-realign] .dock.base * {
+  transition: none !important;
+  animation: none !important;
+}
+.mail .dock .account-copy {
+  text-align: start;
+}
+.mail .row .open-message time {
+  white-space: nowrap;
+}

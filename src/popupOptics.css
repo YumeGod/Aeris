@@ -1,0 +1,257 @@
+.form-optics {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+}
+[data-control-optics] > .form-optics {
+  opacity: 1;
+  border-radius: inherit;
+}
+.aeris-popup-filters {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The backdrop is displaced before it is tinted. Keep the centre clear
+   enough for colour from the panel below to reach the inside of the lip. */
+.mail :is(dialog, .popover, .am-contacts, .notice, .hint).liquid-surface {
+  --rim-gain: 0;
+  --rim-x: 27%;
+  --rim-y: 30%;
+  --rim-light: color-mix(in srgb, var(--crest) calc(100% * var(--rim-gain) * var(--interaction-light)), transparent);
+  --rim-cool: color-mix(in srgb, var(--bend) calc(100% * var(--rim-gain) * var(--interaction-light)), transparent);
+  --popup-tint: color-mix(in srgb, var(--pane-wash) calc(21% + var(--veil) * 82%), transparent);
+  /* A narrow caustic inside the curve, separated from the outer reflection.
+     Keep it in the background so it never covers type, focus rings or scrollbars. */
+  --popup-surface:
+    radial-gradient(ellipse 19% 3px at var(--rim-x) 4px, var(--rim-light), var(--rim-cool) 65%, transparent),
+    radial-gradient(ellipse 3px 17% at 4px var(--rim-y), var(--rim-light), transparent),
+    radial-gradient(ellipse 24% 5px at var(--rim-x) 100%, var(--rim-cool), var(--rim-light) 63%, transparent),
+    radial-gradient(ellipse 6px 23% at 100% var(--rim-y), var(--rim-cool), var(--rim-light) 62%, transparent),
+    linear-gradient(153deg, var(--glass-side), transparent 46%, var(--glass-under)),
+    var(--popup-tint);
+  --popup-rim:
+    inset 0 2px 5px -2px var(--glass-under), inset 0 -5px 7px -5px var(--caustic),
+    inset -1px -2px 4px var(--glass-under);
+  box-shadow: var(--popup-rim), var(--popup-shadow);
+}
+.mail[data-night='true'] :is(dialog, .popover, .am-contacts, .notice, .hint).liquid-surface {
+  --popup-tint: color-mix(in srgb, var(--pane-wash) calc(40% + var(--veil) * 80%), transparent);
+}
+.mail .liquid-surface[data-popup-optics] {
+  backdrop-filter: var(--popup-refraction) saturate(132%);
+}
+/* The recipient picker lives inside a scroll viewport. A long shadow
+   would get cropped to a straight line to the left of its rounded edge. */
+.mail .am-contacts.liquid-surface {
+  box-shadow: var(--popup-rim), var(--control-shadow), 0 10px 20px -12px #14335e4a;
+}
+
+/* The glass rolls around the entire surface. Retain just the cast shadow
+   here so a second white rim does not accumulate around the same curve. */
+.mail :is(.popover, .am-contacts, .notice, .hint, dialog)[data-control-optics] {
+  border-color: transparent;
+  box-shadow: 0 2px 4px #142d4e12, var(--popup-cast);
+  background: var(--popup-surface);
+}
+.mail :is(.am-contacts, .hint, .notice)[data-control-optics] {
+  box-shadow: 0 2px 5px #182e5114, 0 9px 28px -7px #142d5133;
+}
+.mail .popover {
+  width: min(236px, calc(100vw - 20px));
+  padding: 9px;
+  border-radius: 26px;
+  scrollbar-color: var(--muted) transparent;
+  overscroll-behavior: contain;
+}
+.mail .pop-filter { width: 166px; }
+.mail .pop-more:not(:has(.dot)) { width: 178px; }
+.mail .popover button {
+  border-radius: 17px;
+  padding-inline: 14px;
+  text-align: start;
+}
+.mail .popover button + button { margin-top: 2px; }
+.mail .popover h3 { margin-inline: 13px; }
+.mail .popover h3:not(:first-child) { margin-top: 10px; }
+.mail .popover h3 + button { margin-top: 4px; }
+/* Only separate groups, never enclose every command in another frame. */
+.mail .pop-accounts button:not([aria-pressed]) + button[aria-pressed],
+.mail :is(.pop-folders,.pop-more) button[aria-pressed] + button:not([aria-pressed]) {
+  margin-top: 11px;
+}
+.mail .pop-accounts button:not([aria-pressed]) + button[aria-pressed]::after,
+.mail :is(.pop-folders,.pop-more) button[aria-pressed] + button:not([aria-pressed])::after {
+  content: '';
+  position: absolute;
+  inset: -6px 13px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--hairline) 9% 91%, transparent);
+  pointer-events: none;
+}
+@media (forced-colors: none) {
+  .mail :is(.popover, .notice, dialog) button:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--focus) 78%, transparent);
+    outline-offset: -2px;
+  }
+}
+.mail .popover::before {
+  inset-inline: 9px;
+  border-radius: 17px;
+}
+.mail .am-contacts {
+  border-radius: 24px;
+  padding: 8px;
+}
+.mail .am-contacts::before { inset-inline: 8px; }
+.mail .am-contacts li, .mail .am-contacts::before { border-radius: 16px; }
+.mail :is(.am-contacts,.popover)[data-control-optics]::before { content: none; }
+.mail .tag-edit[data-control-optics] .label-list li[data-active='true'] {
+  color: var(--focus);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  box-shadow: none;
+}
+.mail .tag-edit[data-control-optics] .label-list li:not([data-active='true']) { background: none; }
+.mail .tag-edit .label-list li + li { margin-top: 3px; }
+
+/* One capsule. Plain feedback never blocks the mail underneath it. */
+.mail .notice.liquid-surface {
+  gap: 9px;
+  padding: 9px 18px;
+  border-radius: 24px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.mail .notice.liquid-surface:not(:has(button)) { pointer-events: none; }
+.mail .notice.liquid-surface:has(button) { padding: 4px 5px 4px 16px; }
+.mail .notice > svg { flex: none; }
+.mail .notice > span { min-width: 0; }
+.mail .notice button {
+  flex: none;
+  position: relative;
+  margin-inline-start: 3px;
+  min-height: 36px;
+  padding-inline: 14px;
+  border-radius: 18px;
+  transition: color var(--quick), background-color var(--quick), scale var(--smooth) var(--spring);
+}
+.mail .notice button::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: -1px;
+  top: 50%;
+  translate: 0 -50%;
+  height: 15px;
+  width: 1px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.mail .notice button:is(:hover,:focus-visible) {
+  background-color: var(--search-hover);
+  color: var(--title);
+}
+.mail .hint.liquid-surface {
+  padding: 7px 13px;
+  border-radius: 16px;
+}
+
+/* The dialog owns the only permanent rim. Give the next action a trace of
+   colour, keeping the same hierarchy when WebGL is unavailable. */
+.mail dialog :is(.am-confirm-choices, .aeris-panel-actions) button {
+  border-radius: 18px;
+  transition: color var(--quick), background-color var(--quick), scale var(--smooth) var(--spring);
+}
+.mail dialog :is(.am-confirm-choices, .aeris-panel-actions) button.panel-primary {
+  color: var(--focus);
+  font-weight: 560;
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+.mail dialog button:is(.am-destructive, .panel-danger) {
+  color: var(--am-red, var(--panel-error));
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+.mail dialog button:is(.panel-primary, .panel-danger, .am-destructive):enabled:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, currentColor 13%, transparent);
+}
+.mail dialog:not([data-control-optics]) :is(.am-confirm-choices, .aeris-panel-actions) button:first-child:not(:only-child):hover {
+  background-color: var(--search-hover);
+}
+.mail dialog[data-control-optics] :is(.aeris-panel-head .ico, .am-preview-top button, .am-page-controls button, .file-picker .am-peek):enabled:hover {
+  color: var(--focus);
+  background-color: transparent;
+}
+.mail .aeris-settings :is(.pref-connection button,.pref-data button,.pref-default) {
+  padding-inline: 12px;
+  border-radius: 18px;
+}
+.mail .aeris-settings .pref-edit-connection { margin-block: 5px; }
+.mail .login-add :is(.login-provider, .flow-back) {
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.mail .login-add:not([data-control-optics]) :is(.login-provider, .flow-back):hover {
+  background: var(--search-hover);
+}
+.mail .file-picker .am-files { gap: 2px; }
+.mail .file-picker .am-chip {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.mail dialog:is(.am-confirm,.panel-confirm)::backdrop {
+  -webkit-backdrop-filter: blur(4px) saturate(.96);
+  backdrop-filter: blur(4px) saturate(.96);
+}
+@container (max-width: 685px) {
+  .mail .notice.liquid-surface { gap: 7px; }
+  .mail .notice button { min-height: 40px; border-radius: 20px; }
+  .mail .popover button { min-height: 44px; }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .mail :is(dialog,.popover,.am-contacts,.notice,.hint).liquid-surface {
+    background: var(--pane-wash);
+    backdrop-filter: none;
+  }
+}
+
+/* Keep a single moving edge when the optical layer takes over. */
+.mail [data-control-optics] .pref-choices label {
+  border-radius: 18px;
+}
+.mail [data-control-optics] .label-palette::before {
+  content: none;
+}
+.mail [data-control-optics] .pref-choices .pref-selection {
+  display: none;
+}
+.purge-subject {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-block-end: 10px;
+  color: var(--title);
+  font-weight: 540;
+}
+@media (hover: hover) {
+  .mail [data-control-optics] .pref-swatches:hover input:checked:not(:focus-visible) + .pref-swatch {
+    outline-color: transparent;
+  }
+}
+@media (forced-colors: none) {
+  .mail [data-control-optics] .pref-choices input:focus-visible + span,
+  .mail.optical .scope button:focus-visible {
+    outline: 1.5px solid color-mix(in srgb, var(--focus) 80%, transparent);
+    outline-offset: -1px;
+  }
+}

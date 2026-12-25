@@ -1,0 +1,114 @@
+export type Theme = 'light' | 'dark' | 'system'
+export type Provider = 'google' | 'microsoft'
+export interface MailProfile {
+  provider?: Provider
+  email: string
+  name: string
+  imapHost: string
+  imapPort: number
+  smtpHost: string
+  smtpPort: number
+}
+export interface ConnectionConfig extends MailProfile {
+  password: string
+}
+export type Folder = 'inbox' | 'sent' | 'archive' | 'trash'
+export type View = Folder | 'drafts' | 'starred' | `tag:${string}`
+export interface Preferences {
+  theme: Theme
+  fontSize: number // pixels, 14 to 22
+  density: 'comfortable' | 'compact'
+  rain: boolean
+  background: 'glow' | 'aurora' | 'mist' | 'dusk' | 'plain' | 'wallpaper'
+  wallpaper?: File
+  glassVersion: 2
+  transparency: number
+  blur: number
+  waveStrength: number
+  highlightStrength: number
+}
+export const defaultBackground = 'dusk'
+export const defaultPreferences: Preferences = {
+  theme: 'system',
+  fontSize: 16,
+  density: 'comfortable',
+  rain: true,
+  background: defaultBackground,
+  glassVersion: 2,
+  transparency: 80,
+  blur: 20,
+  waveStrength: 30,
+  highlightStrength: 50,
+}
+
+export type LegacyPreferences = Omit<Preferences, 'glassVersion' | 'waveStrength' | 'highlightStrength'> & {
+  glassVersion?: undefined
+}
+
+// The old ranges now occupy 0–80 and 20–100. Convert once, on read,
+// without writing back until the next user change.
+export function restorePreferences(prefs: Preferences | LegacyPreferences): Preferences {
+  if (prefs.glassVersion === 2) return prefs
+  return {
+    ...prefs,
+    glassVersion: 2,
+    transparency: Math.round(prefs.transparency * 8) / 10,
+    blur: Math.round(200 + prefs.blur * 8) / 10,
+    waveStrength: defaultPreferences.waveStrength,
+    highlightStrength: defaultPreferences.highlightStrength,
+  }
+}
+
+export interface Message {
+  loaded?: boolean
+  hasFiles?: boolean
+  internetId?: string
+  replyTo?: string
+  localSent?: boolean
+  id: string
+  threadId: string
+  from: string // display name
+  email: string // sender address
+  to: string // recipient addresses
+  subject: string
+  body: string // paragraphs separated by newlines
+  date: number // timestamp, ms
+  avatar: number
+  folder: Folder
+  previousFolder?: Exclude<Folder, 'trash'>
+  unread: boolean
+  starred: boolean
+  tags: string[] // tag ids
+  files: File[]
+}
+export interface Draft {
+  inReplyTo?: string
+  id: string
+  mode: 'new' | 'reply' | 'forward'
+  threadId?: string
+  originalId?: string
+  to: string
+  subject: string
+  body: string
+  files: File[]
+  date: number
+}
+export interface Tag {
+  id: string
+  name: string
+  color: string
+}
+export interface Mailbox {
+  remote?: MailProfile
+  lastSync?: number
+  hasMore?: boolean
+  syncLimit?: number
+  id: string
+  name: string // owner name
+  label: string // e.g. 个人
+  email: string
+  prefs: Preferences
+  tags: Tag[]
+  messages: Message[]
+  drafts: Draft[]
+}

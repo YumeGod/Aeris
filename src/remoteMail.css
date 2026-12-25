@@ -1,0 +1,110 @@
+/* An envelope can advertise attachments before it has any previewable bytes. */
+.mail .row .row-file-pending {
+  pointer-events: none;
+}
+.mail .row .row-file[aria-busy='true'] {
+  color: var(--focus);
+  background-color: var(--control-fill);
+}
+.mail .row-file[aria-busy='true'] svg:first-child {
+  opacity: 0;
+}
+.mail .row-file[aria-busy='true'] svg + svg {
+  opacity: 1;
+  transform: none;
+}
+.mail .reading h1.remote-subject {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: wrap;
+  unicode-bidi: plaintext;
+}
+.routing .remote-subject-detail {
+  padding-block: calc((var(--line) - 1.5em) / 2);
+  overflow-wrap: anywhere;
+}
+.routing .remote-no-address {
+  line-height: var(--line);
+  color: var(--sub);
+}
+.mail .reading .remote-body {
+  unicode-bidi: plaintext;
+  tab-size: 4;
+}
+.mail .quick button:disabled {
+  pointer-events: none;
+  opacity: 0.48;
+}
+.remote-fetch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 7em;
+  max-width: 46em;
+  gap: 14px;
+  padding-block: 6px;
+  color: var(--sub);
+  font-size: 14px;
+}
+.remote-fetching i {
+  width: 92%;
+  height: 0.7em;
+  border-radius: 1em;
+  background: linear-gradient(108deg, var(--hairline), color-mix(in srgb, var(--sub) 19%, transparent));
+}
+.remote-fetching i:nth-of-type(2) {
+  width: 80%;
+}
+.remote-fetching i:last-child {
+  width: 49%;
+}
+.remote-fetch strong {
+  font-size: 15px;
+  font-weight: 540;
+  color: var(--title);
+}
+.remote-fetch p {
+  margin: 5px 0 0;
+  font-size: inherit;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.remote-fetch button {
+  min-height: 40px;
+  padding-inline: 16px;
+  color: var(--text);
+}
+.remote-fetch button:hover {
+  color: var(--focus);
+}
+.remote-empty {
+  color: var(--sub);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mail .row-file[aria-busy='true'] svg + svg {
+    animation: am-spin 950ms linear infinite;
+  }
+  .remote-fetching {
+    animation: remote-breathe 1.45s ease-in-out var(--quick) infinite alternate backwards;
+  }
+  @keyframes remote-breathe {
+    from {
+      opacity: 0.35;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .remote-body,
+  .remote-fetch-failed {
+    animation: remote-ready var(--smooth) var(--ease-out);
+  }
+  @keyframes remote-ready {
+    from {
+      opacity: 0;
+    }
+  }
+}

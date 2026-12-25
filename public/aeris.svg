@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" fill="none">
+ <defs>
+  <linearGradient id="crest" x1="0" y1="1" x2=".86" y2=".19">
+   <stop stop-color="#2357dc"/><stop offset=".53" stop-color="#2782fe"/><stop offset="1" stop-color="#68d5ff"/>
+  </linearGradient>
+  <linearGradient id="fold" x1="0" y1="0" x2=".8" y2=".8">
+   <stop stop-color="#d0faff"/><stop offset=".4" stop-color="#5bbffc"/><stop offset="1" stop-color="#3559e8"/>
+  </linearGradient>
+ </defs>
+ <path fill="url(#crest)" d="M1 32.4C10 23.5 13 15 21.4 6.7c3.1-3 6.4-2.8 8.6-.3 1.6 1.7 3.1 5.9 4.7 10.2C21 12.8 18.4 34.2 1 32.4Z"/>
+ <path fill="url(#fold)" d="M18.5 29.6c5.8-3.5 10.6-15 16.6-11.5 2.7 1.6 3.7 9.7 8 15.1-10.2 1.4-13.3-7.5-24.6-3.6Z"/>
+ <path fill="url(#crest)" d="M8 37.2c8.7-1.8 13.6-8.3 21.8-5.2 3.5 1.3 5.7 3.9 10.8 4.3C27.8 42.7 18.8 34.3 8 37.2Z"/>
+</svg>

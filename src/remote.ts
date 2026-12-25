@@ -33,20 +33,27 @@ export async function request<T>(box: Pick<Mailbox, 'id' | 'email'> | null, op: 
       signal: AbortSignal.timeout(op === 'connect' ? 60_000 : 120_000),
     })
     const result = await response.json()
+    // The server revokes the mailbox when the upstream commit is uncertain.
+    // A client-side transport failure alone cannot tell us the session state.
+    if (op === 'account/password' && !response.ok && result.code === 'PASSWORD_UNKNOWN')
+      throw new MailError('无法确认密码是否已修改，请先用新密码登录。', 'DISCONNECTED')
     if (!response.ok) throw new MailError(result.error || '连接失败，请稍后重试。', result.code)
+    if (op === 'account/password' && result?.changed !== true) throw new Error('Missing password change confirmation')
     return result as T
   } catch (error) {
     if (error instanceof MailError) throw error
     if (op === 'send') throw new MailError('未收到发送结果。请先核对已发送，避免重复投递。', 'SEND_UNKNOWN')
+    if (op === 'account/password') throw new MailError('未收到修改结果，请用新密码重新登录确认。', 'PASSWORD_UNKNOWN')
     throw new MailError('无法连接邮件服务，请检查网络后重试。')
   }
 }
 
 export function remoteAccount(config: MailProfile, previous?: Mailbox, account?: string): Mailbox {
-  const { email, name, imapHost, imapPort, smtpHost, smtpPort } = config
+  const { email, name, imapHost, imapPort, smtpHost, smtpPort, passwordMode } = config
   return {
     id: previous?.id ?? account ?? 'mail-' + localId(), label: name, name, email,
-    remote: { email, name, imapHost, imapPort, smtpHost, smtpPort, ...(config.provider ? { provider: config.provider } : {}) },
+    remote: { email, name, imapHost, imapPort, smtpHost, smtpPort, ...(config.provider ? { provider: config.provider } : {}),
+      ...(passwordMode !== undefined && { passwordMode }) },
     prefs: previous?.prefs ?? { ...defaultPreferences }, tags: previous?.tags ?? [],
     messages: previous?.messages ?? [], drafts: previous?.drafts ?? [],
     lastSync: previous?.lastSync, syncLimit: previous?.syncLimit ?? pageSize, hasMore: previous?.hasMore,

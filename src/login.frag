@@ -1,6 +1,6 @@
 varying vec2 uv;
 uniform sampler2D scenery, water;
-uniform bool controlsPass, overlay;
+uniform bool controlsPass, overlay, innerDrop;
 uniform vec4 shell, bounds, lenses[LENS_COUNT];
 uniform vec4 profiles[LENS_COUNT]; // radius, opacity, signed role (negative entering), focus
 uniform vec2 limits[LENS_COUNT]; // clip at the control's own scroll viewport
@@ -166,13 +166,22 @@ void main() {
     }
     float amount=activeProfile.y;
     float edge=min(nearest,entering);
-    if(cursor && nearest>.001) {
-      vec2 coating;
-      c=controlDrops(p,under,vec4(0.),vec2(0.),coating);
-      edge=coating.x;
-      amount=coating.y;
-    } else if(activeProfile.y>.001) {
+    // An inline action flows inside its field and melts into the existing rim.
+    // Keep other menu droplets outside permanent form controls as usual.
+    if(activeProfile.y>.001 && (!cursor || nearest<=.001 || innerDrop)) {
       c=buttonLens(p,under,box,activeProfile.x,lensLevel(activeProfile),activeProfile.y);
+    }
+    if(cursor && (nearest>.001 || innerDrop)) {
+      vec2 coating;
+      vec3 drop=controlDrops(p,c,vec4(0.),vec2(0.),coating);
+      if(innerDrop) {
+        c=mix(c,drop,smoothstep(1.,6.,-nearest));
+        amount=max(amount,coating.y);
+      } else {
+        c=drop;
+        edge=coating.x;
+        amount=coating.y;
+      }
     }
     if(nextProfile.y>.001 && entering<nearest) {
       vec3 fresh=buttonLens(p,under,other,nextProfile.x,lensLevel(nextProfile),1.);

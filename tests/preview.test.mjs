@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { createPreviewServer } from '../scripts/preview.mjs'
 
-test('全功能预览在本机完成域名登录、注册、外部绑定和两种 OAuth 授权', async (t) => {
+test('全功能预览在本机完成域名登录、注册、改密、外部绑定和两种 OAuth 授权', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'aeris-preview-'))
   let server
   t.after(async () => {
@@ -19,7 +19,7 @@ test('全功能预览在本机完成域名登录、注册、外部绑定和两�
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const origin = 'http://127.0.0.1:' + server.address().port
-  async function post(op, data = {}, cookie = '') {
+  async function post(op, data = {}, cookie = '', status = 200) {
     const response = await fetch(origin + '/api/mail/' + op, {
       method: 'POST',
       redirect: 'error',
@@ -27,7 +27,7 @@ test('全功能预览在本机完成域名登录、注册、外部绑定和两�
       body: JSON.stringify(data),
     })
     const body = await response.json()
-    assert.equal(response.status, 200, op + ' ' + (body.error ?? ''))
+    assert.equal(response.status, status, op + ' ' + (body.error ?? ''))
     return { body, cookie: response.headers.get('set-cookie')?.split(';')[0] }
   }
 
@@ -35,7 +35,7 @@ test('全功能预览在本机完成域名登录、注册、外部绑定和两�
     body: { login, providers },
   } = await post('bootstrap')
   assert.equal(login.domain, 'yumegod.com')
-  assert.ok(login.registration && login.inviteRequired && login.allowExternal && login.allowCustom)
+  assert.ok(login.registration && login.inviteRequired && login.allowImap && login.allowCustom)
   assert.deepEqual(providers.toSorted(), ['google', 'microsoft'])
   const yume = await post('account/login', { email: 'yume', password: 'AerisDemo2026!' })
   const {
@@ -63,6 +63,27 @@ test('全功能预览在本机完成域名登录、注册、外部绑定和两�
     inviteCode: 'AERIS',
   })
   assert.equal(created.body.profile.email, 'studio@yumegod.com')
+  assert.equal(created.body.profile.passwordMode, 'mailbox')
+  const newPassword = 'PreviewRevised2026!'
+  const change = {
+    account: created.body.account, email: created.body.profile.email, currentPassword: password, newPassword,
+  }
+  const wrong = await post('account/password', { ...change, currentPassword: 'wrong' }, created.cookie, 401)
+  assert.equal(wrong.body.code, 'CURRENT_PASSWORD')
+  const changed = await post('account/password', change, created.cookie)
+  assert.deepEqual(changed.body, { changed: true })
+  assert.deepEqual((await post('bootstrap', {}, changed.cookie)).body.accounts, [created.body])
+  const mailbox = { account: change.account, email: change.email }
+  const draft = {
+    to: [mailbox.email], subject: '改密后的本机模拟', body: '仅验证预览环境', files: [], requestId: 'preview-password-2026',
+  }
+  const sent = await post('send', { ...mailbox, draft }, changed.cookie)
+  assert.deepEqual(sent.body.rejected, [])
+  const inbox = await post('sync', { ...mailbox, limit: 50 }, changed.cookie)
+  assert.ok(inbox.body.messages.some(m => m.folder === 'sent' && m.subject === draft.subject))
+  await post('account/login', { email: 'studio', password }, '', 401)
+  const updated = await post('account/login', { email: 'studio', password: newPassword })
+  assert.equal(updated.body.account, created.body.account)
   const config = {
     email: 'studio@qq.com',
     name: '工作室',

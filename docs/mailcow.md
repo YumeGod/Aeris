@@ -47,12 +47,12 @@ dig +short TXT _dmarc.example.com
 
 ## 3. 先开放已有邮箱登录
 
-本机编辑项目根目录的 `aeris.config.json`。托管时编辑 `AERIS_CONFIG_FILE` 指向的独立 JSON，默认部署步骤使用 `/etc/aeris/aeris.config.json`。下例仅允许自有域名的已有邮箱登录。若还需要绑定外部邮箱，保留原来的 `external` 和 `oauth` 配置。
+本机编辑项目根目录的 `aeris.config.json`。托管时编辑 `AERIS_CONFIG_FILE` 指向的独立 JSON，默认部署步骤使用 `/etc/aeris/aeris.config.json`。下例仅允许自有域名的已有邮箱登录。要同时提供其他入口，在 `login` 中打开相应开关，并按[登录配置](../README.md#配置登录入口)填写所需参数。
 
 ```json
 {
+  "login": { "domain": true, "google": false, "microsoft": false, "imap": false },
   "domain": {
-    "enabled": true,
     "name": "example.com",
     "imap": { "host": "mail.example.com", "port": 993 },
     "smtp": { "host": "mail.example.com", "port": 587 },
@@ -63,12 +63,21 @@ dig +short TXT _dmarc.example.com
       "quotaMiB": 1024,
       "inviteCode": ""
     }
-  },
-  "external": { "enabled": false, "allowCustom": false, "presets": {} }
+  }
 }
 ```
 
 保存并重启 Aeris，使用 `alice` 或 `alice@example.com` 和邮箱密码直接登录。Aeris 会连接配置的 IMAP 和 SMTP 服务器验证身份，无需预先建立独立的 Aeris 登录记录。密码由邮件服务器管理，Aeris 不把域名密码写入账户库。先确认读信和保存草稿正常，再考虑开放注册。
+
+### 在 Aeris 内修改密码
+
+自有域名用户在「设置 → 修改密码」输入当前邮箱主密码和两次新密码。整个流程留在 Aeris 内。管理员按以下方式配置。
+
+- `domain.registration` 为 `mailcow` 时自动启用。只允许已有邮箱登录时，保持 `"registration": "closed"`，并在 `domain` 中加入 `"passwordChange": "mailcow"`。只改密无需配置管理员 API 密钥或邀请码。
+- 将 `domain.mailcow.origin` 指向管理员信任、Aeris 服务端可访问的 mailcow HTTPS 根地址，例如 `https://mail.example.com`。这里会接收用户本人输入的密码，必须确认指向正确的实例。之前用于跳转的 `passwordChangeUrl` 请移除。设置 `"passwordChange": "disabled"` 可以单独关闭。
+- 此适配器支持 mailcow 本地密码账户。Aeris 通过[用户登录流程](https://github.com/mailcow/mailcow-dockerized/blob/master/data/web/inc/triggers.user.inc.php#L127-L170)建立临时会话，核对邮箱和角色，将原密码和新密码提交给 [edit/self](https://github.com/mailcow/mailcow-dockerized/blob/master/data/web/json_api.php#L2135-L2142)，由服务器[校验原密码和密码策略](https://github.com/mailcow/mailcow-dockerized/blob/master/data/web/inc/functions.inc.php#L1061-L1123)。操作后会请求登出临时会话。无需把用户界面暴露给最终用户。
+- 该流程依赖 mailcow 自带的用户表单、默认 `MCSESSID` 和 CSRF 标记。额外的双因素挑战、强制设置、第三方单点登录或不兼容的页面会中止操作。Aeris 不会使用管理员权限重置密码。升级或自定义 mailcow 后，先用受控的本地测试账户验证改密、原密码失效和收发连接。
+- 改密成功后，同一邮箱的其他 Aeris 会话会退出。当前会话会使用新密码重连 IMAP 和 SMTP。若收到成功回执但重连失败，请使用新密码重新登录。若提交后未收到明确回执，Aeris 会断开该邮箱的连接并提示确认，不会自动重试改密。其他邮件客户端需要各自更新凭据。
 
 ## 4. 可选的自助开户
 
@@ -82,7 +91,7 @@ dig +short TXT _dmarc.example.com
 
 | 现象 | 如何处理 |
 | --- | --- |
-| 注册入口未显示 | 核对配置文件路径、`domain.enabled` 和 `registration`，确认重启后实际加载了这份配置 |
+| 注册入口未显示 | 核对配置文件路径、`login.domain` 和 `domain.registration`，确认重启后实际加载了这份配置 |
 | 注册服务不可用 | 核对 mailcow HTTPS 证书、可写 API 密钥、出口 IP 白名单、域名和配额 |
 | 无法确认是否创建 | 先用刚设置的密码登录并请管理员核对邮箱列表，避免重复开户 |
 | 已开通但未能连接 | 检查 IMAP、SMTP 访问权限及证书，稍后直接登录，无需再次注册 |

@@ -7,6 +7,7 @@ const smallGlass = [
   '.liquid-control',
   '.login-page:not(.login-optical) :is(.credential, .login-emblem)',
   '.ico:not(.optical .dock *, .optical .tools *)',
+  '.password-eye, .suffix-trigger, .login-cancel, .notice button',
   '.am-back, .am-choose, .am-attach, .am-discard',
   '.mail:not(.optical) :is(.find, .scope, .primary, .quick, .am-chip)',
   '.am-chip',
@@ -86,7 +87,8 @@ export function useReflections(root: RefObject<HTMLElement | null>) {
         glass = target.closest<HTMLElement>(smallGlass)
         if (glass?.matches(formControls) && glass.closest('.login-optical,[data-control-optics]')) glass = null
         if (glass?.matches('.optical :is(.am-scroll .am-token,.am-scroll .am-chip,.reading .am-chip,.remote-fetch-failed button,.bottom .move,.bottom .move .ico,.am-actions .am-attach,.am-actions .am-discard,.am-head .am-back,.front .header .back,.mail-load button,.heading .ico,.search-icon)')) glass = null
-        if (glass?.closest('[data-control-optics]:is(dialog,.popover,.am-contacts)')) glass = null
+        if (glass?.matches('.login-optical :is(.password-eye,.suffix-trigger,.login-cancel), .optical :is(.row-actions .ico,.am-choose)')) glass = null
+        if (glass?.closest('[data-control-optics]:is(dialog,.popover,.am-contacts,.notice)')) glass = null
         if (glass?.matches('.pref-swatches label')) glass = glass.querySelector('.pref-swatch')
         if (glass && !next.includes(glass)) next.push(glass)
       }
@@ -154,7 +156,7 @@ export function useReflections(root: RefObject<HTMLElement | null>) {
       (e) => {
         if (quiet.matches || !(e.target instanceof Element)) return
         const item = e.target.closest<HTMLElement>('button:enabled,a[download],[role=option]')
-        if (!item || !item.animate) return
+        if (!item || !item.animate || item.matches('[aria-disabled=true], [inert] *')) return
         const size = item.offsetWidth
         if (!size) return
         running.get(item)?.cancel()

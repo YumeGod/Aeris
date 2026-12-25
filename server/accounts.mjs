@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createMailbox } from './mailcow.mjs'
+import { changeMailboxPassword } from './mailcow-password.mjs'
 
 const failure = (publicMessage, status = 400, code = 'INVALID') =>
   Object.assign(new Error(publicMessage), { publicMessage, status, code })
@@ -19,17 +20,19 @@ function sameServers(a, b) {
   return ['imapHost','imapPort','smtpHost','smtpPort'].every(key => a[key] === b[key])
 }
 
-export function loginOptions({domain, allowExternal, allowCustom, presets}) {
+export function loginOptions({domain, allowExternal, allowImap, allowCustom, presets}) {
   return {
     domain: domain?.name ?? null, registration: domain?.registration === 'mailcow',
-    inviteRequired: !!domain?.mailcow?.inviteCode, allowExternal, allowCustom, presets,
+    inviteRequired: !!domain?.mailcow?.inviteCode, allowExternal, allowImap, allowCustom, presets,
   }
 }
 
 // A managed domain authenticates directly against the administrator's servers.
 // A linked mailbox uses an independent login secret. These namespaces never mix.
-export function createAccounts({ policy, vault, oauth, open, address, provision = createMailbox }) {
-  const { domain, allowExternal, allowCustom, providers, presets } = policy
+export function createAccounts({ policy, vault, oauth, open, address, provision = createMailbox, changeDomainPassword }) {
+  const { domain, allowExternal, allowImap, allowCustom, providers, presets } = policy
+  const changeDomain = changeDomainPassword ?? (domain?.passwordOrigin &&
+    ((...args) => changeMailboxPassword(domain.passwordOrigin, ...args)))
   const enrollments = new Map()
   const opening = new Set()
   const updatingKeys = new Set()
@@ -44,6 +47,7 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
   }
   function profileFor(email, input, editing = false) {
     checkExternal(email)
+    if (!allowImap) throw denied()
     const suffix = email.split('@')[1]
     const known = presets[suffix]
     if (!allowCustom && !known) throw denied()
@@ -71,6 +75,53 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
     try { await save() }
     catch (e) { await mail.close().catch(() => {}); throw e }
   }
+  // A verified login can still be waiting for IMAP when credentials change.
+  function invalidateOpening(login) {
+    for (const pending of opening) if (pending.login === login) pending.stale = true
+  }
+  async function openLogin(id, profile, auth) {
+    const attempt = { login: profile.email, stale: false }
+    opening.add(attempt)
+    try {
+      const mail = await open(profile, auth)
+      if (attempt.stale) {
+        await mail.close().catch(() => {})
+        throw failure('账号信息刚刚更新，请重新登录。', 409, 'CONFLICT')
+      }
+      return { id, profile, mail }
+    } finally { opening.delete(attempt) }
+  }
+  async function changePassword(email, { account, currentPassword, newPassword: next }, ensureActive) {
+    const domainLogin = isDomain(email)
+    if (domainLogin && !changeDomain)
+      throw failure('管理员尚未启用此邮箱的密码修改功能。', 403, 'MANAGED_PASSWORD')
+    if (!domainLogin) checkExternal(email)
+    if (!valid(currentPassword, 1024) || !currentPassword.isWellFormed()) throw failure('请填写当前密码。')
+    newPassword(next)
+    if (!next.isWellFormed()) throw failure('请检查新密码中的字符。')
+    if (currentPassword === next) throw failure('新密码不能与当前密码相同。')
+    const login = externalKey(email)
+    if (updatingKeys.has(login)) throw failure('该邮箱正在更新，请稍后再试。', 409, 'CONFLICT')
+    updatingKeys.add(login)
+    try {
+      ensureActive()
+      if (domainLogin) {
+        await changeDomain(email, currentPassword, next, ensureActive)
+      } else {
+        await vault.changePassword(login, currentPassword, next, record => {
+          ensureActive()
+          if (record.id !== account || record.profile.email !== email) throw denied()
+          if (record.profile.provider ? !providers.includes(record.profile.provider) : !allowImap) throw denied()
+          if (record.password === next) throw failure('请使用与邮箱授权码不同的登录密码。')
+        })
+      }
+      invalidateOpening(email)
+    } catch (e) {
+      if (e.code === 'PASSWORD_UNKNOWN') invalidateOpening(email)
+      if (e.code === 'BAD_LOGIN') throw failure('当前密码不正确。', 401, 'CURRENT_PASSWORD')
+      throw e
+    } finally { updatingKeys.delete(login) }
+  }
   async function fromOAuth(identity, binding, password) {
     const { id, profile, getAccessToken } = identity
     const email = normalize(profile.email)
@@ -95,8 +146,9 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
     return { id, profile, mail }
   }
   async function authenticate(op, data, binding, entry, throttle) {
+    if ((op === 'account/link' || op === 'account/update') && !allowImap) throw denied()
+    if ((op === 'oauth/finish' || op === 'account/authorize') && !providers.length) throw denied()
     if (op === 'oauth/finish') {
-      if (!allowExternal) throw denied()
       return fromOAuth(await oauth.finish(data.ticket, binding), binding)
     }
     const { password } = data
@@ -114,14 +166,15 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
       if (!isDomain(email)) throw denied()
       const name = data.name?.trim?.() || email.split('@')[0]
       if (!valid(name, 128)) throw failure('请检查显示名称。')
-      const profile = { email, name, ...mailServers(domain) }
+      if (updatingKeys.has(externalKey(email))) throw failure('该邮箱正在更新，请稍后再试。', 409, 'CONFLICT')
+      const profile = { email, name, ...mailServers(domain), passwordMode: changeDomain ? 'mailbox' : 'unavailable' }
       const id = 'mail-' + createHash('sha256').update('domain/' + email).digest('hex').slice(0, 32)
       if (op === 'account/create') {
         if (domain.registration !== 'mailcow') throw denied()
         newPassword(password)
         await provision(domain, { email, name, password, inviteCode: data.inviteCode })
       }
-      try { return { id, profile, mail: await open(profile, { password }) } }
+      try { return await openLogin(id, profile, { password }) }
       catch (e) {
         if (op === 'account/create')
           throw failure('邮箱已开通，服务器暂时未能连接。请稍后用新账号登录。', 503, 'CREATED')
@@ -137,25 +190,16 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
       if (profile.provider) {
         if (!providers.includes(profile.provider)) throw denied()
         const getAccessToken = oauth.resume(profile, refreshToken, rotation(login, refreshToken))
-        return { id, profile, mail: await open(profile, { getAccessToken }) }
+        return openLogin(id, profile, { getAccessToken })
       }
       profileFor(email, profile, true)
-      const attempt = { login, stale: false }
-      opening.add(attempt)
-      try {
-        const mail = await open(profile, { password: secret })
-        if (attempt.stale) {
-          await mail.close().catch(() => {})
-          throw failure('连接设置刚刚更新，请重新登录。', 409, 'CONFLICT')
-        }
-        return { id, profile, mail }
-      }
+      try { return await openLogin(id, profile, { password: secret }) }
       catch (e) {
         if (e.code === 'AUTH') throw failure('邮箱授权已失效，请更新服务器或授权码。', 401, 'RELINK')
         if (e.code === 'UNAVAILABLE' || !e.publicMessage)
           throw failure('邮件服务器暂时无法连接。请稍后重试，或更新连接设置。', 502, 'RELINK')
         throw e
-      } finally { opening.delete(attempt) }
+      }
     }
     const updating = op === 'account/update'
     if (op !== 'account/link' && !updating) throw denied()
@@ -182,12 +226,12 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
       const mail = await open(profile, { password: data.config.password })
       const record = { id, profile, password: data.config.password }
       await commit(mail, () => updating ? vault.replaceLogin(login, password, record) : vault.registerLogin(login, password, record))
-      if (updating) for (const pending of opening) if (pending.login === login) pending.stale = true
+      if (updating) invalidateOpening(email)
       return { id, profile, mail, updated: updating }
     } finally { updatingKeys.delete(login) }
   }
   function prune() {
     for (const [key, flow] of enrollments) if (flow.expires <= Date.now()) enrollments.delete(key)
   }
-  return { authenticate, prune, close() { enrollments.clear() } }
+  return { authenticate, changePassword, prune, close() { enrollments.clear() } }
 }

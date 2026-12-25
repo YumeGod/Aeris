@@ -94,8 +94,13 @@ function logins(db, key, credentials) {
   const get = db.prepare('SELECT salt, verifier, sealed FROM logins WHERE login = ?')
   const insert = db.prepare('INSERT INTO logins VALUES (?, ?, ?, ?) ON CONFLICT(login) DO NOTHING')
   const update = db.prepare('UPDATE logins SET sealed = ? WHERE login = ? AND sealed = ?')
+  const change = db.prepare(`
+    UPDATE logins SET salt = ?, verifier = ?, sealed = ?
+    WHERE login = ? AND salt = ? AND verifier = ? AND sealed = ?
+  `)
   const invalid = () => failure(400, 'INVALID', '请检查账号和登录信息。')
   const denied = () => failure(401, 'BAD_LOGIN', '账号或密码不正确。')
+  const conflict = () => failure(409, 'CONFLICT', '账号信息已更新，请重新登录。')
   const valid = (value) =>
     typeof value === 'string' && value.length > 0 && value.length <= 1024 && value.isWellFormed()
   const lookup = (login) => createHmac('sha256', credentials.subarray(0, 32)).update(login).digest()
@@ -174,10 +179,28 @@ function logins(db, key, credentials) {
     async loginWithPassword(login, password) {
       return (await authenticate(login, password)).record
     },
+    async changePassword(login, currentPassword, newPassword, validate) {
+      if (!valid(newPassword) || currentPassword === newPassword) throw invalid()
+      const { id, row: verified } = await authenticate(login, currentPassword)
+      const salt = randomBytes(16)
+      const verifier = await verifyBytes(id, newPassword, salt)
+      // Both hashes run outside any write lock. Keep a newly rotated token
+      // or updated server settings, but never overwrite another password change.
+      const row = get.get(id)
+      if (!row || !timingSafeEqual(verified.verifier, row.verifier)) throw conflict()
+      const record = decode(id, row)
+      const text = serialize(record)
+      validate?.(record)
+      // The login ciphertext authenticates its salt and verifier. Replace
+      // all three in one conditional write, including the last checked record.
+      const sealed = seal(key, aad(id, { salt, verifier }), text)
+      if (change.run(salt, verifier, sealed, id, row.salt, row.verifier, row.sealed).changes !== 1)
+        throw conflict()
+    },
     async replaceLogin(login, password, record) {
       const text = serialize(record)
       const { id, row } = await authenticate(login, password)
-      if (!replace(id, row, text)) throw failure(409, 'CONFLICT', '账号信息已更新，请重新登录。')
+      if (!replace(id, row, text)) throw conflict()
     },
     rotateToken(login, oldToken, newToken) {
       return updateToken(login, newToken, (record) => record.refreshToken === oldToken)

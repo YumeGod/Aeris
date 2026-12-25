@@ -1,7 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, Check, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, X } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { ArrowRight, Check, LoaderCircle, LockKeyhole, Mail, X } from 'lucide-react'
+import { PasswordEye } from './PasswordEye'
 import { Connect } from './Connect'
 import { Icon } from './Controls'
+import { GlassSelect } from './GlassSelect'
+import { loginAddress, loginSuffixes } from './mailSuffix'
+import { useSuffixMotion } from './useSuffixMotion'
 import { dismissDialog, useDialog } from './dialog'
 import { motionStyle } from './motion'
 import { finishOAuth, signIn, runtime, type Enrollment } from './persistence'
@@ -11,6 +15,7 @@ import { useLoginMotion } from './loginMotion'
 import { StepAction, StepFeedback, StepHeader } from './LoginStep'
 import { useReflections } from './surfaces'
 import { createLoginOptics } from './loginOptics'
+import { usePopupOptics } from './popupOptics'
 import { preview, previewEntry } from './preview'
 import './login.css'
 
@@ -108,7 +113,7 @@ function Registration({ enrollment, close, submit }: {
   )
 }
 
-type Screen = 'create' | 'connect' | 'repair'
+type Screen = 'create' | 'connect' | 'repair' | 'password'
 function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrollment, onStart,
   pending, setPending, header, footer, verifying = false, embedded = false }: Options & {
   pending: LoginAction
@@ -121,19 +126,28 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
   const center = useRef<HTMLElement>(null)
   const changeStep = useLoginMotion(center)
   const login = runtime.login!
-  const [email, setEmail] = useState(beforeLeave ? '' : preview?.username ?? '')
+  const [email, setEmail] = useState(!beforeLeave && login.domain ? preview?.username ?? '' : '')
   const [visible, setVisible] = useState(false)
   const locked = !!pending || !!disabled
-  const providers = login.allowExternal ? runtime.providers : []
-  const manual = login.allowExternal && runtime.domains?.length !== 0
+  const providers = runtime.providers
+  const manual = login.allowImap
+  const oauthOnly = !login.domain && !manual && providers.length > 0
   const [problem, setProblem] = useState('')
   const [repair, setRepair] = useState(false)
   const [sheet, setSheet] = useState<Screen | undefined>(() => {
     const view = !beforeLeave && !enrollment ? previewEntry() : undefined
-    return view === 'login' ? undefined : view
+    if (view === 'create' && login.registration) return view
+    if (view === 'connect' && manual) return view
   })
   const secret = useRef<HTMLInputElement>(null)
-  const suffix = login.domain && login.domain.length <= 18 && !email.includes('@') ? '@' + login.domain : ''
+  const username = useRef<HTMLInputElement>(null)
+  const suffixId = useId()
+  const suffixes = useMemo(() => loginSuffixes(login, providers).map(value => ({ value, label: '@' + value })), [login, providers])
+  const [suffix, setSuffix] = useState(suffixes[0]?.value)
+  const explicit = email.includes('@')
+  const suffixMotion = useSuffixMotion(explicit, suffix)
+  const address = loginAddress(email, suffix)
+  const ownMailbox = login.domain && (explicit ? address.toLowerCase().endsWith('@' + login.domain) : suffix === login.domain)
   const page = enrollment ? 'authorize' : sheet ?? 'login'
   const open = (next: Screen) => {
     setVisible(false)
@@ -142,7 +156,11 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
       setSheet(next)
     })
   }
-  const dismiss = () => changeStep('return', () => { setSheet(undefined); clearEnrollment?.() })
+  const dismiss = () => changeStep('return', () => {
+    if (sheet === 'password') clear()
+    setSheet(undefined)
+    clearEnrollment?.()
+  })
   useEffect(() => {
     if (embedded || page === 'login') return
     function escape(event: KeyboardEvent) {
@@ -182,50 +200,59 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
     setVisible(false)
     try {
       await beforeLeave?.()
-      const box = await signIn('login', { email: email.trim(), password: secret.current!.value }, boxes)
+      const box = await signIn('login', { email: address, password: secret.current!.value }, boxes)
       if (secret.current) secret.current.value = ''
       enter(box)
     } catch (err) {
       setPending(undefined)
-      setRepair(err instanceof MailError && err.code === 'RELINK')
+      setRepair(manual && err instanceof MailError && err.code === 'RELINK')
       setProblem((err as Error).message)
     }
   }
-  const credentials = <>
+  const passwordForm = (
     <form className="account-form" method="post" onSubmit={submit} onChange={clear} aria-label="账号登录">
-      <label className="login-choice credential" data-track="first">
+      <div className="login-choice credential account-address" data-track="first"
+        onClick={e => { if (!(e.target as Element).closest('button')) username.current?.focus() }}>
         <Mail aria-hidden/>
-        <input name="username" aria-label="邮箱账号" placeholder={login.domain ? '邮箱账号' : '邮箱地址'}
+        <input ref={username} name="username" aria-label="邮箱账号" aria-describedby={suffix && !explicit ? suffixId : undefined}
+          placeholder={suffix ? '邮箱账号' : '邮箱地址'} type={suffix ? 'text' : 'email'}
           autoCapitalize="none" autoComplete="username" spellCheck={false} inputMode="email" dir="ltr" required
           maxLength={254} value={email} onChange={e => setEmail(e.currentTarget.value)} readOnly={locked}/>
-        {suffix && <bdi title={suffix}>{suffix}</bdi>}
-      </label>
+        {suffix && <span ref={suffixMotion.ref} className="login-suffix" id={suffixId} inert={explicit} aria-hidden={explicit}>
+          {suffixes.length === 1 ? <bdi title={'@' + suffix}>@{suffix}</bdi> :
+            <GlassSelect label="邮箱后缀" value={suffix} options={suffixes} inline disabled={locked || explicit}
+              onChange={value => { suffixMotion.capture(value); setSuffix(value); clear(); username.current?.focus({ preventScroll: true }) }}/>}
+        </span>}
+      </div>
       <label className="login-choice credential" data-track="second">
         <LockKeyhole aria-hidden/>
-        <input name="password" aria-label="登录密码" defaultValue={preview?.password} ref={secret} placeholder="登录密码" required
+        <input name="password" aria-label="登录密码" defaultValue={preview?.password} ref={secret} placeholder={ownMailbox ? '登录密码' : 'Aeris 登录密码'} required
           type={visible ? 'text' : 'password'} autoComplete="current-password" maxLength={1024} readOnly={locked}/>
-        <button type="button" aria-label={visible ? '隐藏密码' : '显示密码'} disabled={locked}
-          onPointerDown={e => e.preventDefault()} onClick={() => setVisible(!visible)}>
-          {visible ? <EyeOff/> : <Eye/>}
-        </button>
+        <PasswordEye label="密码" visible={visible} disabled={locked} onToggle={() => setVisible(!visible)} />
       </label>
       <button type="submit" className="login-choice login-go liquid-control primary" data-track="submit" disabled={locked}
         aria-label="登录" aria-busy={pending === 'password'}>
         {disabled ? <Check/> : pending === 'password' ? <LoaderCircle className="login-busy"/> : <><span>登录</span><ArrowRight/></>}
       </button>
     </form>
-    <StepFeedback message={problem} repair={repair ? () => open('repair') : undefined}/>
-    {providers.length > 0 && <div className="login-providers" role="group" aria-label="快捷登录">
-      {providers.map(provider => (
-        <button key={provider} type="button" className="login-provider liquid-control" data-provider={provider}
+  )
+  const credentials = <>
+    {!oauthOnly && passwordForm}
+    <StepFeedback message={page === 'login' ? problem : ''} repair={repair ? () => open('repair') : undefined}/>
+    {providers.length > 0 && <div className={oauthOnly ? 'account-form oauth-actions' : 'login-providers'} role="group" aria-label="快捷登录">
+      {providers.map((provider, index) => (
+        <button key={provider} type="button" data-provider={provider}
+          className={oauthOnly ? 'login-choice login-go liquid-control primary' : 'login-provider liquid-control'}
+          data-track={oauthOnly ? index === 0 ? 'first' : 'second' : undefined}
           aria-label={'使用 ' + labels[provider] + ' 登录'} aria-busy={pending === provider}
           disabled={locked} onClick={() => void begin(provider)}>
           {pending === provider ? <LoaderCircle className="login-busy" aria-hidden/> : <ProviderIcon provider={provider}/>}
-          <span aria-hidden>{labels[provider]}</span>
+          <span aria-hidden>{oauthOnly ? '使用 ' + labels[provider] + ' 登录' : labels[provider]}</span>
         </button>
       ))}
     </div>}
-    {(login.registration || manual) && <div className="account-links">
+    {(login.registration || manual || oauthOnly) && <div className="account-links">
+      {oauthOnly && <button disabled={locked} onClick={() => open('password')}>使用 Aeris 密码登录</button>}
       {login.registration && <button disabled={locked} onClick={() => open('create')}>创建邮箱</button>}
       {manual && <button disabled={locked} onClick={() => open('connect')}>
         {login.domain || providers.length ? '其他邮箱' : '添加已有邮箱'}
@@ -248,8 +275,13 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
           {footer}
         </div>
         {page !== 'login' && <div className="login-detail">
-          {page === 'connect' || page === 'repair' ? (
-            <Connect changeStep={changeStep} onClose={dismiss} repairEmail={page === 'repair' ? email.trim() : undefined}
+          {page === 'password' ? <>
+            <StepHeader title="密码登录" back={dismiss} busy={locked}>使用绑定邮箱时设置的 Aeris 密码</StepHeader>
+            {passwordForm}
+            <StepFeedback message={problem}/>
+            {preview && <p className="preview-note">本地模拟 · 请勿使用真实密码</p>}
+          </> : page === 'connect' || page === 'repair' ? (
+            <Connect changeStep={changeStep} onClose={dismiss} repairEmail={page === 'repair' ? address : undefined}
               onConnect={async (config, password) => {
                 await beforeLeave?.()
                 enter(await signIn(page === 'repair' ? 'update' : 'link', {config, password}, boxes))
@@ -286,6 +318,7 @@ export function AddAccount(props: Options & { onClose: () => void }) {
 }
 
 type WelcomeProps = {
+  reason: string
   boxes: Mailbox[]; ticket?: string; rain: ReactNode; opening: boolean
   enter: (box: Mailbox) => void; done: () => void; cancel: () => void
 }
@@ -299,6 +332,7 @@ function LoginFrame({ opening = false, done, rain, title, children }: {
   const scheme = matchMedia('(prefers-color-scheme:dark)')
   const [night, setNight] = useState(scheme.matches)
   useReflections(root)
+  usePopupOptics(root)
   useLayoutEffect(() => {
     const gl = optics.current = createLoginOptics(root.current!)
     const theme = () => setNight(scheme.matches)
@@ -390,8 +424,9 @@ export function StartupError({ retry, rain }: { retry: () => Promise<void>; rain
   )
 }
 
-export function Welcome({ boxes, ticket, rain, opening, enter, done, cancel }: WelcomeProps) {
-  const [error, setError] = useState('')
+export function Welcome({ boxes, reason, ticket, rain, opening, enter, done, cancel }: WelcomeProps) {
+  const siteDomain = !runtime.login?.allowImap && !runtime.providers.length && runtime.login?.domain
+  const [error, setError] = useState(reason)
   const [pending, setPending] = useState<LoginAction>()
   const [enrollment, setEnrollment] = useState<Enrollment>()
   const [verifying, setVerifying] = useState(!!ticket)
@@ -415,7 +450,7 @@ export function Welcome({ boxes, ticket, rain, opening, enter, done, cancel }: W
         clearEnrollment={() => setEnrollment(undefined)} onStart={() => setError('')}
         header={<>
           <h1>Aeris</h1>
-          <p className="login-subtitle">{opening ? '登录成功' : verifying ? '正在验证邮箱…' : runtime.login?.domain || '登录你的邮箱'}</p>
+          <p className="login-subtitle">{opening ? '登录成功' : verifying ? '正在验证邮箱…' : siteDomain || '登录你的邮箱'}</p>
         </>}
         footer={<>
           <StepFeedback message={error}/>

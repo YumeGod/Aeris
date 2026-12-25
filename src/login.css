@@ -202,7 +202,7 @@
   text-overflow: ellipsis;
 }
 .login-subtitle { overflow-wrap: anywhere; }
-.mail .credential button {
+.mail .credential > button {
   margin-right: -12px;
   width: 40px;
   height: 40px;
@@ -211,8 +211,8 @@
   border-radius: 50%;
   color: var(--sub);
 }
-.mail .credential button:hover { background: var(--hover); color: var(--focus); }
-.credential button svg { width: 17px; height: 17px; stroke-width: 1.7; }
+.mail .credential > button:hover { background: var(--hover); color: var(--focus); }
+.credential > button svg { width: 17px; height: 17px; stroke-width: 1.7; }
 .mail .account-form .login-go,
 .mail .login-detail .flow-submit {
   display: flex;
@@ -229,6 +229,8 @@
   outline-offset: -1px;
 }
 .mail .account-form .login-go { margin-top: 5px; }
+.mail .oauth-actions .login-go { margin-top: 0; }
+.mail .oauth-actions .login-go[data-provider='microsoft'] > svg { width: 17px; height: 17px; }
 .mail .login-detail .flow-submit { margin-top: 23px; }
 .mail :is(.login-go, .flow-submit) > svg { width: 19px; height: 19px; stroke-width: 1.9; }
 .login-providers {
@@ -326,6 +328,13 @@
 }
 .mail .account-links button:hover { background: var(--hover); color: var(--title); }
 .mail .account-links button:active { transform: scale(.96); }
+/* Keep the only bright contour on the moving lens, including inline actions. */
+:is(.mail.login-optical, .mail [data-control-optics])
+  :is(.credential > .password-eye, .connect-password .password-eye, button.suffix-trigger, .account-links button, .login-cancel):is(:hover, :focus-visible, :active, [aria-expanded=true]),
+.mail .notice[data-control-optics] button:is(:hover,:focus-visible) {
+  background: transparent;
+  box-shadow: none;
+}
 .add-account-form { padding: 6px var(--panel-pad) var(--panel-pad); }
 .mail .login-add { text-align: left; }
 @media(max-width: 550px) {
@@ -434,7 +443,6 @@
 }
 @media (max-width: 550px) {
   .login-detail .connect-body, .login-detail .connect-fields:not([hidden]) { gap: 11px; }
-  .login-detail .connect-port select { padding-left: 10px; }
   .login-detail .register-address bdi { font-size: 12px; }
   .mail .flow-heading h2 { font-size: 22px; }
 }

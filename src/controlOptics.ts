@@ -13,20 +13,22 @@ export function focusAmount(previous: number, focused: boolean, step: number) {
   return Math.abs(target - next) < .001 ? target : next
 }
 
-// A compound control (address + suffix, input + reveal icon) is one lens.
-// Form links and the individual icons inside fields stay part of their parent.
-// Only fields and the login panel keep their own refraction at rest.
+// A compound field owns one permanent rim. Its small actions share the
+// transient drop used by the rest of the form.
 export const formControls = [
   '.login-emblem', '.credential', '.login-go', '.flow-submit', '.register-address', '.pref-choices',
   '.login-page .login-provider', '.login-page .flow-back',
-  '.connect-body input:not(.register-address input)', '.connect-body select', '.label-field',
+  '.connect-body input:not(.register-address input)', '.connect-body .port-trigger', '.label-field',
 ].join(',')
+
+export const loginActions = '.password-eye, .suffix-trigger, .account-links button, .login-cancel'
 
 // One transient reflection for the whole dialog. Whole rows are hit targets
 // even if their text and trailing icon are separate native buttons.
 export const dialogActions = [
+  loginActions, '.pref-expand', '.pref-value:not([aria-disabled=true])',
   '.aeris-panel-head .ico', '.aeris-panel-actions button', '.label-list li',
-  '.pref-connection button', '.pref-data button', '.pref-default', '.pref-image-actions button',
+  '.pref-connection > button', '.pref-data button', '.pref-default', '.pref-image-actions button',
   '.pref-choices label', '.pref-swatches label', '.label-palette label',
   '.login-add .login-provider', '.login-add .flow-back',
   '.am-confirm-choices button', '.file-picker header .ico', '.file-picker .am-chip',
@@ -36,6 +38,6 @@ export const dialogActions = [
 export function roleOf(node: HTMLElement) {
   if (node.matches('.login-emblem')) return controlRole.emblem
   if (node.matches('.primary')) return controlRole.action
-  if (node.matches('input,select,.credential,.register-address,.label-field')) return controlRole.field
+  if (node.matches('input,.port-trigger,.credential,.register-address,.label-field')) return controlRole.field
   return controlRole.tool
 }

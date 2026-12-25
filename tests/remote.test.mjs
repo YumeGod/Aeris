@@ -10,6 +10,7 @@ import {
   purgeFromTrash,
   recordDelivery,
   remoteAccount,
+  request,
 } from '../src/remote.ts'
 import { loadAll, removeAccount, saveBox } from '../src/storage.ts'
 
@@ -27,6 +28,30 @@ const settings = {
 }
 const config = { ...settings, password: 'fixture-only-first-secret' }
 const tag = { id: 'blue', name: '行程', color: '#4499cc' }
+
+test('登录后的账户区分独立密码、域名密码和未开放改密', () => {
+  assert.equal(remoteAccount(config).remote.passwordMode, undefined)
+  for (const passwordMode of ['unavailable', 'mailbox']) {
+    const box = remoteAccount({ ...config, passwordMode })
+    assert.equal(box.remote.passwordMode, passwordMode)
+    assert.ok(!('password' in box.remote))
+  }
+})
+
+test('客户端只在明确收到改密确认时报告成功，超时不自动重试', async t => {
+  const box = remoteAccount(settings)
+  const passwords = { currentPassword: 'demo-current', newPassword: 'demo-replacement' }
+  const change = () => request(box, 'account/password', passwords)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ connected: true }))
+  await assert.rejects(change(), { code: 'PASSWORD_UNKNOWN' })
+  fetch.mock.mockImplementationOnce(async () => { throw new Error('timeout') })
+  await assert.rejects(change(), { code: 'PASSWORD_UNKNOWN' })
+  fetch.mock.mockImplementationOnce(async () => Response.json({ code: 'PASSWORD_UNKNOWN' }, { status: 502 }))
+  await assert.rejects(change(), { code: 'DISCONNECTED' })
+  fetch.mock.mockImplementationOnce(async () => Response.json({ changed: true }))
+  assert.deepEqual(await change(), { changed: true })
+  assert.equal(fetch.mock.callCount(), 4)
+})
 
 test('客户端只允许当前回收站单封永久删除，旧服务返回空 id 不视为删除成功', async t => {
   const item = envelope({ id: 'trash:23:17', folder: 'trash' })

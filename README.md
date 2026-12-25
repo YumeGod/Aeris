@@ -5,6 +5,7 @@ Aeris 是中文 Webmail。浏览器负责阅读和写信，Node.js 服务通过 
 | 我要做什么 | 从哪里开始 |
 | --- | --- |
 | 在电脑上使用已有邮箱 | 按下方步骤启动，首次绑定时准备好邮箱授权码 |
+| 决定站点允许哪些邮箱登录 | [配置登录入口](#配置登录入口)，四种方式可自由组合 |
 | 让用户直接登录自有域名邮箱，或开放新邮箱注册 | [自有域名与 mailcow](docs/mailcow.md) |
 | 开启 Gmail、Outlook 官方授权 | [OAuth 应用配置与审核](docs/oauth.md) |
 | 给多人提供 HTTPS 站点 | [单实例部署、备份和验收](docs/deployment.md) |
@@ -20,6 +21,7 @@ if [ ! -e aeris.config.json ]; then
   (umask 077 && cp aeris.config.example.json aeris.config.json)
 fi
 npm ci
+npm run config:check
 npm run build
 npm start
 ```
@@ -31,6 +33,8 @@ npm start
 ## 本地全功能模拟
 
 安装依赖后，运行 `npm run preview:all`，打开[登录页](http://127.0.0.1:5174/?show=login)。可以使用预填账号登录，或直接点 Google、Microsoft 图标体验模拟授权。点[创建邮箱](http://127.0.0.1:5174/?show=create)体验注册，点[其他邮箱](http://127.0.0.1:5174/?show=connect)直接进入 IMAP / SMTP 连接表单。默认账号为 `yume@yumegod.com`，测试密码为 `AerisDemo2026!`，邀请码为 `AERIS`。
+
+想先看某个组合，可以运行 `AERIS_PREVIEW_LOGIN=google,microsoft npm run preview:all`。预览仅显示所选入口，支持用逗号组合 `domain`、`google`、`microsoft`、`imap`，不会修改正式配置。仅开放 OAuth 时，首页优先显示授权按钮，已绑定的用户还可以选择「使用 Aeris 密码登录」。
 
 仅使用虚构资料。预览独立监听本机，使用临时数据库和示例邮件，无需配置真实服务。Google 和 Microsoft 跳过第三方网页并模拟授权成功。创建邮箱、收发信和连接设置均在本地模拟，邮件不会投递。按 Ctrl + C 停止，重新启动后模拟账号和邮件恢复初始状态。
 
@@ -46,23 +50,49 @@ npm start
 | Google 或 Microsoft | 直接点对应图标，在官方页面授权，再设置独立的 Aeris 密码 | 可用邮箱地址和 Aeris 密码登录，授权失效时再通过原服务商授权 |
 
 - 新设密码需要 12 至 256 个字符。绑定外部邮箱时，Aeris 密码须与邮箱授权码不同。请在邮箱服务商处开启 IMAP 和 SMTP，并为第三方客户端生成授权码。不要把密码、授权码、客户端 ID 或密钥发到聊天里。
+- 登录后打开**「设置 → 修改密码」**，输入当前密码、新密码和确认密码。自有域名用户在 Aeris 内修改邮箱主密码。外部邮箱及 OAuth 用户修改独立的 Aeris 密码，原邮箱密码和授权保持不变。修改成功后，其他设备需重新登录该账户。本机自动更新连接，重连失败时会提示使用新密码登录。
 - 首次手动绑定时，两台服务器的主机名都须是邮箱域名本身或其子域名，或整组配置匹配管理员预设。跨域托管请管理员添加预设。IMAP 固定为 993 TLS，SMTP 支持 465 TLS 或 587 强制 STARTTLS。登录会检查两种连接，不自动发送测试信。
 - 手动绑定后，可在设置中点「修改邮箱连接」。原授权码过期导致登录失败时，可点「更新邮箱连接」。填写新的授权码和当前 Aeris 密码，验证通过后才替换旧配置。允许自定义时可以更换到其他公网邮件服务器。修改成功会使此邮箱的其他会话断开。OAuth 邮箱使用原服务商重新授权。
 
 ## 配置登录入口
 
-编辑 `aeris.config.json` 后重启服务。也可通过 `AERIS_CONFIG_FILE` 指向单独的 JSON 文件。显式指定的路径不可读时会停止启动。未指定路径且项目根目录没有实际配置时才回退到模板。
+站长在 `aeris.config.json` 顶层的 `login` 中选择登录方式。四个开关都要写成 `true` 或 `false`，至少打开一个。`domain`、`external` 和两个 OAuth 应用里都不支持 `enabled` 字段。
+
+例如只提供 Google 和 Microsoft 登录时，无需自建邮件服务器。按 [OAuth 指南](docs/oauth.md)通过环境变量提供两套应用凭据后，整个配置文件只需写下面这些内容。
+
+```json
+{
+  "login": { "domain": false, "google": true, "microsoft": true, "imap": false }
+}
+```
+
+使用[完整模板](aeris.config.example.json)时，只需调整 `login` 并填好启用项的参数。关闭入口时可以保留原有配置和预设。
+
+| 站点开放范围 | 自有域名 `domain` | Google `google` | Microsoft `microsoft` | 手动绑定 `imap` |
+| --- | --- | --- | --- | --- |
+| 仅其他邮箱，模板默认 | false | false | false | true |
+| 仅自有域名 | true | false | false | false |
+| 自有域名和其他邮箱 | true | false | false | true |
+| 自有域名和 Google | true | true | false | false |
+| 仅 Google 和 Microsoft | false | true | true | false |
+| 全部开放 | true | true | true | true |
+
+只开放 OAuth 时，已绑定的用户仍可用邮箱地址和 Aeris 密码返回账户。**关闭某个入口后，通过该方式绑定的账户也无法再用密码登录**，已有绑定和草稿会保留。
+
+密码登录框按自有域名、Gmail、Outlook、手动邮箱预设的顺序列出可用后缀，重复项只出现一次。只有一个后缀时自动补全。输入或粘贴包含 `@` 的地址时，以输入内容为准。选后缀只补全地址，首次使用 Google 或 Microsoft 仍需点相应的授权按钮。
+
+`login.imap` 只控制手动连接 IMAP / SMTP。关闭它不影响自有域名和 OAuth 的收发。反过来，关闭 Google 授权后，如果仍开放手动绑定，符合规则的 Gmail 邮箱仍可能通过应用专用密码接入。需要限制服务商时，请关闭手动绑定，或禁用自定义服务器并只保留允许的预设。
 
 | 字段 | 作用 |
 | --- | --- |
-| `domain.enabled` | 启用一个自有域名，先替换 `name` 和 `imap`、`smtp` 的主机与端口 |
+| `domain.name`、`domain.imap`、`domain.smtp` | 开启 `login.domain` 时填写自己的邮箱域名、收发主机和端口。见[自有域名示例](docs/mailcow.md) |
 | `domain.registration` | 默认 `closed` 只允许已有域名邮箱登录。`mailcow` 会在上游真实开通邮箱。**未配置邀请码时向公众开放注册** |
-| `external.enabled` | 控制所有外部邮箱的绑定、登录、连接修改及 OAuth。关闭后只允许自有域名邮箱 |
-| `external.allowCustom` | 允许用户填写公网 IMAP 和 SMTP 主机。关闭后手动绑定及连接只能使用 `external.presets` 中的配置 |
+| `domain.passwordChange` | 可选。设置为 `mailcow` 时，Aeris 通过 `domain.mailcow.origin` 提供站内改密。省略时随 mailcow 注册一同启用。关闭注册也可单独启用改密，无需管理员密钥。设为 `disabled` 可单独关闭。详见[支持范围](docs/mailcow.md#在-aeris-内修改密码) |
+| `external.allowCustom` | 允许用户填写公网 IMAP 和 SMTP 主机。若开启 `login.imap` 且禁止自定义，须至少提供一个预设，手动连接仅限这些预设 |
 | `external.presets` | 按邮箱域名指定完整收发参数。模板包含 QQ、163、126、iCloud、Yahoo、Gmail 等 |
-| `oauth.google.enabled`、`oauth.microsoft.enabled` | 在已开启外部邮箱的前提下，分别启用对应的 OAuth 应用 |
+| `oauth.google`、`oauth.microsoft` | 分别提供已启用应用的 `clientId` 和 `clientSecret`，也可以用环境变量提供 |
 
-至少保留一种有效的登录方式。只开放自有域名时开启 `domain.enabled` 并关闭 `external.enabled`。只开放 OAuth 时关闭自有域名，启用外部邮箱，设置 `allowCustom` 为 `false`、`presets` 为 `{}`，再启用并配置所需的 OAuth 应用。实际配置文件可能包含明文密钥，已从仓库和镜像构建上下文中排除。
+保存后在项目根目录运行 `npm run config:check` 核对实际启用的入口，检查通过后重启服务。命令不输出密钥，也不测试真实收发或授权。可以用 `AERIS_CONFIG_FILE` 指向独立 JSON 文件。显式指定的路径不可读时会停止启动。未指定路径且项目根目录没有实际配置时才回退到模板。实际配置文件可能包含明文密钥，已从仓库和镜像构建上下文中排除。
 
 ## 收信和查找
 
@@ -109,7 +139,7 @@ npm start
 | 本机默认 | `~/.config/aeris/accounts/aeris.sqlite` | 首次启动自动生成同目录的 `local.key`，须保留并保护 |
 | 生产 Compose | 容器内 `/var/lib/aeris/aeris.sqlite`，使用独立持久卷 | 必须通过 `AERIS_MASTER_KEY` 提供 32 字节随机密钥的 Base64 编码 |
 
-域名邮箱密码只用于当前连接或向 mailcow 申请开户，Aeris 不将其写入账户库。外部邮箱的 Aeris 密码保存为加盐验证值。为了下次连接，服务端加密保存外部邮箱连接参数和授权码，或 OAuth 刷新令牌。站点运营者应保护主机、密钥和备份，用户只应向可信站点绑定邮箱。
+域名邮箱密码用于连接邮件服务器、申请开户和用户本人发起的改密。Aeris 不将其写入账户库。外部邮箱的 Aeris 密码保存为加盐验证值。为了下次连接，服务端加密保存外部邮箱连接参数和授权码，或 OAuth 刷新令牌。站点运营者应保护主机、密钥和备份，用户只应向可信站点绑定邮箱。
 
 「退出此账户」或「退出所有账户」会结束对应会话，已保存的绑定和草稿仍会保留。撤销外部授权请在邮箱服务商处处理。浏览器用 localStorage 记住所选账户标识。服务重启、账户连续 30 分钟无邮件操作或会话达到 12 小时后需重新登录。前台自动同步也算邮件操作。
 
@@ -117,7 +147,7 @@ npm start
 
 ### 从旧版升级
 
-旧本机版的 IndexedDB 数据留在原浏览器中，不会自动迁移到账户库。升级前先保留需要的草稿和附件。旧托管版请先备份数据库和配置，沿用原主密钥和数据卷，并将原白名单中的服务商写入 `external.presets`。原标准预设邮箱用同一地址和相同服务器重新绑定后沿用原账户标识。切换登录方式或更改服务器前，先在隔离环境验证历史数据能恢复。
+旧本机版的 IndexedDB 数据留在原浏览器中，不会自动迁移到账户库。升级前先保留需要的草稿和附件。托管版请先备份数据库和配置，沿用原主密钥和数据卷，按[登录配置](#配置登录入口)核对开放范围。切换登录方式或更改服务器前，先在隔离环境验证历史数据能恢复。
 
 ## 单实例部署与验收
 

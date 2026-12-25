@@ -117,7 +117,12 @@ interface Notice {
   undo?: { id: string; folder: Folder; previousFolder?: Message['previousFolder']; reopen: boolean }
   resumeId?: string
 }
-function Aeris({ initial, arriving, onEmpty }: { initial: Mailbox[]; arriving: boolean; onEmpty: () => void }) {
+function Aeris({ initial, arriving, onEmpty, onRelogin }: {
+  initial: Mailbox[]
+  arriving: boolean
+  onEmpty: () => void
+  onRelogin: (remaining: Mailbox[], reason: string) => void
+}) {
   const store = useMailbox(initial, onEmpty)
   const { box, boxes, edit } = store
   const { id, prefs } = box
@@ -145,6 +150,8 @@ function Aeris({ initial, arriving, onEmpty }: { initial: Mailbox[]; arriving: b
   const web = useWebmail(store, text => setNotice({ text }))
   const busy = store.busy || web.sending || moving || discarding
   const offline = web.connected === false
+  const canEditConnection = !!runtime.login?.allowImap && !box.remote?.provider &&
+    !(runtime.login.domain && box.email.toLowerCase().endsWith('@' + runtime.login.domain))
   const syncLabel = offline ? '重新连接邮箱' : web.syncing ? '正在同步邮件' : '同步邮件'
   const ConnectionIcon = offline || web.error ? CloudOff : RefreshCw
   useEffect(() => {
@@ -1239,6 +1246,16 @@ function Aeris({ initial, arriving, onEmpty }: { initial: Mailbox[]; arriving: b
       )}
       {settings && (
         <Settings
+          key={box.id}
+          managed={!!runtime.login}
+          beforeChange={async () => {
+            try { await store.settle() }
+            catch { throw new Error('请先确认更改已保存，再修改密码。') }
+          }}
+          onRelogin={reason => {
+            sessionEvents?.postMessage({ account: id })
+            void store.remove(id).then(() => onRelogin(boxes.filter(b => b.id !== id), reason))
+          }}
           night={night}
           account={box}
           onChange={(next) => edit({ ...box, prefs: next }, true)}
@@ -1255,8 +1272,7 @@ function Aeris({ initial, arriving, onEmpty }: { initial: Mailbox[]; arriving: b
               connect(box)
             })
           }}
-          canEditConnection={!!runtime.login?.allowExternal && !box.remote?.provider &&
-            !box.email.toLowerCase().endsWith('@' + runtime.login.domain)}
+          canEditConnection={canEditConnection}
           hosted={runtime.hosted}
           onDisconnect={runtime.hosted ? async () => {
             await web.remove()
@@ -1282,7 +1298,7 @@ function Aeris({ initial, arriving, onEmpty }: { initial: Mailbox[]; arriving: b
           }}
         />
       )}
-      {connection && (!connection.account || connection.account.remote?.provider ? (
+      {connection && (!connection.account || !canEditConnection ? (
         <AddAccount boxes={boxes} beforeLeave={store.settle}
           onClose={() => setConnection(undefined)}
           enter={next => {
@@ -1370,6 +1386,7 @@ function App({ initial, ticket }: { initial: Mailbox[]; ticket?: string }) {
     if (previewEntry()) history.replaceState(null, '', '/')
   }, [])
   const [callback, setCallback] = useState(ticket)
+  const [loginReason, setLoginReason] = useState('')
   const enter = (box: Mailbox) => {
     selectOnLogin(box)
     setBoxes([box, ...boxes.filter(b => b.id !== box.id)])
@@ -1377,14 +1394,19 @@ function App({ initial, ticket }: { initial: Mailbox[]; ticket?: string }) {
   }
   const done = () => {
     setCallback(undefined)
+    setLoginReason('')
     setView('inbox')
   }
   return <>
-    {view !== 'login' && <Aeris initial={boxes} arriving={view === 'opening'} onEmpty={() => {
+    {view !== 'login' && <Aeris initial={boxes} arriving={view === 'opening'} onRelogin={(remaining, reason) => {
+      setBoxes(remaining)
+      setLoginReason(reason)
+      setView('login')
+    }} onEmpty={() => {
       setBoxes([])
       setView('login')
     }} />}
-    {view !== 'inbox' && <Welcome boxes={boxes} ticket={callback} rain={rain} opening={view === 'opening'}
+    {view !== 'inbox' && <Welcome boxes={boxes} reason={loginReason} ticket={callback} rain={rain} opening={view === 'opening'}
       enter={enter} done={done} cancel={done}/>}
   </>
 }

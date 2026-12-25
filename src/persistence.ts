@@ -8,7 +8,7 @@ export type LoginPolicy = {
   domain: string | null
   registration: boolean
   inviteRequired: boolean
-  allowExternal: boolean
+  allowImap: boolean
   allowCustom: boolean
   presets: Record<string, Pick<MailProfile, 'imapHost' | 'smtpHost' | 'imapPort' | 'smtpPort'>>
 }

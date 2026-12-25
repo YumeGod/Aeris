@@ -2,6 +2,7 @@ export type Theme = 'light' | 'dark' | 'system'
 export type Provider = 'google' | 'microsoft'
 export interface MailProfile {
   provider?: Provider
+  passwordMode?: 'mailbox' | 'unavailable'
   email: string
   name: string
   imapHost: string

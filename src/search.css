@@ -18,7 +18,7 @@
 }
 .mail .heading .find,
 .mail :is(.credential, .am-field, .label-field),
-.mail .connect-body :where(input:not(.register-address input), select, .register-address) {
+.mail .connect-body :where(input:not(.register-address input), .port-trigger, .register-address) {
   background:
     radial-gradient(ellipse 40% 16% at var(--shine-x) 0, var(--glass-side), transparent),
     var(--well);
@@ -33,11 +33,11 @@
     outline-color var(--quick);
 }
 .mail :is(.credential, .am-field, .label-field):is(:hover, :focus-within),
-.mail .connect-body :where(input:not(.register-address input), select, .register-address):is(:hover, :focus-within) {
+.mail .connect-body :where(input:not(.register-address input), .port-trigger, .register-address):is(:hover, :focus-within) {
   background-color: var(--search-hover);
 }
 .mail :is(.credential, .am-field, .label-field):focus-within,
-.mail .connect-body :where(input:not(.register-address input), select, .register-address):focus-within {
+.mail .connect-body :where(input:not(.register-address input), .port-trigger, .register-address):focus-within {
   box-shadow: var(--search-focus);
 }
 .mail .heading h2 {

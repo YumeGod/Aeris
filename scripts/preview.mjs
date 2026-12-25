@@ -17,13 +17,16 @@ const sample = {
   newUser: 'studio', external: 'studio@qq.com', appCode: 'DEMO-IMAP',
 }
 
-function allOptions() {
+function previewPolicy(methods) {
   const config = JSON.parse(readFileSync(new URL('../aeris.config.example.json', import.meta.url), 'utf8'))
-  Object.assign(config.domain, { enabled: true, registration: 'mailcow' })
+  const keys = Object.keys(config.login)
+  const selected = methods?.split(',').map(value => value.trim()) ?? keys
+  if (selected.some(key => !keys.includes(key))) throw new Error('AERIS_PREVIEW_LOGIN 可选 ' + keys.join('、'))
+  config.login = Object.fromEntries(keys.map(key => [key, selected.includes(key)]))
+  config.domain.registration = 'mailcow'
   Object.assign(config.domain.mailcow, { apiKey: 'simulation-only', inviteCode: sample.invite })
-  Object.assign(config.external, { enabled: true, allowCustom: true })
-  config.oauth.google = { enabled: true, clientId: 'preview.apps.googleusercontent.com', clientSecret: 'simulation-only' }
-  config.oauth.microsoft = { enabled: true, clientId: '11111111-2222-3333-4444-555555555555', clientSecret: 'simulation-only' }
+  config.oauth.google = { clientId: 'preview.apps.googleusercontent.com', clientSecret: 'simulation-only' }
+  config.oauth.microsoft = { clientId: '11111111-2222-3333-4444-555555555555', clientSecret: 'simulation-only' }
   return parseConfig(config, {})
 }
 
@@ -56,15 +59,17 @@ function previewOAuth(clients) {
   }
 }
 
-export async function createPreviewServer(directory) {
-  const policy = allOptions()
+export async function createPreviewServer(directory, methods) {
+  const policy = previewPolicy(methods)
   const vault = createVault({ directory: join(directory, 'data'), masterKey: randomBytes(32).toString('base64') })
-  const hosted = { policy, vault, providers: policy.providers, allow: null }
+  const hosted = { policy, vault, providers: policy.providers, allow: policy.allowCustom ? null : Object.keys(policy.presets) }
   const mail = createPreviewMail()
   const key = email => 'preview-domain/' + email
-  await vault.registerLogin(key(sample.username + '@' + policy.domain.name), sample.password, { name: 'Yume' })
+  if (policy.domain) await vault.registerLogin(key(sample.username + '@' + policy.domain.name), sample.password, { name: 'Yume' })
   const api = createMailApi({
     hosted, oauth: previewOAuth(policy.clients),
+    changeDomainPassword: (email, current, next, ensureActive) =>
+      vault.changePassword(key(email), current, next, ensureActive),
     resolve: async () => [{ address: '1.1.1.1', family: 4 }],
     provision: (domain, data) => createMailbox(domain, data, async () => {
       if (vault.hasLogin(key(data.email))) return new Response(null, { status: 409 })
@@ -72,7 +77,7 @@ export async function createPreviewServer(directory) {
       return Response.json([{ type: 'success', msg: ['mailbox_added', data.email] }])
     }),
     async connect({ email, name, password, getAccessToken }) {
-      if (email.endsWith('@' + policy.domain.name)) {
+      if (policy.domain && email.endsWith('@' + policy.domain.name)) {
         const profile = await vault.loginWithPassword(key(email), password)
         name = profile.name
       } else if (getAccessToken) await getAccessToken()
@@ -97,7 +102,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const directory = mkdtempSync(join(tmpdir(), 'aeris-preview-'))
   process.once('exit', () => rmSync(directory, { recursive: true, force: true }))
   await buildPreview(directory)
-  const server = await createPreviewServer(directory)
+  const server = await createPreviewServer(directory, process.env.AERIS_PREVIEW_LOGIN)
   const port = Number(process.env.AERIS_PREVIEW_PORT || 5174)
   server.listen(port, '127.0.0.1', () => {
     console.log('Aeris 本地模拟 → http://127.0.0.1:' + server.address().port + '/')

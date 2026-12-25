@@ -2,11 +2,11 @@ import {
   advanceBridge, advanceChoice, advanceLens, dropWake, fitRow, handoffRow,
   lensJumpLimit, lensTarget, releaseRow, rowBond,
 } from './hover.ts'
-import { dialogActions } from './controlOptics.ts'
+import { dialogActions, loginActions } from './controlOptics.ts'
 
-const dialogTarget = `:is(${dialogActions}):not(:disabled)`
 const rows = '.label-list, .pref-scroll'
-const horizontal = '.aeris-panel-actions, .am-confirm-choices, .am-preview-top, .am-page-controls, [role=radiogroup], .login-providers, .pref-image-actions'
+const field = '.credential, .connect-password'
+const horizontal = field + ', .account-links, .aeris-panel-actions, .am-confirm-choices, .am-preview-top, .am-page-controls, [role=radiogroup], .login-providers, .pref-image-actions'
 const pressed = 'button[aria-pressed=true]'
 
 // Measure the visible material, not just the hit target. The caption below a
@@ -14,6 +14,16 @@ const pressed = 'button[aria-pressed=true]'
 function measure(element: Element, area: DOMRect, offset: number) {
   const r = element.getBoundingClientRect()
   const x = r.x - area.x, y = r.y - area.y + offset
+  // Keep the full tap target. The lens lives a few pixels inside the
+  // enclosing field so the two bright edges never form a double outline.
+  if (element.classList?.contains('password-eye')) {
+    const size = Math.min(32, r.width - 4, r.height - 4)
+    return { x: x + (r.width - size) / 2, y: y + (r.height - size) / 2, width: size, height: size, radius: size / 2 }
+  }
+  if (element.classList?.contains('suffix-trigger')) {
+    const height = Math.min(32, r.height)
+    return { x, y: y + (r.height - height) / 2, width: r.width, height, radius: height / 2 }
+  }
   if (element.tagName === 'LABEL') {
     if (element.parentElement?.classList.contains('label-palette')) {
       // Allow the outer shoulders to touch even on a wide colour palette.
@@ -33,13 +43,17 @@ function measure(element: Element, area: DOMRect, offset: number) {
 export function menuLens(host: HTMLElement) {
   const contacts = host.matches('.am-contacts')
   const dialog = host.matches('dialog')
+  const form = dialog || host.matches('.login-page')
+  const actions = `:is(${dialog ? dialogActions : loginActions}):not(:disabled, [inert] *)`
   const scope = host.matches('.scope')
   const routing = host.matches('.routing')
   const messages = host.matches('.list')
-  const popover = host.matches('.pop-folders,.pop-filter,.pop-accounts,.pop-more')
+  const select = host.matches('.pop-select')
+  const popover = select || host.matches('.pop-folders,.pop-filter,.pop-accounts,.pop-more')
+  const selectable = select ? 'button[role=option]' : 'button[aria-pressed]'
   const multi = host.matches('.pop-more')
-  const hover = dialog ? dialogTarget + ':is(:hover,:active)' : 'button:is(:hover,:active)'
-  const focus = dialog ? dialogTarget + ':is(:focus-visible,:has(:focus-visible))' : 'button:focus-visible'
+  const hover = form ? actions + ':is(:hover,:active)' : 'button:is(:hover,:active)'
+  const focus = form ? actions + ':is(:focus-visible,:has(:focus-visible))' : 'button:focus-visible'
   let list: HTMLElement = host
   let group: Element | null = null
   let clip: Element | null = null
@@ -76,6 +90,13 @@ export function menuLens(host: HTMLElement) {
     if (!node) return null
     // A suggestion is only explored after an explicit pointer or key move.
     if (contacts) return node
+    if (select) {
+      const current = committed ?? host.querySelector('button[aria-selected=true]')
+      // Further down a long list, let successive rows touch each other
+      // instead of stretching a bridge to a distant or offscreen option.
+      return current === node || current === node.previousElementSibling || current === node.nextElementSibling
+        ? current : null
+    }
     if (popover && node.hasAttribute('aria-pressed')) {
       // There may be several checked tags. Only the neighbour touching
       // the explored row participates, never a chain of checked rows.
@@ -94,7 +115,7 @@ export function menuLens(host: HTMLElement) {
   }
 
   function locate(node: Element) {
-    if (!dialog) return
+    if (!form) return
     const next = node.closest<HTMLElement>(rows) ?? host
     const row = node.closest(horizontal)
     // Never sweep light across unrelated fields or between scroll regions.
@@ -113,7 +134,7 @@ export function menuLens(host: HTMLElement) {
       tapped = null
     }
     if (event?.type !== 'pointerdown' || !event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return
-    const hit = event.target.closest(dialog ? dialogTarget : routing ? '.routing-value' : 'button[aria-pressed]')
+    const hit = event.target.closest(form ? actions : routing ? '.routing-value' : selectable)
     if (!hit || !host.contains(hit)) return
     locate(hit)
     // A quick tap can change :checked before the first animation frame.
@@ -133,7 +154,7 @@ export function menuLens(host: HTMLElement) {
   // the incoming tip alive for that last fraction of a second.
   function commit(target: EventTarget | null) {
     if (!popover || multi || !(target instanceof Element)) return
-    committed = target.closest('button[aria-pressed]')
+    committed = target.closest(selectable)
   }
 
   function explored() {
@@ -160,6 +181,7 @@ export function menuLens(host: HTMLElement) {
       gap = node ? 0 : gap + dt
       if (!reduced && !blocked && gap < .065 && !node && previousNode?.isConnected) node = previousNode
     }
+    if (form && group?.isConnected === false) reset()
     if (!node && !lens && !scope && !routing) return reset()
     if (node) locate(node)
     const across = scope || !!group
@@ -220,7 +242,7 @@ export function menuLens(host: HTMLElement) {
       lens = handoff.lens
       resumed = !!handoff.resumed
     } else outgoing = receding = undefined
-    wake = free && (routing || popover || dialog) ? dropWake(wake, lens, target, switched, dt) : undefined
+    wake = free && (routing || popover || form) ? dropWake(wake, lens, target, switched, dt) : undefined
     if (node) previousNode = node
     const remnant = wake && { x: wake.x, y: wake.y, rx: wake.width, ry: wake.height,
       radius: Math.min(wake.radius, wake.width, wake.height) }
@@ -246,7 +268,7 @@ export function menuLens(host: HTMLElement) {
     const fixedAlpha = outgoing?.tip.alpha ?? wake?.alpha ?? (scope ? .94 : permanent || routing ? .66 : Math.min(.68, alpha * 1.62))
     const enclosure = routing ? host.parentElement?.getBoundingClientRect() : undefined
     return {
-      permanent,
+      permanent, ...(group?.matches?.(field) && { insideField: true }),
       x: (lens?.x ?? 0) + dx, y: (lens?.y ?? 0) + dy, rx: lens?.rx ?? 0, ry: lens?.ry ?? 0,
       radius: lens?.radius ?? 0, alpha, moving, across,
       fixed: anchor && { x: anchor.x + dx, y: anchor.y + dy, rx: anchor.rx, ry: anchor.ry, radius: anchor.radius,

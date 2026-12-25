@@ -14,6 +14,10 @@
   border-radius: 22px;
 }
 .mail.optical .heading :is(.mail-connection,.filter-icon,.search-icon,.cancel-search),
+.mail.optical .heading .find .erase:hover,
+.mail.optical .list .row button.row-file:is(:hover, :focus-visible),
+.mail.optical .row .row-actions .ico:hover,
+.mail.optical .am-recipient .am-choose:hover,
 .mail.optical .list .empty .empty-action,
 .mail.optical .list .mail-load button,
 .mail.optical .list .row .row-actions {

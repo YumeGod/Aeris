@@ -188,7 +188,7 @@
   color: var(--focus);
   background-color: transparent;
 }
-.mail .aeris-settings :is(.pref-connection button,.pref-data button,.pref-default) {
+.mail .aeris-settings :is(.pref-connection > button,.pref-data button,.pref-default) {
   padding-inline: 12px;
   border-radius: 18px;
 }

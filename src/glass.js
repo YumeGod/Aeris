@@ -14,8 +14,25 @@ import './glass.css'
 
 const detailTargets = [
   '.am-token', '.am-chip:not(.am-leaving)', '.remote-fetch-failed button',
+  '.am-choose', '.address', '.am-token button:last-child', '.am-remove',
   '.am-head .am-back', '.am-actions button', '.header .back', '.tools button', '.bottom button',
 ].join(',')
+
+// The field and the hit area stay still. Only their refracted image
+// follows the pointer, using the same spring as the navigation rail.
+function toolTarget(button, area, offset, point, strength) {
+  const b = button.getBoundingClientRect()
+  const caption = button.classList.contains('address')
+  const inset = caption ? -6 : button.matches('.row-actions .ico, .erase') ? 2 : 0
+  const x = b.left - area.left + inset, y = b.top - area.top + offset + Math.max(0, inset)
+  const width = b.width - 2 * inset, height = b.height - 2 * Math.max(0, inset)
+  const radius = caption ? 16 : parseFloat(getComputedStyle(button).borderTopLeftRadius) || 18
+  const aim = point && point.x >= b.left && point.x <= b.right && point.y >= b.top && point.y <= b.bottom
+    ? { x: Math.max(x, Math.min(x + width, point.x - area.left)),
+        y: Math.max(y, Math.min(y + height, point.y - area.top + offset)) }
+    : { x: x + width / 2, y: y + height / 2 }
+  return lensTarget(aim, [{ x, y, width, height, radius, strength }], true)
+}
 
 export function createGlass(mail) {
   const q = (s) => mail.querySelector(s),
@@ -71,7 +88,7 @@ export function createGlass(mail) {
     aurora = 0,
     imageAmount = 0
   let lens, bridge, previousChoice, rowLens, hoveredRow, rowActions
-  let detailLens, detailArea, detailTarget
+  let detailLens, detailArea, detailTarget, shortcutLens, shortcutRow
   let point = null, pointer = null, light, tilt
   let targetVeil = 1,
     targetFilm = 1
@@ -252,6 +269,8 @@ export function createGlass(mail) {
         'emptyIcon',
         'listAction',
         'rowActions',
+        'shortcutBox',
+        'shortcutAlpha',
         'actionLight',
         'chosen',
         'glide',
@@ -639,14 +658,7 @@ export function createGlass(mail) {
     }
     const area = bounds(detailArea)
     const offset = detailArea.scrollTop
-    let aim
-    if (target) {
-      const b = bounds(target)
-      const x = b.left - area.left, y = b.top - area.top + offset
-      const radius = parseFloat(getComputedStyle(target).borderTopLeftRadius) || 18
-      aim = lensTarget({ x: x + b.width / 2, y: y + b.height / 2 },
-        [{ x, y, width: b.width, height: b.height, radius, strength: .54 }], true)
-    }
+    const aim = target && toolTarget(target, area, offset, pointer, .54)
     detailLens = advanceLens(detailLens, aim, live ? dt : 1)
     if (detailLens) {
       const { x, y, rx, ry, radius, alpha } = detailLens
@@ -929,7 +941,7 @@ export function createGlass(mail) {
       // Scope light probes to this small subtree, never to every message.
       const footer = !single && list.lastElementChild?.matches('.empty,.mail-load') ? list.lastElementChild : null
       const action = footer?.querySelector('button')
-      const hot = single ? null : heading.querySelector(':is(.mail-connection,.filter-icon,.search-icon,.cancel-search):is(:hover,:focus-visible,[aria-expanded=true])')
+      const hot = single || blocked ? null : heading.querySelector(':is(.mail-connection,.filter-icon,.search-icon,.cancel-search,.erase):enabled:is(:hover,:focus-visible,[aria-expanded=true])')
       if (hot !== headerButton && hot) {
         headerButton = hot
         headerFocus = 0
@@ -973,6 +985,23 @@ export function createGlass(mail) {
       const shortcuts = activeRow?.querySelector('.row-actions')
       if (shortcuts || !rowActions?.isConnected || !alpha(rowActions)) rowActions = shortcuts
       detail.rowActions = single ? null : rowActions
+      // Only the active row is inspected, regardless of the inbox size.
+      // As the small lens rises the group yields its light to that button.
+      if (activeRow && shortcutRow !== activeRow) {
+        shortcutRow = activeRow
+        shortcutLens = undefined
+      }
+      if (paused || !shortcutRow?.isConnected) shortcutLens = shortcutRow = undefined
+      const shortcut = !paused && activeRow && (byKey || hit)?.closest('.row-actions .ico:enabled, button.row-file:enabled, .row-action-toggle:enabled')
+      const tool = shortcut && activeRow.contains(shortcut) ? shortcut : null
+      const targetTool = tool && toolTarget(tool, view, list.scrollTop, pointer, .62)
+      shortcutLens = advanceLens(shortcutLens, targetTool, dt)
+      if (shortcutLens) {
+        const { x, y, rx, ry, alpha: gain } = shortcutLens
+        gl.uniform4f(U.shortcutBox, x + view.left - rect.left, y + view.top - rect.top - list.scrollTop, rx, ry)
+        if (!tool) until = Math.max(until, t + 1)
+        gl.uniform1f(U.shortcutAlpha, gain)
+      } else gl.uniform1f(U.shortcutAlpha, 0)
       gl.uniform4f(U.actionLight, folderFocus * alpha(folder?.parentElement),
         alpha((action ?? detail.emptyIcon)?.parentElement), alpha(detail.rowActions),
         headerFocus * alpha(headerButton?.parentElement))
@@ -1084,7 +1113,7 @@ export function createGlass(mail) {
     rowContact.reset()
     fieldContact.reset()
     rowLens = hoveredRow = undefined
-    detailLens = detailArea = detailTarget = undefined
+    detailLens = detailArea = detailTarget = shortcutLens = shortcutRow = undefined
     point = pointer = null
     light = undefined
     lastRowBox = null
@@ -1427,7 +1456,7 @@ export function createGlass(mail) {
         headerButton = null
         rowActions = undefined
         rowLens = hoveredRow = undefined
-        detailLens = detailArea = detailTarget = undefined
+        detailLens = detailArea = detailTarget = shortcutLens = shortcutRow = undefined
         point = pointer = null
         light = undefined
         hover.reset()

@@ -54,19 +54,29 @@ ENV
 
 ### 决定哪些邮箱可以登录
 
-编辑 `/etc/aeris/aeris.config.json`。Compose 用宿主机的 `AERIS_CONFIG_FILE` 指定源文件，并将其只读挂载到应用容器。若未设置该变量，Compose 默认挂载项目中的示例文件，便于持续集成验证。**示例开放外部邮箱绑定及自定义服务器。生产环境请显式指定独立配置文件，核对开放范围再启动。**
+编辑 `/etc/aeris/aeris.config.json`。Compose 用宿主机的 `AERIS_CONFIG_FILE` 指定源文件，并将其只读挂载到应用容器。若未设置该变量，Compose 默认挂载项目中的示例文件，便于持续集成验证。**模板仅开放手动绑定，允许用户自定义收发服务器。生产环境请显式指定独立配置文件，核对开放范围再启动。**
 
-| 目标 | JSON 配置 |
+顶层 `login` 中的四个开关都要填写布尔值，至少启用一个。缺少 `login` 或保留其他位置的 `enabled` 字段都会导致启动失败。参见[常用组合](../README.md#配置登录入口)。下例只允许已有的自有域名邮箱登录，请将邮箱域名和收发主机换成实际值。
+
+```json
+{
+  "login": { "domain": true, "google": false, "microsoft": false, "imap": false },
+  "domain": {
+    "name": "example.com",
+    "imap": { "host": "mail.example.com", "port": 993 },
+    "smtp": { "host": "mail.example.com", "port": 587 },
+    "registration": "closed"
+  }
+}
+```
+
+| 打开的开关 | 配套设置 |
 | --- | --- |
-| 仅供已有的自有域名邮箱使用 | 打开 `domain.enabled`，填写自有域名与收发服务器，保持 `registration` 为 `closed`，关闭 `external.enabled` |
-| 允许用户开通新域名邮箱 | 按 [mailcow 指南](mailcow.md)配置并启用 `mailcow` 注册，提供 `AERIS_MAILCOW_API_KEY`。邀请码未配置时向公众开放注册 |
-| 只允许指定服务商的授权码登录 | 启用 `external.enabled`，关闭 `external.allowCustom` 和两个 OAuth 开关，仅在 `external.presets` 保留允许的域名和收发参数 |
-| 启用 Google 或 Microsoft | 打开 `external.enabled` 和相应 OAuth 开关，按 [OAuth 指南](oauth.md)登记 Web 回调与服务端凭据。若只允许 OAuth，清空预设并关闭自定义服务器 |
-| 允许其他公网服务器 | 打开 `external.enabled` 和 `external.allowCustom`。首次绑定须同域或完整匹配预设。已有绑定在验证 Aeris 密码和重新输入的授权码后可改用其他公网服务器 |
+| `login.domain` | 填写 `domain.name`、`domain.imap`、`domain.smtp`。仅允许已有邮箱登录时保持 `domain.registration` 为 `closed`。按 [mailcow 指南](mailcow.md)启用站内改密或可选注册。注册需要 `AERIS_MAILCOW_API_KEY`，未配置邀请码时向公众开放 |
+| `login.google`、`login.microsoft` | 两项互相独立。按 [OAuth 指南](oauth.md)分别登记 Web 回调与服务端凭据。只开放 OAuth 时关闭 `login.domain` 和 `login.imap`，无需清空预设 |
+| `login.imap` | 手动绑定 IMAP / SMTP。仅允许预设时，将 `external.allowCustom` 设为 `false`，在 `external.presets` 至少保留一个允许的域名及收发参数。允许自定义时设为 `true`，首次绑定须同域或完整匹配预设，之后可凭 Aeris 密码和新授权码改用其他公网服务器 |
 
-至少保留一种可用登录方式。启用自有域名后，不要再给该域名配置外部预设。预设限制只针对手动绑定，OAuth 用户范围由服务商和应用受众策略决定。可对照 [环境变量模板](../.env.example)配置密钥。非空环境变量覆盖 JSON 凭据，托管模式不读取 `.env.local`。
-
-升级旧托管站点时，先备份数据库和配置。将原域名白名单转换成 `external.presets`，设置 `allowCustom` 为 `false`，核对每个服务器和端口，再按需开启 OAuth。旧标准预设邮箱沿用同一地址和原收发参数重新绑定时可保留原账户标识。沿用原数据卷、主密钥和 OAuth 应用，先在隔离环境验证恢复。
+启用自有域名后，不要再给该域名配置外部预设。关闭某个 OAuth 入口会同时阻止该方式绑定的账户用 Aeris 密码登录。若还允许手动绑定，用户仍可能用同一服务商的邮箱授权码接入。要限制可接入的邮箱，请同时检查手动绑定预设、自定义权限及 OAuth 应用受众。可对照[环境变量模板](../.env.example)配置密钥。非空环境变量覆盖 JSON 凭据，托管模式不读取 `.env.local`。
 
 ## 检查并启动
 
@@ -82,14 +92,10 @@ aeris_compose build --pull app
 node_gid=$(aeris_compose run --rm --no-deps -T app id -g)
 chgrp "$node_gid" /etc/aeris/aeris.config.json
 chmod 0640 /etc/aeris/aeris.config.json
-aeris_compose run --rm --no-deps -T app node --input-type=module -e '
-import { readConfig } from "./server/config.mjs"
-readConfig()
-console.log("登录配置通过检查")
-'
+aeris_compose run --rm --no-deps -T app node server/check-config.mjs
 ```
 
-配置与权限检查均通过后再启动。以后修改账号策略或凭据时，重新检查配置文件权限并执行 `aeris_compose up -d --force-recreate --wait`，避免容器仍挂载旧文件。
+最后一条命令与本机 `npm run config:check` 使用同一检查脚本，显示生效的入口，不输出密钥。它只验证配置，真实授权与收发仍需单独验收。核对开放范围和文件权限后再启动。以后修改账号策略或凭据时，重新检查配置文件权限并执行 `aeris_compose up -d --force-recreate --wait`，避免容器仍挂载旧文件。
 
 ```sh
 aeris_compose up -d --wait

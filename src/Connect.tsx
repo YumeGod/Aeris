@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ChevronDown, Eye, EyeOff, LoaderCircle, LockKeyhole, X } from 'lucide-react'
+import { LoaderCircle, LockKeyhole, X } from 'lucide-react'
+import { PasswordEye } from './PasswordEye'
 import { runtime } from './persistence'
 import { preview } from './preview'
 import { Icon } from './Controls'
+import { GlassSelect } from './GlassSelect'
 import { useDialog } from './dialog'
 import { StepHeader, StepAction, StepFeedback } from './LoginStep'
 import type { ChangeStep } from './loginMotion'
@@ -22,6 +24,7 @@ interface ConnectProps {
 type Servers = Pick<ConnectionConfig, 'imapHost' | 'smtpHost' | 'smtpPort'>
 type Field = 'email' | 'password' | 'imapHost' | 'smtpHost'
 type Problem = { field?: Field; message: string }
+const smtpPorts = [{ value: 465, label: '465 · TLS' }, { value: 587, label: '587 · STARTTLS' }] as const
 
 // This only catches invalid names and reserved suffixes. The mail service
 // resolves and checks the actual destination before establishing a connection.
@@ -255,13 +258,7 @@ export function Connect({ account, repairEmail, onConnect, onClose, changeStep }
                 aria-describedby="connect-help"
                 {...errorProps('password')}
               />
-              <Icon
-                label={show ? '隐藏授权码' : '显示授权码'}
-                icon={show ? EyeOff : Eye}
-                disabled={busy}
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => setShow(!show)}
-              />
+              <PasswordEye label="授权码" visible={show} disabled={busy} tip onToggle={() => setShow(!show)} />
             </div>
             {error('password')}
             <p id="connect-help">
@@ -311,18 +308,12 @@ export function Connect({ account, repairEmail, onConnect, onClose, changeStep }
                       </span>
                     ) : (
                       <div className="connect-port">
-                        <select
-                          aria-label="SMTP 端口"
-                          value={servers.smtpPort}
-                          disabled={busy}
-                          onChange={(event) =>
-                            setManual({ ...servers, smtpPort: Number(event.currentTarget.value) })
-                          }
-                        >
-                          <option value="465">465 · TLS</option>
-                          <option value="587">587 · STARTTLS</option>
-                        </select>
-                        <ChevronDown aria-hidden size={14} />
+                        <GlassSelect label="SMTP 端口" options={smtpPorts} value={servers.smtpPort}
+                          disabled={busy || step !== 1} onChange={smtpPort => {
+                            if (smtpPort === servers.smtpPort) return
+                            setProblem(undefined)
+                            setManual({ ...servers, smtpPort })
+                          }}/>
                       </div>
                     )}
                   </div>

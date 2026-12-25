@@ -7,6 +7,7 @@ import { checkGlass, glassShaders, linkGlass } from './glassShaders.ts'
 import { frameBudget } from './frameBudget.ts'
 import { controlRole, focusAmount, formControls, lightStep, popupSurfaces, refractionPower, roleOf } from './controlOptics.ts'
 import { bindDrops, menuLens } from './menuLens.ts'
+import { resizingDrops, suffixDrops } from './suffixMotion.ts'
 import fragment from './login.frag?raw'
 
 // Include the emblem, server fields, port selector and both navigation controls.
@@ -169,7 +170,7 @@ function build(gl: WebGLRenderingContext, program: WebGLProgram, sky: HTMLImageE
     }
     return {
       setSky, glint: uniform('glintGain'), limits: uniform('limits[0]'),
-      drops: bindDrops(gl, program),
+      drops: bindDrops(gl, program), innerDrop: uniform('innerDrop'),
       dispose, render, size: uniform('size'), crop: uniform('skyCrop'), gaze: uniform('gaze'), night: uniform('night'), dpr: uniform('dpr'),
       pointer: uniform('pointer'), slip: uniform('slip'), presence: uniform('presence'),
       tilt: uniform('tilt'), waveCenter: uniform('waveCenter'), travel: uniform('travel'), impact: uniform('impact'),
@@ -204,7 +205,7 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   const context = element && surfaceContext(element, overlay)
   if (!element || !context) return { refresh() {}, destroy() {} }
   const canvas = element, gl = context
-  const cursor = overlay && host.matches('dialog,.popover,.am-contacts') ? menuLens(host) : undefined
+  const cursor = host.matches('.login-page,dialog,.popover,.am-contacts,.notice') ? menuLens(host) : undefined
   const events = new AbortController()
   const { signal } = events
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -312,9 +313,12 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
       gl.uniform4f(u.shell, width / 2, height / 2, width / 2, height / 2)
     }
     const glide = cursor?.step(stage, dt, reduced.matches)
-    u.drops(glide)
+    let suffix: ReturnType<typeof suffixDrops>
     const viewport = overlay && host.querySelector('.aeris-connect .connect-body, .pref-scroll')
     const clip = viewport && viewport.getBoundingClientRect()
+    // Keep the glass inside the unfolding row, including mid-transition reversals.
+    const disclosure = viewport && viewport.querySelector('.pref-password')
+    const bounds = disclosure && disclosure.getBoundingClientRect()
     for (const control of [shell, ...controls]) {
       if (count === capacity) break
       // Hand the same selected surface to the moving pair while this strip
@@ -326,7 +330,10 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
       const r = node.getBoundingClientRect()
       if (overlay && (r.bottom < stage.top || r.top > stage.bottom)) continue
       const clipped = clip && viewport && viewport.contains(node)
-      if (clipped && (r.bottom < clip.top || r.top > clip.bottom)) continue
+      const nested = clipped && bounds && disclosure.contains(node)
+      const clipTop = clipped ? (nested ? Math.max(clip.top, bounds.top) : clip.top) : stage.top - 16
+      const clipBottom = clipped ? (nested ? Math.min(clip.bottom, bounds.bottom) : clip.bottom) : stage.bottom + 16
+      if (clipped && (clipBottom <= clipTop || r.bottom < clipTop || r.top > clipBottom)) continue
       const track = node.dataset.track
       const from = track && transit?.source.get(track)
       if (!r.width || !r.height || (!from && fade(node) < .001)) continue
@@ -341,6 +348,25 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
         radius = curve
       } else {
         const amount = Math.min(1, fade(node) / (fade(shell?.parentElement ?? null) || 1))
+        if (animated && !reduced.matches && node.classList.contains('account-address')) {
+          const label = node.querySelector<HTMLElement>('.login-suffix')
+          if (label) {
+            const style = getComputedStyle(label)
+            const phase = Number(style.getPropertyValue('--suffix-phase'))
+            const delta = label.dataset.resizeBy
+            const right = x + r.width / 2
+            if (phase > 0 && phase < 1) suffix = suffixDrops(phase, label.offsetWidth, right, y, amount)
+            if (delta !== undefined && phase < .28) {
+              const swap = Number(style.getPropertyValue('--suffix-swap'))
+              const drop = resizingDrops(swap, Number(delta), parseFloat(style.width), right, y, amount)
+              if (!suffix) suffix = drop
+              else {
+                // Handing off to a typed @ must not extinguish the moving rim.
+                suffix.alpha = Math.max(suffix.alpha, drop.alpha * (1 - phase / .28))
+              }
+            }
+          }
+        }
         const role = roleOf(node)
         const focused = role === controlRole.field && node.matches(':focus-within')
         const strength = focusAmount(focus.get(node) ?? 0, focused, step)
@@ -355,8 +381,8 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
         }
         if (track) live.set(track, lens)
         if (overlay) {
-          limits[count * 2] = clipped ? clip.top - stage.top : -16
-          limits[count * 2 + 1] = clipped ? clip.bottom - stage.top : height + 16
+          limits[count * 2] = clipTop - stage.top
+          limits[count * 2 + 1] = clipBottom - stage.top
         }
         boxes.set([x, y, lens.w, lens.h], 4 * count)
         const entering = transit && !from && amount < 1 && role !== controlRole.emblem
@@ -371,6 +397,8 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
         bottom = Math.max(bottom, y + lens.h)
       }
     }
+    gl.uniform1i(u.innerDrop, +(!!suffix || !!glide?.insideField))
+    u.drops(suffix ?? glide)
     // The dialog's transform changes its screen bounds every frame. Size
     // both GPU targets to the layout box once and let the shader continue
     // measuring the animated controls in viewport pixels.
@@ -466,6 +494,8 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   const observer = new ResizeObserver(refresh)
   const mutations = new MutationObserver(records => {
     if (background !== (mail.dataset.background ?? defaultBackground)) loadSky()
+    if (records.some(r => (r.attributeName === 'inert' || r.attributeName === 'data-resize-by') && r.target instanceof HTMLElement &&
+      r.target.classList.contains('login-suffix'))) animated = true
     const changed = records.find(record => record.attributeName === 'data-flow')?.target
     if (changed instanceof HTMLElement && changed.matches('.login-shell, .login-add')) {
       const mode = changed.dataset.flow
@@ -479,7 +509,7 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
     else refresh()
   })
   mutations.observe(host, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ['data-night', 'data-opening', 'data-flow', 'class', 'style', 'hidden', 'inert', 'aria-hidden',
+    attributeFilter: ['data-night', 'data-opening', 'data-flow', 'class', 'style', 'hidden', 'inert', 'aria-hidden', 'data-resize-by',
       'aria-selected', 'aria-pressed', 'data-active', 'data-navigating'] })
   if (overlay) mutations.observe(mail, { attributeFilter: ['data-night', 'style', 'data-background'] })
   for (const name of ['animationstart', 'transitionrun', 'transitionstart']) {

@@ -45,6 +45,86 @@ function fixture(t) {
   return { directory, masterKey, open, inspect }
 }
 
+const login = 'external/user@example.test'
+const password = 'test-original-login-secret'
+const nextPassword = 'test-updated-login-secret'
+const badLogin = { status: 401, code: 'BAD_LOGIN' }
+
+test('修改登录密码轮换盐和密文，保留上游授权码与账户快照，重启后仅接受新密码', async (t) => {
+  const { open, inspect, directory } = fixture(t)
+  const vault = open()
+  const record = { id: account, profile: { email: 'user@example.test' }, password: 'private-test-app-code' }
+  await vault.registerLogin(login, password, record)
+  vault.save(account, 0, draft)
+  const db = inspect()
+  const credentials = db.prepare('SELECT salt, verifier, sealed FROM logins')
+  const before = credentials.get()
+  const validate = t.mock.fn(value => assert.deepEqual(value, record))
+  await vault.changePassword(login, password, nextPassword, validate)
+  assert.equal(validate.mock.callCount(), 1)
+  const after = credentials.get()
+  for (const field of ['salt', 'verifier', 'sealed']) assert.notDeepEqual(after[field], before[field])
+  db.exec('PRAGMA wal_checkpoint(FULL)')
+  for (const file of readdirSync(directory)) {
+    const bytes = readFileSync(join(directory, file))
+    for (const secret of [login, password, nextPassword, record.password]) assert.equal(bytes.includes(secret), false)
+  }
+  vault.close()
+  const again = open()
+  await assert.rejects(again.loginWithPassword(login, password), badLogin)
+  await assert.rejects(again.replaceLogin(login, password, { id: other }), badLogin)
+  assert.deepEqual(await again.loginWithPassword(login, nextPassword), record)
+  assert.deepEqual(again.read(account), { version: 1, data: draft })
+})
+
+test('原密码错误、新密码无效或写入前会话失效时保留原凭据', async (t) => {
+  const { open, inspect } = fixture(t)
+  const vault = open()
+  await vault.registerLogin(login, password, { name: '本机测试' })
+  const credentials = inspect().prepare('SELECT * FROM logins')
+  const before = credentials.get()
+  const validate = t.mock.fn(() => { throw Object.assign(new Error(), { code: 'DISCONNECTED' }) })
+  await assert.rejects(vault.changePassword(login, 'wrong', nextPassword, validate), badLogin)
+  for (const value of ['', password, null, 'x'.repeat(1025)]) {
+    await assert.rejects(vault.changePassword(login, password, value, validate), { code: 'INVALID' })
+  }
+  assert.equal(validate.mock.callCount(), 0)
+  await assert.rejects(vault.changePassword(login, password, nextPassword, validate), { code: 'DISCONNECTED' })
+  assert.deepEqual(credentials.get(), before)
+})
+
+test('改密期间并行更新的 OAuth 令牌不会丢失，写入前最后发生的更新会触发冲突', async (t) => {
+  const { open } = fixture(t)
+  const a = open(), b = open()
+  const record = { id: account, profile: { provider: 'google' }, refreshToken: 'test-token-1' }
+  await a.registerLogin(login, password, record)
+  const changing = a.changePassword(login, password, nextPassword, current => {
+    assert.equal(current.refreshToken, 'test-token-2')
+  })
+  assert.equal(b.rotateToken(login, 'test-token-1', 'test-token-2'), true)
+  await changing
+  assert.deepEqual(await b.loginWithPassword(login, nextPassword), { ...record, refreshToken: 'test-token-2' })
+  await assert.rejects(a.changePassword(login, nextPassword, password, () => {
+    assert.equal(b.rotateToken(login, 'test-token-2', 'test-token-3'), true)
+  }), conflict)
+  assert.deepEqual(await a.loginWithPassword(login, nextPassword), { ...record, refreshToken: 'test-token-3' })
+})
+
+test('并发使用同一原密码改密时仅一个写入成功', async (t) => {
+  const { open } = fixture(t)
+  const a = open(), b = open()
+  const record = { name: '本机测试' }
+  const choices = [nextPassword, nextPassword + '-b']
+  await a.registerLogin(login, password, record)
+  const results = await Promise.allSettled([a, b].map((vault, i) => vault.changePassword(login, password, choices[i])))
+  const winner = results.findIndex(result => result.status === 'fulfilled')
+  assert.notEqual(winner, -1)
+  assert.equal(results[1 - winner].status, 'rejected')
+  assert.ok(['CONFLICT', 'BAD_LOGIN'].includes(results[1 - winner].reason.code))
+  assert.deepEqual(await b.loginWithPassword(login, choices[winner]), record)
+  await assert.rejects(a.loginWithPassword(login, choices[1 - winner]), badLogin)
+})
+
 test('新账户从版本 0 开始，关闭和重开后各自保留独立快照', (t) => {
   const { open } = fixture(t)
   const vault = open()

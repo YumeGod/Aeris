@@ -144,13 +144,22 @@ async function deliver(entry, data, vault, account) {
   return result
 }
 
-export function createMailApi({ connect = connectMailbox, resolve = lookup, hosted, provision, oauth = createOAuth({ clients: hosted?.clients }) } = {}) {
+export function createMailApi({ connect = connectMailbox, resolve = lookup, hosted, provision, changeDomainPassword, oauth = createOAuth({ clients: hosted?.clients }) } = {}) {
   const secure = !!hosted?.origin
+  const open = async (profile, auth) => connect({ ...await endpoints(profile, resolve), ...auth })
   const managed = hosted?.policy && createAccounts({
-    policy: hosted.policy, vault: hosted.vault, oauth, address, provision,
-    open: async (profile, auth) => connect({ ...await endpoints(profile, resolve), ...auth }),
+    policy: hosted.policy, vault: hosted.vault, oauth, address, provision, changeDomainPassword, open,
   })
   const sessions = new Map()
+  function disconnectOthers(session, id) {
+    for (const active of sessions.values()) {
+      const prior = active.boxes.get(id)
+      if (active !== session && prior) {
+        active.boxes.delete(id)
+        void closed(prior)
+      }
+    }
+  }
   const attempts = new Map()
   let connecting = 0
   let largeRequests = 0
@@ -203,11 +212,12 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       const ip = secure && req.headers['x-real-ip'] || req.socket.remoteAddress
       if (hosted) {
         allowRequest('all/' + ip, 360)
-        if (accountOp || ['connect', 'oauth/start', 'oauth/finish'].includes(op)) allowRequest('login/' + ip, 24)
+        if (accountOp || ['account/password', 'connect', 'oauth/start', 'oauth/finish'].includes(op)) allowRequest('login/' + ip, 24)
         if (op === 'account/create') allowRequest('create/' + ip, 5)
       }
       const callback = /^oauth\/(google|microsoft)\/callback(?:\?|$)/.exec(op)
       if (req.method === 'GET' && callback) {
+        if (hosted && !hosted.providers.includes(callback[1])) throw error('管理员未启用这种登录方式。', 403)
         const location = oauth.callback(new URL(req.url, origin), callback[1])
         res.writeHead(303, { Location: location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
         return res.end()
@@ -216,7 +226,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
           req.headers['x-aeris'] !== '1' || req.headers['content-type']?.split(';')[0] !== 'application/json')
         throw error('请求来源不正确。', 403)
       if (managed && op === 'connect') throw error('请使用账号密码登录或绑定已有邮箱。', 403)
-      assert((managed && accountOp) || ['connect', 'status', 'disconnect', 'sync', 'read', 'mutate', 'send', 'oauth/start', 'oauth/finish', 'bootstrap', 'vault/read', 'vault/save', 'logout'].includes(op))
+      assert((managed && (accountOp || op === 'account/password')) || ['connect', 'status', 'disconnect', 'sync', 'read', 'mutate', 'send', 'oauth/start', 'oauth/finish', 'bootstrap', 'vault/read', 'vault/save', 'logout'].includes(op))
       prune()
       const prefix = secure ? '__Host-aeris=' : 'aeris_' + port + '='
       const flowPrefix = secure ? '__Host-aeris-flow=' : 'aeris_flow_' + port + '='
@@ -295,13 +305,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
             mail = await connect(config)
           }
           // A new upstream invalidates all older connections for this account.
-          if (updated) for (const active of sessions.values()) {
-            const prior = active.boxes.get(id)
-            if (active !== session && prior) {
-              active.boxes.delete(id)
-              void closed(prior)
-            }
-          }
+          if (updated) disconnectOthers(session, id)
           if (res.destroyed || (session && sessions.get(cookie(prefix)) !== session)) {
             await mail.close()
             throw expired()
@@ -338,6 +342,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       }
       if (!entry || data.email?.toLowerCase?.() !== entry.email) throw expired()
       entry.last = Date.now()
+      if (op === 'account/password') allowRequest('password/' + id, 6)
       if (op === 'vault/read' || op === 'vault/save') {
         if (!hosted) throw error('未启用账户存储。', 404)
         return reply(res, 200, op === 'vault/read' ? hosted.vault.read(id) : writeVault(hosted.vault, id, data))
@@ -345,6 +350,43 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       if (hosted && op === 'send') allowRequest('send/' + id, 15)
       const task = entry.queue.then(async () => {
         if (entry.closing) throw expired()
+        if (op === 'account/password') {
+          const previous = cookie(prefix)
+          const key = randomBytes(32).toString('hex')
+          const active = () => !res.destroyed && sessions.get(previous) === session &&
+            session.boxes.get(id) === entry && !entry.closing
+          try {
+            await managed.changePassword(entry.email, data, () => { if (!active()) throw expired() })
+          } catch (err) {
+            // A lost response after submitting a remote change is not safe to retry.
+            if (err.code === 'PASSWORD_UNKNOWN') disconnectOthers(null, id)
+            throw err
+          }
+          disconnectOthers(active() ? session : null, id)
+          if (!active()) return { changed: true, relogin: true }
+          if (entry.profile.passwordMode === 'mailbox') {
+            // Both transports captured the previous secret. Swap them inside
+            // the mailbox queue so an in-flight SMTP delivery finishes first.
+            let replacement
+            try { replacement = await open(entry.profile, { password: data.newPassword }) }
+            catch { /* The password changed even if the new connection failed. */ }
+            if (!replacement || !active()) {
+              if (replacement) void replacement.close().catch(() => {})
+              if (!entry.closing && session.boxes.get(id) === entry) {
+                session.boxes.delete(id)
+                void closed(entry)
+              }
+              return { changed: true, relogin: true }
+            }
+            const old = entry.mail
+            entry.mail = replacement
+            void old.close().catch(() => {})
+          }
+          sessions.delete(previous)
+          sessions.set(key, session)
+          res.setHeader('Set-Cookie', prefix + key + attributes)
+          return { changed: true }
+        }
         if (op === 'sync') {
           assert(Number.isInteger(data.limit) && data.limit >= 1 && data.limit <= 500)
           return entry.mail.sync(data.limit)

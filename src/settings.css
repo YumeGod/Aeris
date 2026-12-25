@@ -106,6 +106,7 @@
 }
 .aeris-settings .pref-scroll {
   overflow: hidden auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-gutter: stable;
@@ -480,7 +481,7 @@
     opacity var(--quick);
   scroll-margin-block: 6px;
 }
-.pref-expand[aria-expanded='true'] + .pref-advanced {
+:is(.pref-expand, .pref-password-toggle)[aria-expanded='true'] + .pref-advanced {
   grid-template-rows: 1fr;
   opacity: 1;
   transition-duration: var(--smooth), var(--smooth);
@@ -553,7 +554,7 @@
 .mail[data-night='true'] .pref-connection [data-online='true']::before {
   background-color: #81d9c0;
 }
-.pref-connection button {
+.pref-connection > button {
   min-height: 44px;
   padding-inline: 8px;
   margin-inline-end: -8px;
@@ -563,7 +564,7 @@
 .pref-connection .pref-link {
   color: var(--focus);
 }
-.aeris-settings:not([data-control-optics]) :is(.pref-connection button, .pref-default, .pref-image, .pref-data button):enabled:hover {
+.aeris-settings:not([data-control-optics]) :is(.pref-connection > button, .pref-default, .pref-image, .pref-data button):enabled:hover {
   background-color: var(--search-hover);
 }
 .pref-account-error {
@@ -593,7 +594,7 @@
 .pref-expand:hover,
 .pref-default:hover,
 .pref-image:hover,
-.pref-connection button:enabled:hover {
+.pref-connection > button:enabled:hover {
   color: var(--title);
 }
 .pref-data {
@@ -709,3 +710,50 @@
   margin-inline: -8px;
 }
 .pref-edit-connection span { color: var(--sub); font-size: 12px; }
+
+.pref-password-toggle span,
+.pref-password .panel-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pref-password-toggle .lucide-chevron-down {
+  transition: transform var(--smooth) var(--spring);
+}
+.pref-password-toggle[aria-expanded='true'] .lucide-chevron-down {
+  transform: rotate(180deg);
+}
+.pref-password {
+  grid-column: 1 / -1;
+  min-width: 0;
+  --field-radius: 21px;
+}
+.pref-password-content {
+  display: grid;
+  gap: 12px;
+  padding-block: 2px 12px;
+}
+.pref-password-content > p { text-wrap: balance; }
+.pref-password-footer {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.pref-password-footer .pref-error {
+  line-height: 1.5;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.pref-password-footer .panel-primary { min-width: 8em; }
+.mail .pref-password .credential {
+  grid-template-columns: 5em minmax(0, 1fr) auto;
+}
+.pref-password .credential label {
+  color: var(--text);
+  font-size: 13px;
+  cursor: text;
+}
+.mail .pref-password .credential:has([aria-invalid='true']) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--panel-error) 36%, transparent);
+}

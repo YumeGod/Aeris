@@ -19,12 +19,16 @@ import {
   X,
 } from 'lucide-react'
 import { Icon } from './Controls'
+import { PasswordSettings } from './PasswordSettings'
 import { dismissDialog, useDialog } from './dialog'
 import { defaultPreferences, type Mailbox, type Preferences } from './model'
 import './settings.css'
 
 interface SettingsProps {
   account: Mailbox
+  managed: boolean
+  beforeChange: () => Promise<void>
+  onRelogin: (reason: string) => void
   night: boolean
   onChange: (next: Preferences) => void
   onClose: () => void
@@ -214,6 +218,9 @@ function Slider({
 
 export function Settings({
   account,
+  managed,
+  beforeChange,
+  onRelogin,
   night,
   onChange,
   onClose,
@@ -234,7 +241,7 @@ export function Settings({
   const advanced = useRef<HTMLDivElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [pending, setPending] = useState<'disconnect' | 'remove'>()
+  const [pending, setPending] = useState<'disconnect' | 'remove' | 'password'>()
   const [failure, setFailure] = useState<{ action: 'disconnect' | 'remove'; message: string }>()
   const [restored, setRestored] = useState(false)
   const [wallError, setWallError] = useState('')
@@ -362,6 +369,14 @@ export function Settings({
             {canEditConnection && <button type="button" className="pref-link pref-edit-connection" disabled={!!pending} onClick={onConnect}>
               修改邮箱连接 <span>IMAP / SMTP</span>
             </button>}
+            {managed && connected && <PasswordSettings
+              account={account}
+              disabled={!!pending}
+              onRelogin={onRelogin}
+              beforeChange={beforeChange}
+              saving={pending === 'password'}
+              onSaving={value => setPending(value ? 'password' : undefined)}
+            />}
             {!canEditConnection && connected === false && (
               <button type="button" className="pref-link" disabled={!!pending} onClick={onConnect}>
                 重新连接

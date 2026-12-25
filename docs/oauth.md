@@ -37,19 +37,19 @@
 
 ## 3. 在 Aeris 中启用
 
-首次启动前复制 [aeris.config.example.json](../aeris.config.example.json) 为 `aeris.config.json`，或通过 `AERIS_CONFIG_FILE` 指定独立文件。打开 `external.enabled`，再在 `oauth` 中启用已经注册的应用。下例只启用 Google，客户端值从环境中提供。将相应字段合并到实际配置，保留已有的域名和预设。
+首次启动前复制 [aeris.config.example.json](../aeris.config.example.json) 为 `aeris.config.json`，或通过 `AERIS_CONFIG_FILE` 指定独立文件。下例仅开放 Google 和 Microsoft。只使用一家时，将另一家的开关改为 `false`。已有站点可以保留域名和手动连接的预设。
 
 ```json
 {
-  "external": { "enabled": true, "allowCustom": false, "presets": {} },
+  "login": { "domain": false, "google": true, "microsoft": true, "imap": false },
   "oauth": {
-    "google": { "enabled": true, "clientId": "", "clientSecret": "" },
-    "microsoft": { "enabled": false, "clientId": "", "clientSecret": "" }
+    "google": { "clientId": "", "clientSecret": "" },
+    "microsoft": { "clientId": "", "clientSecret": "" }
   }
 }
 ```
 
-可以直接在受保护的 JSON 中填写 `clientId` 和 `clientSecret`，也可通过下列环境字段提供。只填写已启用服务商的凭据。仅设置环境变量不会自动打开对应入口。
+可以直接在受保护的 JSON 中填写 `clientId` 和 `clientSecret`。如果凭据全部通过下列环境变量提供，可以省略整个 `oauth` 节。只填写已启用服务商的凭据。仅设置环境变量不会自动打开对应入口。
 
 ```dotenv
 AERIS_GOOGLE_CLIENT_ID=
@@ -58,9 +58,11 @@ AERIS_MICROSOFT_CLIENT_ID=
 AERIS_MICROSOFT_CLIENT_SECRET=
 ```
 
-- **本机**按字段优先读取非空进程环境变量，其次读取项目根目录 `.env.local` 中的这四个字段，最后使用 JSON 中的值。旧版本机保存的 `~/.config/aeris/google.json` 和 `microsoft.json` 不再作为此入口的配置来源。维护配置后重新启动服务。
+- **本机**按字段优先读取非空进程环境变量，其次读取项目根目录 `.env.local` 中的这四个字段，最后使用 JSON 中的值。维护配置后重新启动服务。
 - **托管**按[部署指南](deployment.md)配置独立 JSON 文件和 [Compose 环境变量](../.env.example)。非空环境变量覆盖 JSON 中的值。托管版不读取 `.env.local`，两家服务商都要使用 Web 应用凭据。保持 `AERIS_PUBLIC_ORIGIN` 与回调地址的来源一致，修改配置后重新创建容器。
-- **保护凭据**。应用凭据由服务器读取，不要放进前端构建变量。OAuth 客户端密钥和账户库主密钥需要分别保管。关闭 `external.enabled` 或相应服务商的开关也会阻止该类型的已绑定账户登录。
+- **保护凭据**。应用凭据由服务器读取，不要放进前端构建变量。OAuth 客户端密钥和账户库主密钥需要分别保管。
+
+关闭 `login.google` 或 `login.microsoft` 后，通过该服务商授权绑定的账户也无法再用 Aeris 密码登录。手动 IMAP 绑定由 `login.imap` 单独控制。关闭这个入口不会影响 OAuth 使用 IMAP 和 SMTP 收发邮件。
 
 ### 第一次绑定与后续登录
 
@@ -74,7 +76,7 @@ Aeris 将用户的刷新令牌加密保存到本机或托管账户库，服务�
 
 | 现象 | 优先检查 |
 | --- | --- |
-| 登录按钮未出现 | 核对 `external.enabled`、对应服务商的 `enabled`、客户端凭据和实际加载的 JSON 路径，确认已重启服务 |
+| 登录按钮未出现 | 核对 `login.google` 或 `login.microsoft`、客户端凭据和实际加载的 JSON 路径。本机用 `npm run config:check` 检查入口，确认已重启服务 |
 | 回调地址不匹配 | 平台类型、协议、主机名、端口、路径和末尾斜杠，特别是本机两个不同的主机名 |
 | 登录流程过期 | 使用原浏览器，允许站点 Cookie，避免同时开启多个授权流程。Aeris 的授权请求有效 10 分钟，回调后的一次性凭证有效 2 分钟。重启服务会丢失进行中的授权 |
 | 授权成功但连不上邮箱 | 邮箱许可、协议开关、组织策略和服务器到服务商的出站网络。IMAP 和 SMTP 都必须能通过验证 |

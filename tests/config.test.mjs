@@ -7,21 +7,26 @@ import { parseConfig, readConfig } from '../server/config.mjs'
 const example = JSON.parse(fs.readFileSync(new URL('../aeris.config.example.json', import.meta.url)))
 const apiKey = randomBytes(24).toString('hex')
 const googleId = 'test.apps.googleusercontent.com'
+const off = { domain: false, google: false, microsoft: false, imap: false }
+const domainOnly = { ...off, domain: true }
+const imapOnly = { ...off, imap: true }
 const domain = {
-  enabled: true,
   name: 'Company.Example.com',
   imap: { host: 'Mail.Example.com', port: 993 },
   smtp: { host: 'Mail.Example.com', port: 587 },
 }
 const mailcow = { origin: 'https://Mail.Example.com', apiKey }
-const register = fields => ({ domain: { ...domain, registration: 'mailcow', mailcow: { ...mailcow, ...fields } } })
-const oauth = { external: { enabled: true }, oauth: { google: { enabled: true } } }
+const own = domain => ({ login: domainOnly, domain })
+const register = fields => own({ ...domain, registration: 'mailcow', mailcow: { ...mailcow, ...fields } })
+const oauth = { login: { ...off, google: true } }
 const oauthEnv = { AERIS_GOOGLE_CLIENT_ID: googleId, AERIS_GOOGLE_CLIENT_SECRET: apiKey }
 const hosted = { AERIS_PUBLIC_ORIGIN: 'https://webmail.example.com' }
 
 test('示例默认只允许外部邮箱，不会自动启用自有域名、注册或 OAuth', () => {
+  assert.deepEqual(example.login, imapOnly)
   const config = parseConfig(example, { ...oauthEnv, AERIS_MAILCOW_API_KEY: apiKey })
   assert.equal(config.domain, null)
+  assert.equal(config.allowImap, true)
   assert.equal(config.allowExternal, true)
   assert.equal(config.allowCustom, true)
   assert.deepEqual(config.providers, [])
@@ -31,11 +36,72 @@ test('示例默认只允许外部邮箱，不会自动启用自有域名、注�
   assert.equal(config.presets['163.com'].imapPort, 993)
   assert.equal(config.presets['icloud.com'].smtpPort, 587)
   assert.equal(config.presets['yahoo.com'].imapHost, 'imap.mail.yahoo.com')
-  assert.doesNotMatch(JSON.stringify(example), /"enabled":\s*true.*"enabled":\s*true/)
+  assert.doesNotMatch(JSON.stringify(example), /"enabled":/)
+})
+
+test('四个登录开关的 15 种非空组合各自控制域名、OAuth 和手动 IMAP', () => {
+  const env = { ...hosted, ...oauthEnv, AERIS_MICROSOFT_CLIENT_ID: randomUUID(), AERIS_MICROSOFT_CLIENT_SECRET: apiKey }
+  const presets = { 'qq.com': example.external.presets['qq.com'] }
+  for (let mask = 1; mask < 16; mask++) {
+    const login = { domain: !!(mask & 1), google: !!(mask & 2), microsoft: !!(mask & 4), imap: !!(mask & 8) }
+    const config = parseConfig({ login, domain: register().domain, external: { allowCustom: true, presets } }, env)
+    const description = JSON.stringify(login)
+    assert.equal(config.domain?.registration ?? null, login.domain ? 'mailcow' : null, description)
+    assert.equal(config.allowImap, login.imap, description)
+    assert.equal(config.allowExternal, login.imap || login.google || login.microsoft, description)
+    assert.equal(config.allowCustom, login.imap, description)
+    assert.deepEqual(config.presets, login.imap ? presets : {}, description)
+    const providers = ['google', 'microsoft'].filter(provider => login[provider])
+    assert.deepEqual(config.providers, providers, description)
+    for (const provider of ['google', 'microsoft']) {
+      const prefix = 'AERIS_' + provider.toUpperCase() + '_CLIENT_'
+      const expected = login[provider] ? { id: env[prefix + 'ID'], secret: apiKey } : undefined
+      assert.deepEqual(config.clients.get(provider), expected, description)
+    }
+  }
+})
+
+test('只用 login 和环境变量即可启用 OAuth，不需要额外的 IMAP 或 OAuth 配置', () => {
+  const id = randomUUID()
+  const config = parseConfig({ login: { ...off, google: true, microsoft: true } }, {
+    ...hosted, ...oauthEnv, AERIS_MICROSOFT_CLIENT_ID: id, AERIS_MICROSOFT_CLIENT_SECRET: apiKey,
+  })
+  assert.deepEqual(config.providers, ['google', 'microsoft'])
+  assert.deepEqual(config.clients.get('google'), { id: googleId, secret: apiKey })
+  assert.deepEqual(config.clients.get('microsoft'), { id, secret: apiKey })
+  assert.equal(config.allowImap, false)
+  assert.equal(config.allowExternal, true)
+})
+
+test('login 必须提供四个布尔值且至少开启一项，拒绝混用旧版 enabled 字段', () => {
+  assert.throws(() => parseConfig({ domain }, {}))
+  assert.throws(() => parseConfig({ ...example, login: off }, oauthEnv))
+  const all = { domain: true, google: true, microsoft: true, imap: true }
+  const env = { ...oauthEnv, AERIS_MICROSOFT_CLIENT_ID: randomUUID() }
+  for (const key of Object.keys(all)) {
+    const login = { ...all }
+    delete login[key]
+    assert.throws(() => parseConfig({ ...example, login }, env))
+    assert.throws(() => parseConfig({ ...example, login: { ...all, [key]: 'true' } }, env))
+  }
+  assert.throws(() => parseConfig({ ...example, login: { ...imapOnly, other: true } }, {}))
+  for (const extra of [
+    { domain: { ...domain, enabled: true } },
+    { external: { ...example.external, enabled: true } },
+    { oauth: { google: { enabled: false } } },
+    { oauth: { microsoft: { enabled: false } } },
+  ]) assert.throws(() => parseConfig({ ...example, ...extra }, oauthEnv))
+})
+
+test('其他登录方式可用时，仍拒绝缺少服务器的域名或没有可用预设和自定义入口的 IMAP', () => {
+  assert.throws(() => parseConfig({ login: { ...domainOnly, google: true } }, oauthEnv))
+  for (const external of [undefined, {}, { allowCustom: false, presets: {} }]) {
+    assert.throws(() => parseConfig({ login: { ...imapOnly, google: true }, external }, oauthEnv))
+  }
 })
 
 test('自有域名默认关闭注册，禁用外部邮箱时不暴露任何外部入口或凭据', () => {
-  const config = parseConfig({ domain, external: { ...example.external, enabled: false }, oauth: oauth.oauth }, oauthEnv)
+  const config = parseConfig({ ...example, ...own(domain) }, oauthEnv)
   assert.deepEqual(config.domain, {
     name: 'company.example.com', registration: 'closed',
     imapHost: 'mail.example.com', imapPort: 993, smtpHost: 'mail.example.com', smtpPort: 587,
@@ -45,7 +111,21 @@ test('自有域名默认关闭注册，禁用外部邮箱时不暴露任何外�
   assert.deepEqual(config.presets, {})
   assert.deepEqual(config.providers, [])
   assert.equal(config.clients.get('google'), undefined)
-  assert.equal(parseConfig({ domain: { ...domain, mailcow } }, {}).domain.mailcow, undefined)
+  assert.equal(parseConfig(own({ ...domain, mailcow }), {}).domain.mailcow, undefined)
+})
+
+test('自助改密与公开注册独立，只在服务端保留管理员指定的 HTTPS 来源', () => {
+  const closed = { ...domain, passwordChange: 'mailcow', mailcow: { origin: mailcow.origin } }
+  const self = parseConfig(own(closed), {}).domain
+  assert.equal(self.registration, 'closed')
+  assert.equal(self.mailcow, undefined)
+  assert.equal(self.passwordOrigin, 'https://mail.example.com')
+  assert.equal(parseConfig(register(), {}).domain.passwordOrigin, 'https://mail.example.com')
+  const disabled = { ...register().domain, passwordChange: 'disabled' }
+  assert.equal(parseConfig(own(disabled), {}).domain.passwordOrigin, undefined)
+  assert.throws(() => parseConfig(own({ ...domain, passwordChange: 'mailcow' }), {}), /mailcow/)
+  assert.throws(() => parseConfig(own({ ...closed, mailcow: { origin: 'http://mail.example.com' } }), {}))
+  assert.throws(() => parseConfig(own({ ...domain, passwordChange: 'custom' }), {}))
 })
 
 test('mailcow 注册允许内联凭据和环境变量覆盖，空环境变量不会意外开启公开注册', () => {
@@ -73,41 +153,41 @@ test('注册需要有效的 mailcow HTTPS 来源、API 密钥和正整数配额'
     { apiKey: '' }, { apiKey: 'bad\r\nheader' }, { quotaMiB: 0 }, { quotaMiB: 2.5 },
     { quotaMiB: '10' }, { inviteCode: '  ' }, { inviteCode: 'a\nb' },
   ]) assert.throws(() => parseConfig(register(fields), {}), /mailcow/)
-  assert.throws(() => parseConfig({ domain: { ...domain, registration: 'mailcow' } }, {}), /mailcow/)
+  assert.throws(() => parseConfig(own({ ...domain, registration: 'mailcow' }), {}), /mailcow/)
 })
 
 test('外部预设独立于自定义入口，域名统一为小写且禁止冲突', () => {
   const known = example.external.presets['qq.com']
-  const input = presets => ({ external: { enabled: true, presets } })
+  const input = presets => ({ login: imapOnly, external: { presets } })
   const config = parseConfig(input({ 'QQ.COM': { ...known, imapHost: 'IMAP.QQ.COM' } }), {})
   assert.equal(config.allowCustom, false)
   assert.deepEqual(config.presets, { 'qq.com': known })
   assert.throws(() => parseConfig(input({ 'QQ.COM': known, 'qq.com': known }), {}), /重复/)
-  assert.throws(() => parseConfig({ domain, ...input({ [domain.name]: known }) }, {}), /冲突/)
+  assert.throws(() => parseConfig({ domain, ...input({ [domain.name]: known }), login: { ...domainOnly, imap: true } }, {}), /冲突/)
   assert.throws(() => parseConfig(input({ ['__proto__']: known }), {}), /presets/)
-  assert.equal(parseConfig({ external: { enabled: true, allowCustom: true } }, {}).allowCustom, true)
+  assert.equal(parseConfig({ login: imapOnly, external: { allowCustom: true } }, {}).allowCustom, true)
 })
 
 test('拒绝非公网主机名、URL、未加密端口、未知字段和没有可用登录方式的配置', () => {
   for (const bad of ['127.0.0.1', '192.168.0.20', '::1', 'fake.localhost', 'mail.local', 'https://smtp.qq.com', 'mail.qq.com:465', 'a..com']) {
-    assert.throws(() => parseConfig({ domain: { ...domain, imap: { host: bad, port: 993 } } }, {}))
+    assert.throws(() => parseConfig(own({ ...domain, imap: { host: bad, port: 993 } }), {}))
     const presets = { 'qq.com': { ...example.external.presets['qq.com'], smtpHost: bad } }
-    assert.throws(() => parseConfig({ external: { enabled: true, presets } }, {}))
+    assert.throws(() => parseConfig({ login: imapOnly, external: { presets } }, {}))
   }
   for (const bad of [
     { ...domain, imap: { ...domain.imap, port: 143 } }, { ...domain, smtp: { ...domain.smtp, port: 25 } },
-    { ...domain, name: 'foo@bar.com' }, { enabled: true }, { ...domain, registration: 'webhook' },
-    { ...domain, smpt: domain.smtp }, { ...domain, enabled: 'true' },
-  ]) assert.throws(() => parseConfig({ domain: bad }, {}))
-  for (const bad of [{}, { external: { enabled: true } }, { external: { enabled: false }, oauth: oauth.oauth }])
-    assert.throws(() => parseConfig(bad, oauthEnv), /登录方式/)
+    { ...domain, name: 'foo@bar.com' }, {}, { ...domain, registration: 'webhook' },
+    { ...domain, smpt: domain.smtp },
+  ]) assert.throws(() => parseConfig(own(bad), {}))
+  for (const bad of [{}, { login: off }, { login: imapOnly }])
+    assert.throws(() => parseConfig(bad, oauthEnv))
 })
 
 test('OAuth 仅列出启用的提供商，验证应用格式，环境变量可覆盖内联配置', () => {
   const id = randomUUID()
-  const raw = { ...oauth, oauth: {
-    google: { enabled: true, clientId: googleId, clientSecret: apiKey },
-    microsoft: { enabled: true, clientId: id },
+  const raw = { login: { ...oauth.login, microsoft: true }, oauth: {
+    google: { clientId: googleId, clientSecret: apiKey },
+    microsoft: { clientId: id },
   } }
   const local = parseConfig(raw, {})
   assert.deepEqual(local.providers, ['google', 'microsoft'])
@@ -134,7 +214,7 @@ function mockFiles(t, files) {
 }
 
 test('只有默认文件不存在才回退到模板，指定文件缺失或错误均停止且不泄露内容', t => {
-  const files = { 'aeris.config.example.json': JSON.stringify(example), '/custom.json': JSON.stringify({ domain }) }
+  const files = { 'aeris.config.example.json': JSON.stringify(example), '/custom.json': JSON.stringify(own(domain)) }
   mockFiles(t, files)
   assert.equal(readConfig({}).domain, null)
   assert.throws(() => readConfig({ AERIS_CONFIG_FILE: '/missing.json' }), /AERIS_CONFIG_FILE/)
@@ -146,7 +226,7 @@ test('只有默认文件不存在才回退到模板，指定文件缺失或错�
 
 test('仅本机继承 .env.local 的 OAuth 字段，进程环境优先，托管完全跳过该文件', t => {
   const read = mockFiles(t, {
-    'aeris.config.json': JSON.stringify({ ...oauth, ...register() }),
+    'aeris.config.json': JSON.stringify({ ...register(), login: { ...domainOnly, google: true } }),
     '.env.local': [
       'AERIS_GOOGLE_CLIENT_ID=' + googleId, 'AERIS_GOOGLE_CLIENT_SECRET=' + apiKey,
       'AERIS_INVITE_CODE=must-not-load', 'AERIS_MAILCOW_API_KEY=must-not-load',

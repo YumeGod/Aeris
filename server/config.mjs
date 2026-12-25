@@ -12,7 +12,7 @@ const host = z.string().refine(publicName).toLowerCase()
 const imap = z.literal(993)
 const smtp = z.literal([465, 587])
 const preset = z.strictObject({ imapHost: host, imapPort: imap, smtpHost: host, smtpPort: smtp })
-const client = z.strictObject({ enabled: z.boolean(), clientId: z.string().optional(), clientSecret: z.string().optional() })
+const client = z.strictObject({ clientId: z.string().optional(), clientSecret: z.string().optional() })
 const mailcow = z.strictObject({
   origin: z.string().refine(value => {
     const match = /^https:\/\/([a-z0-9.-]+)(?::443)?\/?$/i.exec(value)
@@ -23,16 +23,21 @@ const mailcow = z.strictObject({
   inviteCode: z.string().optional(),
 })
 const schema = z.strictObject({
+  login: z.strictObject({
+    domain: z.boolean(),
+    google: z.boolean(),
+    microsoft: z.boolean(),
+    imap: z.boolean(),
+  }),
   domain: z.strictObject({
-    enabled: z.boolean(),
     name: host.optional(),
     imap: z.strictObject({ host, port: imap }).optional(),
     smtp: z.strictObject({ host, port: smtp }).optional(),
     registration: z.enum(['closed', 'mailcow']).default('closed'),
+    passwordChange: z.enum(['mailcow', 'disabled']).optional(),
     mailcow: mailcow.optional(),
   }).optional(),
   external: z.strictObject({
-    enabled: z.boolean(),
     allowCustom: z.boolean().default(false),
     presets: z.record(z.string(), preset).optional(),
   }).optional(),
@@ -40,8 +45,7 @@ const schema = z.strictObject({
 })
 
 function ownDomain(domain, env) {
-  if (!domain?.enabled) return null
-  if (!domain.name || !domain.imap || !domain.smtp)
+  if (!domain?.name || !domain.imap || !domain.smtp)
     throw new Error('开启域名邮箱需要配置 domain.name、domain.imap 和 domain.smtp。')
   const entry = {
     name: domain.name, registration: domain.registration,
@@ -59,6 +63,11 @@ function ownDomain(domain, env) {
       throw new Error('请检查 domain.mailcow.inviteCode 或 AERIS_INVITE_CODE。')
     entry.mailcow = { ...domain.mailcow, apiKey, inviteCode }
   }
+  if ((domain.passwordChange ?? domain.registration) === 'mailcow') {
+    if (!domain.mailcow) throw new Error('启用域名改密需要配置 domain.mailcow.origin。')
+    // Self-service uses the mailbox owner's own session, never the provisioning key.
+    entry.passwordOrigin = domain.mailcow.origin
+  }
   return entry
 }
 
@@ -72,35 +81,36 @@ export function parseConfig(rawObject, env = process.env) {
     const field = parsed.error.issues[0].path.join('.') || '根节点'
     throw new Error('Aeris 配置格式错误，请检查 ' + field + '。')
   }
-  const { domain: source, external, oauth } = parsed.data
-  const domain = ownDomain(source, env)
-  const allowExternal = external?.enabled === true
-  const allowCustom = allowExternal && external.allowCustom
+  const { login, domain: source, external, oauth } = parsed.data
+  if (!Object.values(login).some(Boolean)) throw new Error('请在 login 中至少开启一种登录方式。')
+  const domain = login.domain ? ownDomain(source, env) : null
+  const allowCustom = login.imap && external?.allowCustom === true
   const presets = {}
-  const credentials = new Map()
-  if (allowExternal) {
-    for (const [name, endpoints] of Object.entries(external.presets ?? {})) {
+  if (login.imap) {
+    for (const [name, endpoints] of Object.entries(external?.presets ?? {})) {
       const key = name.toLowerCase()
       if (domain?.name === key || Object.hasOwn(presets, key))
         throw new Error('external.presets 存在重复域名或与自有域名冲突。')
       presets[key] = endpoints
     }
-    for (const provider of ['google', 'microsoft']) {
-      const settings = oauth?.[provider]
-      if (!settings?.enabled) continue
-      const prefix = 'AERIS_' + provider.toUpperCase() + '_CLIENT_'
-      const id = env[prefix + 'ID'] || settings.clientId || ''
-      const secret = env[prefix + 'SECRET'] || settings.clientSecret || ''
-      if ((env.AERIS_PUBLIC_ORIGIN && !secret) || !validClient(provider, { id, secret }))
-        throw new Error('请检查 oauth.' + provider + ' 的凭据或 ' + prefix + 'ID 和 SECRET。')
-      credentials.set(provider, { id, secret })
-    }
+    if (!allowCustom && !Object.keys(presets).length)
+      throw new Error('开启 login.imap 需要配置 external.presets 或开启 external.allowCustom。')
+  }
+  const credentials = new Map()
+  for (const provider of ['google', 'microsoft']) {
+    if (!login[provider]) continue
+    const settings = oauth?.[provider]
+    const prefix = 'AERIS_' + provider.toUpperCase() + '_CLIENT_'
+    const id = env[prefix + 'ID'] || settings?.clientId || ''
+    const secret = env[prefix + 'SECRET'] || settings?.clientSecret || ''
+    if ((env.AERIS_PUBLIC_ORIGIN && !secret) || !validClient(provider, { id, secret }))
+      throw new Error('请检查 oauth.' + provider + ' 的凭据或 ' + prefix + 'ID 和 SECRET。')
+    credentials.set(provider, { id, secret })
   }
   const providers = [...credentials.keys()]
-  if (!domain && !allowCustom && !providers.length && !Object.keys(presets).length)
-    throw new Error('Aeris 需要至少一种有效的登录方式。')
   return {
-    domain, allowExternal, allowCustom, presets, providers,
+    domain, allowImap: login.imap, allowExternal: login.imap || providers.length > 0,
+    allowCustom, presets, providers,
     clients: { get: provider => credentials.get(provider) },
   }
 }

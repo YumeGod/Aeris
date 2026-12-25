@@ -376,6 +376,70 @@ test('纵向筛选和多选标签只与相邻选中项融合，操作行不吸�
   }
 })
 
+test('玻璃下拉框与选中项相邻时融合，滚动到远处时在连续两项间保留水滴', () => {
+  const { list, row, rect } = menuFixture()
+  const options = Array.from({ length: 12 }, (_, i) => row(i))
+  for (const [i, option] of options.entries()) {
+    option.previousElementSibling = options[i - 1]
+    option.nextElementSibling = options[i + 1]
+  }
+  list.matches = selector => selector === '.pop-select'
+  list.querySelector = selector => selector.includes('aria-selected') ? options[0]
+    : selector.includes('hover') ? list.hover : list.focus
+  const cursor = menuLens(list)
+  list.hover = options[1]
+  const pair = cursor.step(rect, 1, false)
+  assert.equal(pair.fixed.y, 30)
+  assert.ok(pair.reach > 0)
+  list.scrollTop = 48 * 8
+  list.hover = options[8]
+  const far = cursor.step(rect, 1, false)
+  assert.equal(far.fixed, undefined)
+  assert.equal(far.y, 30)
+  list.hover = options[9]
+  const motion = Array.from({ length: 12 }, () => cursor.step(rect, 1 / 60, false))
+  assert.equal(motion[0].fixed.y, 30)
+  assert.ok(motion.some(frame => frame.reach > 0 && frame.fixed.y === 30))
+  list.focus = options[10]
+  cursor.input(true)
+  const keyboard = cursor.step(rect, .016, true)
+  assert.equal(keyboard.y, 126)
+  assert.equal(keyboard.fixed, undefined)
+})
+
+test('密码眼睛与域名在输入框内显现，登录选项之间使用横向水滴，移开后休眠', () => {
+  for (const host of ['.login-page', 'dialog']) {
+    const { list, rect } = menuFixture()
+    list.matches = selector => selector === host
+    list.querySelector = selector => selector.includes(':hover') ? list.hover : null
+    const field = { matches: s => s.includes('.credential') }
+    const links = { matches: () => false }
+    const button = (name, group, left, width) => ({
+      classList: { contains: key => key === name }, ownerDocument: {},
+      closest: selector => selector.includes('.account-links') ? group : null,
+      getBoundingClientRect: () => ({ x: rect.x + left, y: rect.y + 8, width, height: 44 }),
+    })
+    const cursor = menuLens(list)
+    const step = (dt = 1 / 60) => cursor.step(rect, dt, false)
+    list.hover = button('password-eye', field, 120, 44)
+    const eye = step(1)
+    assert.ok(eye.insideField && eye.ry === 16 && eye.rx === 16)
+    assert.equal(eye.x, 142)
+    list.hover = null
+    const exit = step()
+    assert.ok(exit.insideField && exit.alpha < eye.alpha)
+    assert.equal(step(1), undefined)
+    list.hover = button('suffix-trigger', field, 34, 130)
+    assert.ok(step(1).insideField)
+    list.hover = button('', links, 0, 80)
+    assert.ok(!step(1).insideField)
+    list.hover = button('', links, 90, 80)
+    const next = step()
+    assert.ok(next.across && next.fixed && next.x > next.fixed.x)
+    assert.equal(step(1).moving, false)
+  }
+})
+
 test('搜索与表单使用同一聚焦曲线，切换焦点连续，减少动态时立即到位', () => {
   for (const hz of [30, 60, 120]) {
     const step = lightStep(1 / hz, true)

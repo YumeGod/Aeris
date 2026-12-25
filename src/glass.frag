@@ -8,6 +8,8 @@ uniform vec4 rowFlow,lastFlow,fieldFlow;
 uniform vec2 rowPhase,lastPhase,fieldPhase;
 uniform vec2 listViewport;
 uniform vec4 folderBox,headerBox,emptyIcon,listAction,rowActions;
+uniform vec4 shortcutBox;
+uniform float shortcutAlpha;
 uniform vec4 actionLight; // folder, empty/load action, shortcut group, header tool
 uniform vec2 searchLight;
 uniform vec4 detailBox,detailLight; // radius, opacity and vertical scroll limits
@@ -730,12 +732,13 @@ void main(){
        c=buttonLens(p,c,title,21.,.58,actionLight.x*.82);
      }
      if(actionLight.w>.001)c=buttonLens(p,c,headerBox,21.,.72,actionLight.w*.82);
-     if(maildropLight.y+actionLight.y+actionLight.z>.001){
+     if(maildropLight.y+actionLight.y+actionLight.z+shortcutAlpha>.001){
        float clip=smoothstep(0.,6.,min(p.y-listViewport.x,listViewport.y-p.y));
        c=listGlass(p,c,clip);
        c=buttonLens(p,c,listAction,24.,.72,actionLight.y*clip);
        c=buttonLens(p,c,emptyIcon,19.,.72,actionLight.y*clip);
-       c=buttonLens(p,c,rowActions,18.,.64,.73*actionLight.z*clip);
+       c=buttonLens(p,c,rowActions,18.,.64,(.73-.52*shortcutAlpha)*actionLight.z*clip);
+       if(shortcutAlpha>.001)c=buttonLens(p,c,shortcutBox,19.,.65,shortcutAlpha*clip);
      }
    }
    if(layer==3&&panelAlpha>0.)c=mix(c,crystal(p,c,front,36.,1.18,10.5,.185,2.),panelAlpha*(1.-rowSeam(p)));

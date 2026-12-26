@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, Check, LoaderCircle, LockKeyhole, Mail, X } from 'lucide-react'
 import { PasswordEye } from './PasswordEye'
+import { Recovery } from './Recovery'
 import { Connect } from './Connect'
 import { Icon } from './Controls'
 import { GlassSelect } from './GlassSelect'
@@ -8,7 +9,7 @@ import { loginAddress, loginSuffixes } from './mailSuffix'
 import { useSuffixMotion } from './useSuffixMotion'
 import { dismissDialog, useDialog } from './dialog'
 import { motionStyle } from './motion'
-import { finishOAuth, signIn, runtime, type Enrollment } from './persistence'
+import { finishOAuth, hasProtectedDrafts, signIn, runtime, type Enrollment } from './persistence'
 import { MailError, request } from './remote'
 import { defaultPreferences, type Mailbox, type Provider } from './model'
 import { useLoginMotion } from './loginMotion'
@@ -113,7 +114,7 @@ function Registration({ enrollment, close, submit }: {
   )
 }
 
-type Screen = 'create' | 'connect' | 'repair' | 'password'
+type Screen = 'recover' | 'create' | 'connect' | 'repair' | 'password'
 function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrollment, onStart,
   pending, setPending, header, footer, verifying = false, embedded = false }: Options & {
   pending: LoginAction
@@ -133,6 +134,7 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
   const manual = login.allowImap
   const oauthOnly = !login.domain && !manual && providers.length > 0
   const [problem, setProblem] = useState('')
+  const [recovered, setRecovered] = useState(false)
   const [repair, setRepair] = useState(false)
   const [sheet, setSheet] = useState<Screen | undefined>(() => {
     const view = !beforeLeave && !enrollment ? previewEntry() : undefined
@@ -171,7 +173,7 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
   }, [embedded, page])
-  function clear() { setProblem(''); setRepair(false); onStart?.() }
+  function clear() { setRecovered(false); setProblem(''); setRepair(false); onStart?.() }
   async function begin(provider: Provider) {
     if (locked) return
     clear()
@@ -179,6 +181,7 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
     setPending(provider)
     try {
       await beforeLeave?.()
+      if (hasProtectedDrafts()) throw new Error('跳转授权会丢失尚未恢复的草稿。请先在本页用原邮箱和密码登录。')
       const { url } = await request<{ url: string }>(null, 'oauth/start', { provider })
       const valid = provider === 'google' ? 'https://accounts.google.com' : 'https://login.microsoftonline.com'
       const target = new URL(url)
@@ -226,7 +229,7 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
       </div>
       <label className="login-choice credential" data-track="second">
         <LockKeyhole aria-hidden/>
-        <input name="password" aria-label="登录密码" defaultValue={preview?.password} ref={secret} placeholder={ownMailbox ? '登录密码' : 'Aeris 登录密码'} required
+        <input name="password" aria-label="登录密码" defaultValue={recovered ? undefined : preview?.password} ref={secret} placeholder={ownMailbox ? '登录密码' : 'Aeris 登录密码'} required
           type={visible ? 'text' : 'password'} autoComplete="current-password" maxLength={1024} readOnly={locked}/>
         <PasswordEye label="密码" visible={visible} disabled={locked} onToggle={() => setVisible(!visible)} />
       </label>
@@ -236,8 +239,13 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
       </button>
     </form>
   )
+  const forgot = <button disabled={locked} onClick={() => open('recover')}>忘记密码</button>
+  const complete = <div className="flow-feedback" inert={!recovered}>
+    <div><p className="recovery-complete" role={recovered ? 'status' : undefined}>密码已重设，请使用新密码登录。</p></div>
+  </div>
   const credentials = <>
     {!oauthOnly && passwordForm}
+    {!oauthOnly && complete}
     <StepFeedback message={page === 'login' ? problem : ''} repair={repair ? () => open('repair') : undefined}/>
     {providers.length > 0 && <div className={oauthOnly ? 'account-form oauth-actions' : 'login-providers'} role="group" aria-label="快捷登录">
       {providers.map((provider, index) => (
@@ -251,13 +259,14 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
         </button>
       ))}
     </div>}
-    {(login.registration || manual || oauthOnly) && <div className="account-links">
+    <div className="account-links">
       {oauthOnly && <button disabled={locked} onClick={() => open('password')}>使用 Aeris 密码登录</button>}
       {login.registration && <button disabled={locked} onClick={() => open('create')}>创建邮箱</button>}
       {manual && <button disabled={locked} onClick={() => open('connect')}>
         {login.domain || providers.length ? '其他邮箱' : '添加已有邮箱'}
       </button>}
-    </div>}
+      {!oauthOnly && forgot}
+    </div>
     {preview && <p className="preview-note">本地模拟 · 仅使用测试资料，邮件不会投递</p>}
   </>
   return (
@@ -275,10 +284,18 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
           {footer}
         </div>
         {page !== 'login' && <div className="login-detail">
-          {page === 'password' ? <>
+          {page === 'recover' ? <Recovery address={address} back={() => changeStep('return', () => setSheet(oauthOnly ? 'password' : undefined))}
+            done={value => changeStep('return', () => {
+              setEmail(value)
+              setRecovered(true)
+              if (secret.current) secret.current.value = ''
+              setSheet(oauthOnly ? 'password' : undefined)
+            })}/> : page === 'password' ? <>
             <StepHeader title="密码登录" back={dismiss} busy={locked}>使用绑定邮箱时设置的 Aeris 密码</StepHeader>
             {passwordForm}
+            {complete}
             <StepFeedback message={problem}/>
+            <div className="account-links">{forgot}</div>
             {preview && <p className="preview-note">本地模拟 · 请勿使用真实密码</p>}
           </> : page === 'connect' || page === 'repair' ? (
             <Connect changeStep={changeStep} onClose={dismiss} repairEmail={page === 'repair' ? address : undefined}

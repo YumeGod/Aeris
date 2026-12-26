@@ -11,12 +11,18 @@ const types = { html:'text/html; charset=utf-8', css:'text/css', js:'text/javasc
   wasm:'application/wasm', json:'application/json', woff2:'font/woff2' }
 const csp = "default-src 'self'; img-src 'self' blob: data:; font-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
+// Only the empty, script-free message shell can be framed. Its default
+// policy also blocks external images until the reader opts in for one mail.
+const messageCsp = "sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; img-src blob: data:"
+
 export function serveApp(api = createMailApi(), hosted, assets = dist) {
   const server = createServer((req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
-    res.setHeader('Content-Security-Policy', csp)
-    res.setHeader('X-Frame-Options', 'DENY')
+    const remote = req.url === '/mail-body.html?images=1'
+    const reader = req.url === '/mail-body.html' || remote
+    res.setHeader('Content-Security-Policy', reader ? messageCsp + (remote ? ' https:' : '') : csp)
+    res.setHeader('X-Frame-Options', reader ? 'SAMEORIGIN' : 'DENY')
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
     if (req.method === 'GET' && (req.url === '/healthz' || req.url === '/readyz')) {
       const ready = req.url === '/healthz' || !hosted || hosted.vault.healthy()

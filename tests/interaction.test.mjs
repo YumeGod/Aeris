@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { advanceBridge, advanceChoice, advanceLens, hoverLens, lensTarget } from '../src/hover.ts'
+import { advanceBridge, advanceChoice, advanceLens, hoverLens, lensTarget, railBridge, railChoiceBox } from '../src/hover.ts'
 import {
   addressAt,
   addressBook,
@@ -80,6 +80,32 @@ test('选中镜片实时跟随原位折叠，换项才滑动，减少动态效�
   assert.equal(lens.ry, lens.rx)
   box.width = 0
   assert.equal(advanceChoice(lens, button, false, 1 / 60, true), undefined)
+})
+
+test('折叠分组时选中镜片沿原路汇入标题，反向时不越过下一分组', () => {
+  const head = { x: 24, y: 120, width: 154, height: 32 }
+  const row = { x: 24, y: 760, width: 192, height: 32 }
+  const button = {}
+  let lens
+  for (const t of [1, .82, .24, .31, .52, .08, 0, .36, .87, 1]) {
+    const box = railChoiceBox(head, row, t)
+    lens = advanceChoice(lens, button, false, 1 / 60, true, box)
+    assert.equal(lens.offset, 0)
+    assert.ok(lens.y + lens.ry <= 152 + 640 * t + .001)
+    assert.ok(lens.rx >= head.width / 2 && lens.rx <= row.width / 2)
+  }
+  assert.deepEqual(railChoiceBox(head, row, 0), { ...head, radius: 14 })
+  assert.deepEqual(railChoiceBox(head, row, 1), { ...row, radius: 13 })
+})
+
+test('分组标题和首行靠左融合，独立的管理按钮不牵动选中行', () => {
+  const head = advanceLens(undefined, { x: 101, y: 90, rx: 77, ry: 16, radius: 14, strength: .79, horizontal: false }, 1)
+  const row = { x: 120, y: 128, rx: 96, ry: 16, radius: 13 }
+  const manages = { ...head, x: 200, rx: 16 }
+  const next = railBridge(undefined, row, head, 1 / 30)
+  assert.ok(next.reach > 10)
+  assert.equal(railBridge(undefined, row, manages, 1 / 30).reach, 0)
+  assert.equal(railBridge(next, row, undefined, 1 / 30), undefined)
 })
 
 test('镜片转向时保留惯性，接触选中态后脱离较慢', () => {

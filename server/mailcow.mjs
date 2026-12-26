@@ -84,3 +84,33 @@ export async function createMailbox(domain, { email, name, password, inviteCode 
   try { body = await result.json() } catch { throw unknown() }
   checkResult(body, address)
 }
+
+// Separate opt-in administrator operation, after proof with a recovery key.
+// Never fall back to the provisioning credential or retry a lost response.
+export async function resetMailboxPassword(domain, email, password, fetcher = fetch) {
+  const { origin, apiKey } = domain?.recovery ?? {}
+  const [local, host, extra] = email.split('@')
+  if (!apiKey || !/^https:\/\/[a-z0-9.-]+$/i.test(origin) || !addressDomain.test(domain.name) ||
+      extra !== undefined || host !== domain.name || !localName.test(local) || local.includes('..') ||
+      !password) throw fail('MANAGED_PASSWORD', 403, '此邮箱暂不支持重设密码，请联系管理员。')
+  const uncertain = () => fail('PASSWORD_UNKNOWN', 502, '无法确认重设结果，恢复密钥已作废。请先尝试用新密码登录，或联系管理员。')
+  let result
+  try {
+    result = await fetcher(origin + '/api/v1/edit/mailbox', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000),
+      headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ items: [email], attr: { password, password2: password } }),
+    })
+  } catch { throw uncertain() }
+  if (result?.redirected || !result?.ok) throw uncertain()
+  let body
+  try { body = await result.json() } catch { throw uncertain() }
+  if (body?.type === 'success' && body.msg === 'Task completed') return
+  const rows = Array.isArray(body) ? body : [body]
+  if (rows.length !== 1) throw uncertain()
+  const [code, target] = Array.isArray(rows[0]?.msg) ? rows[0].msg : [rows[0]?.msg]
+  if (code === 'password_complexity' || code === 'password_mismatch')
+    throw fail('PASSWORD_POLICY', 400, '密码未满足邮箱服务的要求，请更换更强的密码。')
+  if (rows[0]?.type !== 'success' || code !== 'mailbox_modified' ||
+      typeof target !== 'string' || target.toLowerCase() !== email) throw uncertain()
+}

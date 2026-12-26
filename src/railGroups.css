@@ -1,0 +1,116 @@
+.tag-title {
+  font-size: 12px;
+  letter-spacing: 0.07em;
+  font-weight: 540;
+  color: var(--sub);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 6px;
+  flex: none;
+}
+.mail .tag-title .ico {
+  width: 32px;
+  height: 32px;
+}
+.mail .tag-title .ico svg {
+  width: 16px;
+  height: 16px;
+}
+.mail .tag-title .rail-toggle {
+  flex: 1;
+  justify-content: flex-start;
+  padding-inline: 18px 6px;
+  gap: 16px;
+  border-radius: 14px;
+  color: var(--sub);
+  background: none;
+  font-size: 12.5px;
+  letter-spacing: .06em;
+}
+.mail .tag-title .rail-toggle:is(.active,:focus-visible,:hover) {
+  color: var(--focus);
+}
+.mail .tag-title .rail-toggle:not(:disabled):active {
+  scale: .99 .975;
+}
+.mail .tag-title .rail-toggle svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.9;
+  transition: transform var(--smooth) var(--ease-out);
+}
+.mail .rail-toggle[aria-expanded='true'] svg {
+  rotate: 90deg;
+}
+.rail-toggle small {
+  margin-left: -9px;
+  font-size: 11px;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  opacity: .8;
+  transition: none;
+}
+.rail-toggle[aria-expanded='true'] small {
+  opacity: 0;
+  translate: -4px 3px;
+}
+.rail-panel {
+  overflow: clip;
+  border-radius: 0 0 12px 12px;
+}
+.rail-clip {
+  overflow: clip;
+}
+.rail-items {
+  display: flex;
+  flex-direction: column;
+}
+/* Soften only the moving lip. Keep the contents at their native size. */
+.rail-group[data-flowing] .rail-panel {
+  mask-image: linear-gradient(black max(0px, 100% - 8px), transparent);
+}
+.rail-empty {
+  padding-left: 50px;
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 30px;
+}
+
+.mail .pop-folders {
+  overflow-anchor: none;
+  scroll-padding-block: 9px;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+.mail .pop-folders .rail-group {
+  margin-top: 5px;
+}
+.mail .pop-folders .tag-title {
+  padding-right: 0;
+}
+.mail .pop-folders .tag-title .ico {
+  margin: 0;
+  padding: 0;
+  width: 38px;
+  min-height: 38px;
+  justify-content: center;
+}
+.mail .pop-folders .tag-title .rail-toggle {
+  padding-inline: 15px 6px;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.mail .pop-folders .rail-toggle small {
+  margin: 0 0 0 -5px;
+  color: inherit;
+}
+.mail .pop-folders .rail-empty {
+  padding-inline-start: 43px;
+}
+@media (pointer: coarse) {
+  .mail .pop-folders .tag-title .ico {
+    width: 44px;
+    min-height: 44px;
+  }
+}

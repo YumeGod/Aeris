@@ -1,5 +1,5 @@
 /* One case, with two possible arrangements of its contents. */
-.mail :where(.expanded, .scope, .row-tag, .signature, .case, .dock-space) {
+.mail :where(.expanded, .scope, .row-tag, .signature, .case) {
   display: none;
 }
 .mail .utilities {
@@ -33,8 +33,12 @@
   transform: none;
 }
 .mail.optical .empty-glass > svg { rotate: -6deg; }
+.mail .nav-tags {
+  /* The phone dock uses the same buttons in a single horizontal row. */
+  display: contents;
+}
 @container (max-width:685px) {
-  .mail .dock :is(.nav-trash, .nav-sent, .nav-drafts) {
+  .mail .dock :is(.nav-junk, .nav-trash, .nav-sent, .nav-drafts) {
     display: none;
   }
   .mail .dock .ico {
@@ -93,6 +97,9 @@
     pointer-events: none;
     background: linear-gradient(transparent, var(--hairline) 11% 88%, transparent);
     opacity: 0.64;
+  }
+  .mail .dock:not([data-rail-fold]) {
+    --fold: 0s;
   }
   .mail .dock.base {
     top: var(--top);
@@ -156,9 +163,21 @@
   .mail .dock .compose svg {
     stroke-width: 1.9;
   }
-  .mail .dock-space {
-    display: block;
-    flex: 1;
+  /* The whole middle track scrolls. Keep the compose and account controls
+     outside it so neither is pushed offscreen by long folder lists. */
+  .mail .nav-tags {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    align-self: stretch;
+    flex: 1 1 0;
+    min-height: 0;
+    gap: inherit;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    overflow-anchor: none;
+    scroll-padding-block: 10px;
+    scrollbar-width: none;
   }
   .mail .dock .owner {
     width: 32px;
@@ -368,6 +387,7 @@
   .mail[data-spread='no'] .dock.base {
     padding-inline: var(--space);
   }
+  .mail .nav-tags > .nav-item,
   .mail .dock > .ico,
   .mail .dock > .ico.compose {
     width: 100%;
@@ -384,6 +404,7 @@
       scale var(--smooth) var(--spring),
       box-shadow var(--smooth);
   }
+  .mail[data-spread='no'] .nav-tags > .nav-item,
   .mail[data-spread='no'] .dock > .ico {
     border-radius: 16px;
   }
@@ -447,7 +468,7 @@
   /* Reveal whole captions through the rail, without changing their ellipsis
      on each frame as the available width grows. */
   .mail .dock .compose span,
-  .mail .dock > .nav-item span {
+  .mail .nav-tags > .nav-item span {
     flex: none;
   }
   .mail .dock .nav-item {
@@ -456,7 +477,7 @@
     padding-inline: 16px;
     overflow: hidden;
   }
-  .mail[data-spread='yes'] .dock > .nav-item {
+  .mail[data-spread='yes'] .nav-tags > .nav-item {
     padding-inline: calc((var(--btn) - 20px) / 2);
   }
   .mail .dock .nav-item span {
@@ -469,49 +490,60 @@
     font-weight: 570;
     font-variant-numeric: tabular-nums;
   }
+  .mail .dock .nav-tags {
+    /* Reserve space beside, never on top of, the refractive buttons. */
+    margin-inline: -10px;
+    padding-inline: 10px 5px;
+    align-items: stretch;
+    scrollbar-gutter: stable;
+    scrollbar-width: auto;
+  }
+  .mail .nav-tags::-webkit-scrollbar { width: 5px; }
+  .mail .nav-tags::-webkit-scrollbar-track { background: transparent; }
+  .mail .nav-tags::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--sub) 26%, transparent);
+    border-radius: 5px;
+  }
+  .mail .nav-tags::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--sub) 52%, transparent);
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .mail .dock .nav-tags {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--sub) 30%, transparent) transparent;
+    }
+  }
   .mail .dock .tag-section {
     width: calc(var(--wide-rail) - 2 * var(--space));
-    min-height: 0;
-    flex: 1;
+    flex: none;
     display: flex;
     flex-direction: column;
+    gap: 4px;
     margin-top: clamp(5px, 1.75dvh, 24px);
   }
-  .tag-title {
-    font-size: 12px;
-    letter-spacing: 0.07em;
-    font-weight: 540;
-    color: var(--sub);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 6px 0 17px;
-    flex: none;
+  .mail[data-spread='yes'] .dock .tag-section {
+    display: none;
+    transition: opacity var(--quick) var(--ease-in), translate var(--smooth) var(--ease-out),
+      display var(--quick) allow-discrete;
   }
-  .mail .tag-title .ico {
-    width: 32px;
-    height: 32px;
+  @starting-style {
+    .mail[data-spread='no'] .dock .tag-section {
+      opacity: 0;
+      translate: -8px 0;
+    }
   }
-  .mail .tag-title .ico svg {
-    width: 16px;
-    height: 16px;
-  }
-  .mail .nav-tags {
-    scroll-snap-type: y proximity;
-    overflow: auto;
-    scrollbar-width: none;
-    overscroll-behavior: contain;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .mail .nav-tags .ico {
-    scroll-snap-align: start;
+  .mail .dock .rail-items > .nav-item {
     width: 100%;
     height: clamp(32px, 4.2dvh, 36px);
     font-size: 13.5px;
     border-radius: 13px;
   }
+  .mail .dock .rail-items > .nav-item svg {
+    width: 17px;
+    height: 17px;
+    margin-inline: 1.5px;
+  }
+  .mail .dock .tag-section .total { color: var(--sub); }
   .mail .nav-tags .dot,
   .mail .row-tag .dot {
     width: 8px;
@@ -522,9 +554,6 @@
     box-shadow:
       inset 0 1px 1px #fff7,
       0 0 0 1px #ffffff61;
-  }
-  .mail .dock .dock-space {
-    display: none;
   }
   /* The two utility buttons round the corner without changing flex direction. */
   .mail .utilities {
@@ -647,16 +676,7 @@
   }
 }
 @media (min-width: 686px) and (max-height: 525px) {
-  .mail .dock .tag-section.expanded,
   .mail .dock .signature {
-    display: none;
-  }
-  .mail .dock .dock-space {
-    display: block;
-  }
-}
-@media (min-width: 686px) and (max-height: 414px) {
-  .mail .dock :is(.nav-sent, .nav-drafts, .nav-trash) {
     display: none;
   }
 }
@@ -758,15 +778,6 @@
     --dock-gap: 1px;
   }
 }
-@media (min-width: 940px) and (max-height: 555px) {
-  .mail[data-spread='no'] .tag-section {
-    display: none;
-  }
-  .mail[data-spread='no'] .dock-space {
-    display: block;
-  }
-}
-
 /* The clip has its own hit area above the message, without nested buttons.
    Leave its column in place as the time gives way to quick actions. */
 .mail .row .row-file {
@@ -867,3 +878,8 @@
   flex: 1;
   padding-inline: 9px;
 }
+
+.mail .heading .current-folder { max-width: 100%; }
+.mail .folder-editor .label-field > svg { color: var(--sub); transition: color var(--quick); }
+.mail .folder-editor .label-field:focus-within > svg { color: var(--focus); }
+.mail .popover button span[dir] { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; min-width: 0; }

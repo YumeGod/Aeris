@@ -1,6 +1,6 @@
 import {
   advanceBridge, advanceChoice, advanceLens, dropWake, fitRow, handoffRow,
-  lensJumpLimit, lensTarget, releaseRow, rowBond,
+  lensJumpLimit, lensTarget, railBridge, railChoiceAtHeight, releaseRow, rowBond,
 } from './hover.ts'
 import { dialogActions, loginActions } from './controlOptics.ts'
 
@@ -37,6 +37,19 @@ function measure(element: Element, area: DOMRect, offset: number) {
   return { x, y, width: r.width, height: r.height, radius: radius || 16 }
 }
 
+// The same selected button remains mounted throughout a fold. Move the
+// optical surface into the title before the following group passes over it.
+function folderChoice(selected: Element, area: DOMRect, offset: number) {
+  const panel = selected.closest?.<HTMLElement>('.rail-panel')
+  const group = panel?.parentElement
+  if (!panel || !group || (!panel.hasAttribute('inert') && !group.hasAttribute('data-flowing'))) return
+  const title = group.querySelector('.rail-toggle')
+  if (!title) return
+  const head = measure(title, area, offset)
+  if (!group.hasAttribute('data-flowing')) return { box: head, light: 1 }
+  return railChoiceAtHeight(head, measure(selected, area, offset), panel.getBoundingClientRect().height)
+}
+
 // One pair per surface. The fixed drop stays on the selected option while
 // the second one follows the pointer. Without a nearby selection the first
 // drop briefly trails the second. Springs live in content coordinates.
@@ -45,11 +58,13 @@ export function menuLens(host: HTMLElement) {
   const dialog = host.matches('dialog')
   const form = dialog || host.matches('.login-page')
   const actions = `:is(${dialog ? dialogActions : loginActions}):not(:disabled, [inert] *)`
-  const scope = host.matches('.scope')
+  const formats = host.matches('.html-formats')
+  const scope = formats || host.matches('.scope')
   const routing = host.matches('.routing')
   const messages = host.matches('.list')
   const select = host.matches('.pop-select')
-  const popover = select || host.matches('.pop-folders,.pop-filter,.pop-accounts,.pop-more')
+  const folders = host.matches('.pop-folders')
+  const popover = select || host.matches('.pop-folders,.pop-filter,.pop-accounts,.pop-more,.pop-scope,.pop-move')
   const selectable = select ? 'button[role=option]' : 'button[aria-pressed]'
   const multi = host.matches('.pop-more')
   const hover = form ? actions + ':is(:hover,:active)' : 'button:is(:hover,:active)'
@@ -97,6 +112,10 @@ export function menuLens(host: HTMLElement) {
       return current === node || current === node.previousElementSibling || current === node.nextElementSibling
         ? current : null
     }
+    if (folders && node.classList?.contains('rail-toggle')) {
+      const active = host.querySelector(pressed)
+      return active?.closest?.('.rail-group') ? active : null
+    }
     if (popover && node.hasAttribute('aria-pressed')) {
       // There may be several checked tags. Only the neighbour touching
       // the explored row participates, never a chain of checked rows.
@@ -134,14 +153,16 @@ export function menuLens(host: HTMLElement) {
       tapped = null
     }
     if (event?.type !== 'pointerdown' || !event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return
-    const hit = event.target.closest(form ? actions : routing ? '.routing-value' : selectable)
+    const hit = event.target.closest(form ? actions : routing ? '.routing-value' :
+      folders ? 'button.rail-toggle,button[aria-pressed]' : selectable)
     if (!hit || !host.contains(hit)) return
     locate(hit)
     // A quick tap can change :checked before the first animation frame.
     // Remember its departure point without postponing the actual action.
     const from = selection(hit)
     if (from && !choice) {
-      const box = measure(from, list.getBoundingClientRect(), list.scrollTop)
+      const area = list.getBoundingClientRect()
+      const box = (folders ? folderChoice(from, area, list.scrollTop)?.box : undefined) ?? measure(from, area, list.scrollTop)
       choice = advanceChoice(undefined, from, scope || !!group, 0, false, box)
     }
     if (touch) {
@@ -174,8 +195,14 @@ export function menuLens(host: HTMLElement) {
       return
     }
     hold = Math.max(0, hold - dt)
-    if (hold === 0 || !tapped?.isConnected) tapped = null
+    if (!tapped?.isConnected || (hold === 0 && !(folders && tapped.closest('.rail-group[data-flowing]')))) tapped = null
     let node = blocked ? null : messages ? row ?? null : explored()
+    if (folders) {
+      // The pointer or touch target may still refer to an inert row for a
+      // frame. Don't let its fading trail land on a newly exposed tag.
+      if (node?.closest?.('.rail-panel[inert]')) node = null
+      if (previousNode?.closest?.('.rail-panel[inert]')) reset()
+    }
     if (messages) {
       // A narrow gap in the DOM is not an exit from the mail list.
       gap = node ? 0 : gap + dt
@@ -187,7 +214,7 @@ export function menuLens(host: HTMLElement) {
     const across = scope || !!group
     const area = list.getBoundingClientRect()
     const offset = list.scrollTop
-    const inner = (routing ? host.closest('.reading') : clip)?.getBoundingClientRect()
+    const inner = (routing || formats ? host.closest('.reading') : clip)?.getBoundingClientRect()
     const box = node && measure(node, area, offset)
     let selected = selection(node) ?? (!node && !routing && !messages && choice?.button.isConnected ? choice.button : null)
     const pinned = messages && selected ? measure(selected, area, offset) : undefined
@@ -200,8 +227,10 @@ export function menuLens(host: HTMLElement) {
         (bridge?.pull ?? 0) > .15)
       if (!near && !releasing) selected = null
     }
+    const fold = folders && selected ? folderChoice(selected, area, offset) : undefined
     if (selected) {
-      const bounds = pinned ?? (selected === node && box ? box : measure(selected, area, offset))
+      const bounds = pinned ?? fold?.box ??
+        (selected === node && box ? box : measure(selected, area, offset))
       if (messages && box) {
         // The far edge continues into the reader. Align the vertical neck
         // to the mail column, independently of that horizontal connection.
@@ -209,7 +238,8 @@ export function menuLens(host: HTMLElement) {
         bounds.width = box.width
         bounds.radius = 23
       }
-      const jump = !across && choice && Math.abs(choice.y - bounds.y - bounds.height / 2) > lensJumpLimit
+      const jump = !across && choice && (!folders || choice.button !== selected) &&
+        Math.abs(choice.y - bounds.y - bounds.height / 2) > lensJumpLimit
       if (jump) reset()
       choice = advanceChoice(choice, selected, across, dt, !reduced && !multi, bounds)
     } else if (node || scope || routing || messages) choice = undefined
@@ -246,14 +276,15 @@ export function menuLens(host: HTMLElement) {
     if (node) previousNode = node
     const remnant = wake && { x: wake.x, y: wake.y, rx: wake.width, ry: wake.height,
       radius: Math.min(wake.radius, wake.width, wake.height) }
-    const anchor = choice ?? outgoing?.tip ?? remnant
     // A continuous strip can be much wider than the jump cut-off for lists.
     const contact = (bridge?.contact ?? 0) * (wake || outgoing ? .42 : 1)
     if (!resumed) lens = advanceLens(reduced ? undefined : lens, target, reduced ? 1 : dt, contact, across && !!choice)
     if (!lens && !((scope || routing) && choice)) return reset()
     if (outgoing && lens) lens = fitRow(outgoing, lens)
+    const anchor = choice ?? outgoing?.tip ?? remnant
     const previous = bridge
-    bridge = advanceBridge(reduced ? undefined : bridge, anchor, lens, reduced ? 1 : dt, outgoing?.returning?.elapsed)
+    bridge = folders && !reduced ? railBridge(bridge, anchor, lens, dt) :
+      advanceBridge(reduced ? undefined : bridge, anchor, lens, reduced ? 1 : dt, outgoing?.returning?.elapsed)
     const bond = outgoing ? rowBond(outgoing.age) : 1
     const alpha = lens?.alpha ?? 0
     const moving = !reduced && (hold > 0 || !!wake || !!outgoing || (gap > 0 && gap < .065) ||
@@ -272,7 +303,7 @@ export function menuLens(host: HTMLElement) {
       x: (lens?.x ?? 0) + dx, y: (lens?.y ?? 0) + dy, rx: lens?.rx ?? 0, ry: lens?.ry ?? 0,
       radius: lens?.radius ?? 0, alpha, moving, across,
       fixed: anchor && { x: anchor.x + dx, y: anchor.y + dy, rx: anchor.rx, ry: anchor.ry, radius: anchor.radius,
-        alpha: fixedAlpha },
+        alpha: fixedAlpha * (fold?.light ?? 1) },
       ...(receding && { receding: {
         x: receding.x + dx, y: receding.y + dy, rx: receding.rx, ry: receding.ry,
         radius: receding.radius, alpha: receding.alpha,

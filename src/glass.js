@@ -1,5 +1,5 @@
 import { afterglow, timing } from './motion.ts'
-import { advanceBridge, advanceChoice, advanceLens, advanceLight, hoverLens, lensTarget } from './hover.ts'
+import { advanceChoice, advanceLens, advanceLight, hoverLens, lensTarget, railBridge, railChoiceAtHeight } from './hover.ts'
 import { bindDrops, menuLens } from './menuLens.ts'
 import { editorLens } from './editorLens.ts'
 import { surfaceContact } from './contact.ts'
@@ -13,7 +13,7 @@ import fs from './glass.frag?raw'
 import './glass.css'
 
 const detailTargets = [
-  '.am-token', '.am-chip:not(.am-leaving)', '.remote-fetch-failed button',
+  '.am-token', '.am-chip:not(.am-leaving)', '.remote-fetch-failed button', '.html-images',
   '.am-choose', '.address', '.am-token button:last-child', '.am-remove',
   '.am-head .am-back', '.am-actions button', '.header .back', '.tools button', '.bottom button',
 ].join(',')
@@ -350,7 +350,7 @@ export function createGlass(mail) {
   }
   const list = q('.list'), heading = q('.heading'), composeButton = q('.dock .compose')
   let lastRowBox = null, lastTransform, springRow, expandedRow, modal
-  const chosenButton = () => parts.rail.querySelector('.dock > .ico.active, .tag-section:not([inert]) .ico.active')
+  const chosenButton = () => parts.rail.querySelector('.nav-tags > .nav-item.active, .tag-section:not([inert]) .nav-item.active')
   function simpleGlass(stage) {
     const pane = bounds(parts.front),
       row = bounds(parts.selectRow)
@@ -859,11 +859,6 @@ export function createGlass(mail) {
       gl.uniform2f(U.pointer, light?.x ?? 0, light?.y ?? 0)
       gl.uniform1f(U.presence, light?.presence ?? 0)
       if (trail) gl.uniform4f(U.glide, trail.x - rect.x, trail.y - rect.y, trail.rx, trail.ry)
-      gl.uniform2f(
-        U.glideAlpha,
-        trail && !trail.toolbar && !single ? trail.alpha : 0,
-        trail?.toolbar ? trail.alpha : 0,
-      )
       gl.uniform2f(U.gaze, gazeX, gazeY)
       gl.uniform2f(U.tilt, tilt?.x ?? 0, tilt?.y ?? 0)
       gl.uniform2f(U.slip, light?.slipX ?? 0, light?.slipY ?? 0)
@@ -918,8 +913,12 @@ export function createGlass(mail) {
       const drops = scopeLens?.step(rect, dt, !live, !!blocked)
       refreshed.drops(drops, visible ? Number(getComputedStyle(visible.parentElement).opacity) : 0)
       if (drops?.moving) until = Math.max(until, t + 1)
+      // The active message (including older letters in a thread) borrows
+      // the address disclosure's foreground drops for its format switch.
       const routing = (open || panelOpacity) && !editor
-        ? parts.front.querySelector('.reading .envelope-wrap[aria-hidden=false] .routing') : null
+        ? (hit ?? byKey)?.closest('.reading .html-formats') ??
+          parts.front.querySelector('.reading .envelope-wrap[aria-hidden=false] .routing') ??
+          parts.front.querySelector('.reading .html-formats') : null
       if (routing !== routingGroup) {
         routingGroup = routing
         routingLens = routing ? menuLens(routing) : undefined
@@ -941,7 +940,7 @@ export function createGlass(mail) {
       // Scope light probes to this small subtree, never to every message.
       const footer = !single && list.lastElementChild?.matches('.empty,.mail-load') ? list.lastElementChild : null
       const action = footer?.querySelector('button')
-      const hot = single || blocked ? null : heading.querySelector(':is(.mail-connection,.filter-icon,.search-icon,.cancel-search,.erase):enabled:is(:hover,:focus-visible,[aria-expanded=true])')
+      const hot = single || blocked ? null : heading.querySelector(':is(.mail-connection,.filter-icon,.search-icon,.cancel-search,.scope-picker,.erase):enabled:is(:hover,:focus-visible,[aria-expanded=true])')
       if (hot !== headerButton && hot) {
         headerButton = hot
         headerFocus = 0
@@ -1009,14 +1008,29 @@ export function createGlass(mail) {
       const dock = bounds(parts.rail)
       const target = !single && dock.width ? chosenButton() : null
       const horizontal = dock.width > dock.height
-      lens = advanceChoice(lens, target, horizontal, dt, live)
+      let choice
+      // Keep the same button identity as its highlight flows into the header.
+      // A hidden row's own bounds extend beyond the clipped panel.
+      const group = target?.closest('.rail-group')
+      if (group && (group.dataset.state === 'closed' || group.hasAttribute('data-flowing'))) {
+        const head = bounds(group.querySelector('.rail-toggle')), row = bounds(target)
+        choice = railChoiceAtHeight(head, row, bounds(group.querySelector('.rail-panel')).height)
+      }
+      gl.uniform3f(
+        U.glideAlpha,
+        trail && !trail.toolbar && !single ? trail.alpha : 0,
+        trail?.toolbar ? trail.alpha : 0,
+        choice?.light ?? 1,
+      )
+      lens = advanceChoice(lens, target, horizontal, dt, live, choice?.box)
       const activeTags = target?.closest('.nav-tags')
       const viewport = activeTags || (trail?.tags && q('.dock .nav-tags'))
-      const clip = viewport && bounds(viewport)
-      const clipChoice = !!activeTags && !!lens && Math.abs(lens.offset) < lens.ry
+      // On phones the wrapper is display:contents; the horizontal dock has no scroll clip.
+      const clip = viewport?.offsetHeight ? bounds(viewport) : null
+      const clipChoice = !!clip && !!activeTags && !!lens
       if (clipChoice && (lens.y + lens.ry <= clip.top || lens.y - lens.ry >= clip.bottom)) lens = null
       const follow = trail && !trail.toolbar && !single && trail.horizontal === horizontal ? trail : null
-      bridge = advanceBridge(bridge, lens, follow, dt)
+      bridge = railBridge(bridge, lens, follow, dt)
       if (lens) gl.uniform4f(U.chosen, lens.x - rect.x, lens.y - rect.y, lens.rx, lens.ry)
       else gl.uniform4f(U.chosen, 0, 0, 0, 0)
       if (clip)
@@ -1367,6 +1381,9 @@ export function createGlass(mail) {
   // panel must not force a full mailbox query for each pointer sample.
   modal = q('dialog[open]')
   const actions = new MutationObserver(records => {
+    if (records.some(record => record.attributeName === 'data-flowing' && parts.rail.contains(record.target))) {
+      if (parts.rail.querySelector('.rail-group[data-flowing]')) update(680)
+    }
     if (records.some(record => record.attributeName === 'open')) modal = q('dialog[open]')
     // Release the page highlight as the overlay opens. Otherwise the
     // first move inside it restarts a full-screen fade behind the dialog.
@@ -1378,7 +1395,7 @@ export function createGlass(mail) {
     }
     update(records.some(record => record.attributeName !== 'open') ? 540 : 0)
   })
-  actions.observe(mail, { subtree: true, attributeFilter: ['data-actions-open', 'data-state', 'data-menu', 'open'] })
+  actions.observe(mail, { subtree: true, attributeFilter: ['data-actions-open', 'data-state', 'data-flowing', 'data-menu', 'open'] })
   function loadSky(sky) {
     if (!gl || !sky || sky.image.src) return
     sky.image.onload = () => {

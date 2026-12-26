@@ -118,7 +118,7 @@ vec3 paper(vec2 p){
 }
 uniform int layer, finalLayer;
 uniform vec4 chosen,glide;
-uniform vec2 glideAlpha;
+uniform vec3 glideAlpha; // rail hover, toolbar hover, folding selection
 uniform vec4 lensShape,lensClip;
 uniform float lensPull;
 uniform float relief,fluid,bond,rounding;
@@ -670,7 +670,7 @@ vec3 hoverGlass(vec2 p,vec3 under,float alpha){
  // the permanent lens. Leave the selection/glide bridge intact below it.
  if(layer==2&&alpha>0.&&lensHit(p,composeBox))alpha*=smoothstep(-3.,4.,sdf(p,composeBox,18.).z);
  float clip=layer==2?smoothstep(-.5,2.,min(p.y-lensClip.x,lensClip.y-p.y)):1.;
- float fixedMask=layer==2&&chosen.z>0.?mix(1.,clip,lensClip.z):0.;
+ float fixedMask=layer==2&&chosen.z>0.?glideAlpha.z*mix(1.,clip,lensClip.z):0.;
  alpha*=mix(1.,clip,lensClip.w);
  vec2 coating;
  return pairedLens(p,under,chosen,glide,lensShape,lensPull,fixedMask,alpha,layer==2?1.06:.70,vec4(0.),vec2(0.),coating);

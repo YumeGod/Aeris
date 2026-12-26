@@ -129,6 +129,41 @@ export function lensTarget(
 // Across a scroll jump neither tip should travel through unrelated rows.
 export const lensJumpLimit = 168
 
+// During a disclosure the selected droplet belongs to the visible portion
+// of the group. Its two endpoints are the header and the actual selected row.
+// Use the rendered fraction so an interrupted reversal retraces the same path.
+export function railChoiceBox(head: Box, row: Box, progress: number): Box {
+  const t = clamp(progress)
+  const mix = (a: number, b: number) => a + (b - a) * t
+  return {
+    x: mix(head.x, row.x), y: mix(head.y, row.y),
+    width: mix(head.width, row.width), height: mix(head.height, row.height),
+    radius: mix(head.radius ?? 14, row.radius ?? 13),
+  }
+}
+
+// The selected row receives its highlight as soon as it is fully visible.
+// Let the light recede between distant rows instead of sweeping a bright
+// rim over the text of every intervening folder.
+export function railChoiceAtHeight(head: Box, row: Box, height: number) {
+  const depth = Math.max(1, row.y + row.height - head.y - head.height)
+  const t = clamp(height / depth)
+  const distance = Math.min(t, 1 - t) * depth
+  const light = 1 - smooth(distance / Math.max(1, row.height * .88))
+  return { box: railChoiceBox(head, row, t), light }
+}
+
+// A group heading shares the left edge of its rows, but gives up some
+// width to the manage button. Align those edges for the neck calculation
+// only. A standalone icon on the right must not attract a full-width row.
+export function railBridge(last: Bridge | undefined, fixed: Shape | undefined, moving: Lens | undefined, dt: number) {
+  if (moving && fixed && !moving.horizontal && Math.min(fixed.rx, moving.rx) > 48 &&
+      Math.abs(fixed.rx - moving.rx) > 6 && Math.abs(fixed.x - fixed.rx - moving.x + moving.rx) < 7) {
+    return advanceBridge(last, fixed, { ...moving, x: fixed.x }, dt)
+  }
+  return advanceBridge(last, fixed, moving, dt)
+}
+
 export function advanceLens(
   last: Lens | undefined,
   target: Target | null,
@@ -464,11 +499,13 @@ export function hoverLens(mail: HTMLElement) {
         const pair = utilities?.getBoundingClientRect()
         if (pair?.width) horizontal = pair.width > pair.height
         const direct = hit.closest('.ico:not(:disabled)')
+        const clip = !direct && hit.closest('.rail-clip')
         const nodes = direct
           ? [direct]
           : (tagList ?? utilities ?? group).querySelectorAll('.ico:not(:disabled)')
         const buttons = []
         for (const button of nodes) {
+          if (button.closest('[inert]') || (!direct && button.closest('.rail-clip') !== clip)) continue
           if (!direct && !tagList && button.closest('.nav-tags')) continue
           const strength = button.matches('.active,.compose,.account') ? 0.34 : toolbar ? 0.72 : 0.79
           buttons.push({ ...buttonBox(button), strength })

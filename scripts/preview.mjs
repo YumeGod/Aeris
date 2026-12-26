@@ -24,6 +24,7 @@ function previewPolicy(methods) {
   if (selected.some(key => !keys.includes(key))) throw new Error('AERIS_PREVIEW_LOGIN 可选 ' + keys.join('、'))
   config.login = Object.fromEntries(keys.map(key => [key, selected.includes(key)]))
   config.domain.registration = 'mailcow'
+  config.domain.mailcow.recoveryKey = 'simulation-recovery'
   Object.assign(config.domain.mailcow, { apiKey: 'simulation-only', inviteCode: sample.invite })
   config.oauth.google = { clientId: 'preview.apps.googleusercontent.com', clientSecret: 'simulation-only' }
   config.oauth.microsoft = { clientId: '11111111-2222-3333-4444-555555555555', clientSecret: 'simulation-only' }
@@ -68,6 +69,8 @@ export async function createPreviewServer(directory, methods) {
   if (policy.domain) await vault.registerLogin(key(sample.username + '@' + policy.domain.name), sample.password, { name: 'Yume' })
   const api = createMailApi({
     hosted, oauth: previewOAuth(policy.clients),
+    verifyDomainOwner: (email, current) => vault.loginWithPassword(key(email), current),
+    resetDomainPassword: (email, next) => vault.resetLogin(key(email), next, () => {}),
     changeDomainPassword: (email, current, next, ensureActive) =>
       vault.changePassword(key(email), current, next, ensureActive),
     resolve: async () => [{ address: '1.1.1.1', family: 4 }],
@@ -78,8 +81,7 @@ export async function createPreviewServer(directory, methods) {
     }),
     async connect({ email, name, password, getAccessToken }) {
       if (policy.domain && email.endsWith('@' + policy.domain.name)) {
-        const profile = await vault.loginWithPassword(key(email), password)
-        name = profile.name
+        await vault.loginWithPassword(key(email), password)
       } else if (getAccessToken) await getAccessToken()
       return mail({ email, name })
     },

@@ -574,7 +574,7 @@
 }
 .mail .dock .theme svg,
 .mail .dock .owner,
-.mail .dock .active svg,
+.mail .dock .active:not(.rail-toggle) svg,
 .mail .tools .ico.golden svg,
 .mail .row:is(:hover, :focus-within, [data-actions-open]) .row-actions .golden svg,
 .mail .filter-icon[aria-pressed='true'] svg {

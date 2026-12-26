@@ -1,15 +1,20 @@
 import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
 import {
-  MailError, checkSize, composeMime, describeParts, maxBytes, preview, readMime, summary,
+  MailError, composeMime, describeParts, maxBytes, preview, readLargePreview, readMime, summary,
 } from './mime.mjs'
+import { searchCriteria, searchPage, searchScope } from './search.mjs'
+import {
+  customFolder, folderIndex, manageFolders, syncFolders, systemFolders, validFolder,
+} from './folders.mjs'
+
+export { validFolder }
 
 const details = {
   uid: true, envelope: true, flags: true, internalDate: true, size: true,
   bodyStructure: true, threadId: true, headers: ['References'],
 }
 const byUid = { uid: true }
-const names = { inbox: 'INBOX', sent: 'Sent', archive: 'Archive', trash: 'Trash' }
 const stale = () => new MailError('STALE', '这封邮件已变动，请同步邮箱后重试。')
 const disconnected = () => new MailError('DISCONNECTED', '邮箱已断开，请重新连接。')
 const oauthExpired = () => new MailError('DISCONNECTED', '邮箱授权已失效，请重新授权。')
@@ -20,13 +25,13 @@ const messageId = (folder, validity, uid) => `${folder}:${validity}:${uid}`
 export function validMessageId(id) {
   if (typeof id !== 'string' || id.length > 80) return false
   const [folder, validity, uid, extra] = id.split(':')
-  return extra === undefined && Object.hasOwn(names, folder) && validNumber(validity) && validNumber(uid)
+  return extra === undefined && validFolder(folder) && validNumber(validity) && validNumber(uid)
 }
 
 function parseId(id) {
   if (!validMessageId(id)) throw stale()
   const [folder, validity, uid] = id.split(':')
-  return { folder, validity, uid: Number(uid) }
+  return { id, folder, validity, uid: Number(uid) }
 }
 
 function safeError(err, service) {
@@ -40,26 +45,15 @@ function safeError(err, service) {
   return new MailError('UNAVAILABLE', `${service} 连接或操作失败，请检查服务器设置和网络。`)
 }
 
-async function folders(client) {
-  const entries = (await client.list()).filter(item =>
-    ![...item.flags].some(flag => /^\\(noselect|nonexistent)$/i.test(flag)))
-  const paths = { inbox: 'INBOX' }
-  // ImapFlow also resolves localized names on servers without SPECIAL-USE.
-  // An All Mail view includes Inbox and Sent, and is not an Archive folder.
-  for (const folder of ['sent', 'archive', 'trash']) {
-    const entry = entries.find(e => e.specialUse?.toLowerCase() === '\\' + folder) ??
-      entries.find(e => !e.specialUse && e.name.toLowerCase() === folder)
-    if (entry && !Object.values(paths).includes(entry.path)) paths[folder] = entry.path
-  }
-  return paths
-}
-
 async function destination(client, paths, folder) {
-  if (!Object.hasOwn(names, folder)) throw stale()
+  if (!validFolder(folder)) throw stale()
   if (!paths[folder]) {
+    if (customFolder(folder)) throw stale()
     // CREATE only in response to an explicit move or a successfully sent mail.
-    const created = await client.mailboxCreate(names[folder])
-    if (!created?.path) throw new MailError('FOLDER', '无法创建目标邮件夹。')
+    const created = await client.mailboxCreate(systemFolders[folder])
+    // ALREADYEXISTS does not mean the folder is a usable destination. It
+    // may be a hidden, non-selectable folder or have another special role.
+    if (!created?.path || created.created === false) throw new MailError('FOLDER', '无法创建目标邮件夹。')
     paths[folder] = created.path
   }
   return paths[folder]
@@ -76,12 +70,24 @@ async function openMessage(client, paths, key, writing) {
   return meta
 }
 
-async function loadFolder(client, path, folder, owner, limit) {
-  const box = await client.mailboxOpen(path, { readOnly: true })
+async function loadFolder(client, path, folder, owner, limit, optional) {
+  let box
+  try {
+    box = await client.mailboxOpen(path, { readOnly: true })
+  } catch (err) {
+    // A shared folder can appear in LIST even if EXAMINE is denied. Keep its
+    // cached rows during a background sync, but report an explicit open error.
+    if (optional && err?.responseStatus === 'NO' && err.code !== 'ETHROTTLE') return
+    throw err
+  }
   if (!box || !validNumber(box.uidValidity)) throw stale()
   if (!box.exists) return { messages: [], hasMore: false }
   const start = Math.max(1, box.exists - limit + 1)
   const rows = await client.fetchAll(`${start}:${box.exists}`, details)
+  return { messages: await summaries(client, box, folder, owner, rows), hasMore: start > 1 }
+}
+
+async function summaries(client, box, folder, owner, rows, cancelled) {
   const messages = new Map()
   const groups = new Map()
   for (const row of rows) {
@@ -101,6 +107,7 @@ async function loadFolder(client, path, folder, owner, limit) {
   // Bound round trips even for a folder with hundreds of unusual MIME trees.
   const groupsByUse = [...groups].sort((a, b) => b[1].size - a[1].size)
   for (const [key, parts] of groupsByUse.slice(0, 6)) {
+    if (cancelled?.()) break
     const query = { uid: true, bodyParts: [{ key, start: 0, maxLength: 2048 }] }
     const snippets = await client.fetchAll([...parts.keys()], query, byUid)
     for (const item of snippets) {
@@ -109,7 +116,21 @@ async function loadFolder(client, path, folder, owner, limit) {
       }
     }
   }
-  return { messages: [...messages.values()], hasMore: start > 1 }
+  return [...messages.values()]
+}
+
+// A large attachment must not make a short text part unreadable. Request an
+// explicit range of that part only, never the raw message or a file part.
+async function largePreview(client, meta, message) {
+  const { part } = describeParts(meta.bodyStructure)
+  const key = part?.part || '1'
+  if (!Number.isSafeInteger(part?.size) || part.size <= 0 || !/^\d+(?:\.\d+)*$/.test(key))
+    throw new MailError('TOO_LARGE', '邮件超过 30 MiB，无法预览正文，请在原邮箱查看。')
+  const maxLength = Math.min(part.size, 256 * 1024)
+  const row = await client.fetchOne(meta.uid, { uid: true, bodyParts: [{ key, start: 0, maxLength }] }, byUid)
+  if (row?.uid !== meta.uid) throw stale()
+  const bytes = row.bodyParts?.get(key)?.subarray(0, maxLength)
+  return readLargePreview(message, part, bytes)
 }
 
 // Match ImapFlow's UID EXPUNGE capability check. MOVE alone is insufficient:
@@ -120,9 +141,9 @@ function canExpungeUid(client) {
     (caps.has('IMAP4rev2') && !caps.has('IMAP4rev1'))
 }
 
-async function purgeTrash(client, paths, key) {
+async function purgeTrash(client, paths, key, owner) {
   // Recheck the current Trash mapping before opening the requested generation.
-  if (!paths.trash || paths.trash !== (await folders(client)).trash) throw stale()
+  if (!paths.trash || paths.trash !== (await folderIndex(client, owner)).paths.trash) throw stale()
   await openMessage(client, paths, key, true)
   if (!canExpungeUid(client)) {
     throw new MailError('DELETE_UNSUPPORTED', '邮件服务器不支持安全地单独删除这封邮件，请在原邮箱操作。')
@@ -139,12 +160,16 @@ async function purgeTrash(client, paths, key) {
   throw new MailError('DELETE_UNKNOWN', '无法确认永久删除结果，请先同步邮箱并核对回收站。')
 }
 
-async function change(client, paths, id, patch) {
-  const key = parseId(id)
+async function change(client, index, key, patch, owner) {
+  const { paths, entries } = index
   if (Object.hasOwn(patch, 'purge')) {
     if (patch.purge !== true || Object.keys(patch).length !== 1 || key.folder !== 'trash') throw stale()
-    return purgeTrash(client, paths, key)
+    return purgeTrash(client, paths, key, owner)
   }
+  if (patch.folder !== undefined && (!validFolder(patch.folder) || (customFolder(patch.folder) && !paths[patch.folder])))
+    throw stale()
+  if (entries.get(key.folder)?.readOnly || entries.get(patch.folder)?.readOnly)
+    throw new MailError('READ_ONLY', '这个邮件夹是只读的。')
   await openMessage(client, paths, key, true)
   const moving = patch.folder !== undefined && patch.folder !== key.folder
   if (moving) {
@@ -159,7 +184,7 @@ async function change(client, paths, id, patch) {
     const update = enabled ? 'messageFlagsAdd' : 'messageFlagsRemove'
     if (!await client[update](key.uid, [flag], byUid)) throw new MailError('FLAGS', '邮件状态未能保存，请重新同步。')
   }
-  if (!moving) return { id }
+  if (!moving) return { id: key.id }
   const path = await destination(client, paths, patch.folder)
   if (path === paths[key.folder]) throw stale()
   const result = await client.messageMove(key.uid, path, byUid)
@@ -175,7 +200,7 @@ async function saveSent(client, paths, mail) {
   if (!await client.mailboxOpen(path, { readOnly: true })) throw stale()
   const existing = await client.search({ header: { 'Message-ID': mail.internetId } }, byUid)
   if (existing?.length) return
-  if (!await client.append(path, mail.raw, ['\\Seen'])) throw stale()
+  if (!await client.append(path, mail.sentRaw ?? mail.raw, ['\\Seen'])) throw stale()
 }
 
 // The HTTP layer serializes commands per account and pins both hosts to
@@ -188,7 +213,7 @@ export async function connectMailbox(config) {
     logger: false, debug: false,
     connectionTimeout: 15_000, greetingTimeout: 12_000, socketTimeout: 45_000,
   })
-  let imap, paths, closed = false
+  let imap, directory, closed = false
 
   // Only the account service holds refresh credentials. A failed provider
   // request can contain its entire response, so expose only a known status.
@@ -216,7 +241,7 @@ export async function connectMailbox(config) {
     })
     client.on('error', () => client.close())
     imap = client
-    paths = undefined
+    directory = undefined
     try {
       await client.connect()
     } catch (err) {
@@ -289,8 +314,8 @@ export async function connectMailbox(config) {
   async function run(operation, retry = false) {
     try {
       const client = await connect()
-      paths ??= await folders(client)
-      return await operation(client, paths)
+      directory ??= await folderIndex(client, email)
+      return await operation(client, directory)
     } catch (err) {
       // A half-open idle socket may only fail on its next command. Only reads
       // are safe to replay. Never retry an ambiguous MOVE, APPEND or SMTP DATA.
@@ -304,33 +329,85 @@ export async function connectMailbox(config) {
   }
 
   return {
-    async sync(limit) {
+    setName(name) { config.name = name },
+    async folders(action, id, name) {
+      directory = undefined
+      try {
+        return await run((client, index) => manageFolders(client, index, email, action, id, name), action === 'list')
+      } finally {
+        if (action !== 'list') directory = undefined
+      }
+    },
+    async sync(limit, focus) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new MailError('LIMIT', '同步数量无效。')
-      paths = undefined
-      return run(async (client, paths) => {
+      directory = undefined
+      return run(async (client, index) => {
+        const { chosen, skipped } = syncFolders(index, focus)
         const messages = []
         let hasMore = false
-        for (const [folder, path] of Object.entries(paths)) {
-          const result = await loadFolder(client, path, folder, email, limit)
+        for (const [folder, path] of Object.entries(index.paths)) {
+          if (customFolder(folder) && !chosen.has(folder)) continue
+          const result = await loadFolder(client, path, folder, email, limit, customFolder(folder) && folder !== focus)
+          if (!result) {
+            skipped.push(folder)
+            continue
+          }
           messages.push(...result.messages)
           hasMore ||= result.hasMore
         }
-        return { messages: messages.sort((a, b) => b.date - a.date), hasMore }
+        return { messages: messages.sort((a, b) => b.date - a.date), hasMore,
+          ...(index.folders.length && { folders: index.folders }), ...(skipped.length && { skippedFolders: skipped }) }
+      }, true)
+    },
+    async search(query, trash, cursor, cancelled, filter) {
+      if (cancelled?.()) return { messages: [] }
+      return run(async (client, { paths, entries }) => {
+        const scope = searchScope(query, trash, cursor, filter, [...entries.keys()])
+        const next = scope.next
+        const messages = []
+        for (const folder of scope.folders) {
+          if (cancelled?.()) break
+          if (!paths[folder]) continue
+          const box = await client.mailboxOpen(paths[folder], { readOnly: true })
+          if (cancelled?.()) break
+          if (!box || !validNumber(box.uidValidity)) throw stale()
+          if (!box.exists) continue
+          let limited = false
+          const matches = await client.search(searchCriteria(scope.terms, cursor?.[folder]), {
+            uid: true, strict: true, onMessageLimit: () => { limited = true },
+          })
+          if (cancelled?.()) break
+          if (limited) throw new MailError('SEARCH', '服务器限制了搜索范围，请尝试更具体的关键词。')
+          const uids = searchPage(matches, folder, cursor, next)
+          if (!uids.length) continue
+          const rows = await client.fetchAll(uids, details, byUid)
+          messages.push(...await summaries(client, box, folder, email, rows, cancelled))
+        }
+        return { messages: messages.sort((a, b) => b.date - a.date), cursor: Object.keys(next).length ? next : undefined }
       }, true)
     },
     async read(id) {
       const key = parseId(id)
-      return run(async (client, paths) => {
+      return run(async (client, { paths }) => {
         const meta = await openMessage(client, paths, key, false)
-        checkSize(meta.size)
+        const message = summary(meta, key.folder, id, email)
+        if (meta.size > maxBytes) return largePreview(client, meta, message)
         const row = await client.fetchOne(key.uid, { uid: true, source: { start: 0, maxLength: maxBytes + 1 } }, byUid)
         if (row?.uid !== key.uid || !row.source) throw stale()
         if (row.source.length < meta.size) throw new MailError('INCOMPLETE', '正文下载不完整，请重新打开邮件。')
-        return readMime(summary(meta, key.folder, id, email), row.source)
+        return readMime(message, row.source)
       }, true)
     },
     async mutate(id, patch) {
-      return run((client, paths) => change(client, paths, id, patch))
+      // Refresh before moving. Another client may have renamed a folder or
+      // assigned the same special role to a new path with overlapping UIDs.
+      const key = parseId(id)
+      const prior = directory?.paths[key.folder]
+      if (patch.folder !== undefined || customFolder(key.folder)) directory = undefined
+      return run((client, index) => {
+        if (prior && prior !== index.paths[key.folder]) throw stale()
+        return change(client, index, key, patch, email)
+      })
     },
     async send(draft) {
       if (closed) throw disconnected()
@@ -355,7 +432,9 @@ export async function connectMailbox(config) {
       }
       const result = { internetId: mail.internetId, rejected: info.rejected ?? [] }
       try {
-        await run((client, paths) => saveSent(client, paths, mail))
+        // Resolve the current Sent destination before storing private headers.
+        if (mail.sentRaw) directory = undefined
+        await run((client, { paths }) => saveSent(client, paths, mail))
       } catch {
         result.warning = '邮件已提交给发件服务器，未能确认已发送副本，请勿重复发送。'
       }

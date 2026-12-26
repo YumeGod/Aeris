@@ -1,4 +1,5 @@
-import type { Draft, Folder, Mailbox, Message, View } from './model.ts'
+import { replyAllRecipients } from './delivery.ts'
+import type { CustomFolderId, Draft, Folder, Mailbox, Message, View } from './model.ts'
 
 // A non-HTTPS LAN preview can lack randomUUID on a phone.
 export function localId(): string {
@@ -14,10 +15,31 @@ export const names = {
   drafts: '草稿箱',
   sent: '已发送',
   archive: '已归档',
+  junk: '垃圾邮件',
   trash: '回收站',
 }
 
+export function isCustom(folder: string): folder is CustomFolderId {
+  return folder.startsWith('custom-')
+}
+
+export function folderName(box: Mailbox, folder: Folder) {
+  return isCustom(folder) ? box.folders?.find(f => f.id === folder)?.name ?? '文件夹' : names[folder]
+}
+
+export function restoreFolder(box: Mailbox, item: Message): Folder {
+  const folder = item.previousFolder
+  if (!folder || folder === item.folder || (isCustom(folder) && !box.folders?.some(f => f.id === folder && !f.readOnly))) return 'inbox'
+  return folder
+}
+
+export function scopeFor(session: Session): Folder | 'all' {
+  const { view } = session
+  return session.searchScope ?? (view === 'junk' || view === 'trash' || isCustom(view) ? view : 'all')
+}
+
 export interface Session {
+  searchScope?: Folder | 'all'
   view: View
   searching: boolean
   query: string
@@ -29,20 +51,34 @@ export interface Session {
 export const start: Session = { view: 'inbox', searching: false, query: '', unread: false, withFiles: false }
 
 export function belongs(item: Message, view: View) {
-  if (view === 'starred') return item.starred && item.folder !== 'trash'
-  if (view.startsWith('tag:')) return item.tags.includes(view.slice(4)) && item.folder !== 'trash'
+  if (view === 'starred') return item.starred && item.folder !== 'trash' && item.folder !== 'junk'
+  if (view.startsWith('tag:')) return item.tags.includes(view.slice(4)) && item.folder !== 'trash' && item.folder !== 'junk'
   return item.folder === view
+}
+
+// One pass over the sync window, even for an account with hundreds of folders.
+export function unreadCounts(messages: Mailbox['messages']) {
+  const totals = new Map<View, number>()
+  const add = (view: View) => totals.set(view, (totals.get(view) ?? 0) + 1)
+  for (const m of messages) {
+    if (!m.unread || m.searchOnly) continue
+    add(m.folder)
+    if (m.folder === 'trash' || m.folder === 'junk') continue
+    if (m.starred) add('starred')
+    for (const tag of m.tags) add(`tag:${tag}`)
+  }
+  return totals
 }
 
 // A result may belong to a different folder. Keep its reader connected
 // to a real list when deleting the last character, clearing or cancelling.
 export function changeQuery(session: Session, current: Message | undefined, query: string): Partial<Session> {
   const view = !query.trim() && current && !belongs(current, session.view) ? current.folder : session.view
-  return { query, view, searching: true }
+  return { query, view, searching: true, ...(!query.trim() && session.searchScope && { searchScope: undefined }) }
 }
 
 export function matches(item: Draft | Message, query: string) {
-  const fields = [item.to, item.body, item.subject, ...item.files.map((file) => file.name)]
+  const fields = [item.to, item.cc || '', item.bcc || '', item.body, item.subject, ...item.files.map((file) => file.name)]
   if ('from' in item) fields.push(item.from, item.email)
   const text = fields.join(' ').toLowerCase()
   return query
@@ -52,16 +88,17 @@ export function matches(item: Draft | Message, query: string) {
     .every((word) => text.includes(word))
 }
 
-// Search spans received, sent and archived messages. Trash and drafts stay opt-in.
-export function rowsFor(box: Mailbox, session: Session): (Message | Draft)[] {
+// Junk, trash and drafts stay opt-in even when querying the entire mailbox.
+export function rowsFor(box: Mailbox, session: Session, serverHits?: ReadonlySet<string>): (Message | Draft)[] {
   const { view, query, unread, selected } = session
   if (view === 'drafts') return box.drafts.filter((draft) => matches(draft, query))
+  const scope = scopeFor(session)
   return box.messages.filter(
     (m) =>
-      (query.trim() && view !== 'trash' ? m.folder !== 'trash' : belongs(m, view)) &&
+      (query.trim() ? scope === 'all' ? m.folder !== 'trash' && m.folder !== 'junk' : m.folder === scope : belongs(m, view)) &&
       (!unread || m.unread || m.id === selected) &&
       (!session.withFiles || m.hasFiles || m.files.length > 0) &&
-      (!query || matches(m, query)),
+      (query.trim() ? serverHits?.has(m.id) || (!m.searchOnly && matches(m, query)) : !m.searchOnly || m.id === selected),
   )
 }
 
@@ -71,8 +108,8 @@ export function patchMessage(box: Mailbox, id: string, patch: Partial<Message>):
 
 export function moveTo(box: Mailbox, m: Message, folder: Folder): Mailbox {
   if (m.folder === folder) return box
-  const previousFolder = folder === 'trash' && m.folder !== 'trash' ? m.folder : undefined
-  return patchMessage(box, m.id, { folder, previousFolder })
+  const previousFolder = (folder === 'trash' || folder === 'junk') && m.folder !== 'trash' ? m.folder : undefined
+  return patchMessage(box, m.id, { folder, previousFolder, ...(m.bcc && folder !== 'sent' && { bcc: undefined }) })
 }
 
 // A separately saved draft belongs to the user, even if its source is gone.
@@ -84,7 +121,8 @@ export function withoutMessage(box: Mailbox, id: string): Mailbox {
 }
 
 export function newDraft(box: Mailbox, mode: Draft['mode'], original?: Message): Draft {
-  const reply = mode === 'reply' && original
+  if (mode === 'forward' && original?.partial) throw new Error(original.partial)
+  const reply = (mode === 'reply' || mode === 'replyAll') && original
   const forward = mode === 'forward' && original
   const to = reply ? (reply.email.toLowerCase() === box.email.toLowerCase() ? reply.to : reply.replyTo || reply.email) : ''
   let subject = original?.subject ?? ''
@@ -106,7 +144,7 @@ export function newDraft(box: Mailbox, mode: Draft['mode'], original?: Message):
     id: localId(),
     mode,
     date: Date.now(),
-    to,
+    ...(mode === 'replyAll' && original ? replyAllRecipients(original, box.email) : { to }),
     subject,
     body,
     files: forward ? [...forward.files] : [],
@@ -130,6 +168,8 @@ export function sendDraft(box: Mailbox, draft: Draft): Mailbox {
     from: box.name,
     email: box.email,
     to: draft.to.trim(),
+    ...(draft.cc?.trim() && { cc: draft.cc.trim() }),
+    ...(draft.bcc?.trim() && { bcc: draft.bcc.trim() }),
     subject: draft.subject.trim(),
     body: draft.body,
     files: draft.files,

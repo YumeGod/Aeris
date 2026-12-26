@@ -40,7 +40,7 @@ export function SenderFace({ name, email }: { name: string; email: string }) {
 }
 
 export interface Menu {
-  type: 'folders' | 'accounts' | 'more' | 'filter'
+  type: 'folders' | 'accounts' | 'more' | 'filter' | 'move' | 'scope'
   anchor: HTMLElement
 }
 
@@ -76,9 +76,12 @@ export function Popover({
         }
         return
       }
-      const r = { width: pop.offsetWidth, height: pop.offsetHeight },
-        base = pop.offsetParent!.getBoundingClientRect()
-      let x = menu.type === 'more' || menu.type === 'filter' ? a.right - r.width : a.left
+      const base = pop.offsetParent!.getBoundingClientRect()
+      // Keep the inbox menu attached to the title while its contents change.
+      // A tall group scrolls inside this space instead of moving the whole menu.
+      if (menu.type === 'folders') pop.style.maxHeight = Math.max(0, base.bottom - a.bottom - 19) + 'px'
+      const r = { width: pop.offsetWidth, height: pop.offsetHeight }
+      let x = menu.type === 'more' || menu.type === 'move' || menu.type === 'filter' ? a.right - r.width : a.left
       let y = a.bottom + 9
       if (menu.type === 'accounts' && base.width > 685) {
         x = a.right + 17
@@ -116,7 +119,7 @@ export function Popover({
       if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
       e.preventDefault()
       e.stopPropagation()
-      const choices = [...pop.querySelectorAll('button')]
+      const choices = [...pop.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(b => !b.closest('[inert]'))
       const i = choices.indexOf(document.activeElement as HTMLButtonElement)
       const index =
         e.key === 'Home'
@@ -131,7 +134,7 @@ export function Popover({
     ro.observe(button)
     ro.observe(pop.offsetParent!)
     position()
-    const current = pop.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    const current = pop.querySelector<HTMLButtonElement>('.rail-toggle.active, button[aria-pressed="true"]:not([inert] *)')
     const start = menu.type === 'more' || !current ? pop.querySelector('button') : current
     start?.focus({ preventScroll: true })
     if (start && start.offsetTop + start.offsetHeight > pop.clientHeight) {
@@ -159,11 +162,11 @@ export function Popover({
         const command = (event.target as Element).closest('button')
         // Return focus before the menu becomes inert or opens a modal. A tag
         // toggle stays in the menu so more tags can be selected in sequence.
-        if (!command || (menu.type === 'more' && command.hasAttribute('aria-pressed'))) return
+        if (!command || command.matches('.rail-toggle') || (menu.type === 'more' && command.hasAttribute('aria-pressed'))) return
         menu.anchor.focus({ preventScroll: true })
       }}
       aria-label={
-        { accounts: '独立账户', folders: '文件夹与标签', more: '更多邮件操作', filter: '筛选邮件' }[menu.type]
+        { accounts: '独立账户', folders: '文件夹与标签', more: '更多邮件操作', filter: '筛选邮件', move: '移至文件夹', scope: '搜索范围' }[menu.type]
       }
     >
       {exiting ? displayed.current : children}

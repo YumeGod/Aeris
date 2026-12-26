@@ -25,6 +25,7 @@
     "pdfjs-dist": "^6.5.438",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
+    "sanitize-html": "^2.19.0",
     "zod": "^4.6.7"
   },
   "overrides": {

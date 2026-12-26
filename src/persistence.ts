@@ -1,11 +1,16 @@
-import { restorePreferences, type LegacyPreferences } from './model.ts'
-import type { ConnectionConfig, Draft, Mailbox, MailProfile, Message, Preferences, Provider, Tag } from './model.ts'
-import { decodeFile, encodeFile, MailError, remoteAccount, request, type Envelope } from './remote.ts'
+import { remapItem, type FolderChange } from './folderChanges.ts'
+import type { ConnectionConfig, Draft, Mailbox, MailProfile, Provider } from './model.ts'
+import { MailError, remoteAccount, request } from './remote.ts'
+import {
+  fromSnapshot, mergeData, mergeDrafts, restoreDraft, restoreFile, reuseFiles, snapshotBytes, storeDraft,
+  storeFile, vaultLimit, type Label, type Snapshot, type VaultData,
+} from './draftProtection.ts'
 import * as local from './storage.ts'
 
 type Identity = { account: string; profile: MailProfile }
 export type LoginPolicy = {
   domain: string | null
+  domainRecovery?: boolean
   registration: boolean
   inviteRequired: boolean
   allowImap: boolean
@@ -13,17 +18,15 @@ export type LoginPolicy = {
   presets: Record<string, Pick<MailProfile, 'imapHost' | 'smtpHost' | 'imapPort' | 'smtpPort'>>
 }
 export type Enrollment = { enroll: string; email: string }
-type Runtime = { login?: LoginPolicy; hosted: boolean; domains: string[] | null; providers: Provider[]; accounts: Identity[] }
-type Label = Pick<Message, 'id' | 'tags' | 'previousFolder'>
-type Data = {
-  prefs: (Omit<Preferences, 'wallpaper'> | Omit<LegacyPreferences, 'wallpaper'>) & { wallpaper?: Envelope['files'][number] }
-  drafts: (Omit<Draft,'files'> & Pick<Envelope,'files'>)[]
-  labels: Label[]
-  tags: Tag[]
-}
+type Runtime = { login?: LoginPolicy; hosted: boolean; domains: string[] | null; providers: Provider[]; accounts: Identity[]; vaultFileRefs?: boolean }
 type Revision = {
   version: number
   previous: Mailbox
+  client: VaultData
+  server: VaultData
+  conflict?: boolean
+  restored?: boolean
+  editor?: string
   labels: Map<string, Label>
   retired: Set<string>
   pending: Promise<void>
@@ -32,18 +35,78 @@ type Revision = {
 const revisions = new Map<string, Revision>()
 export let runtime: Runtime = { hosted: false, domains: null, providers: ['google','microsoft'], accounts: [] }
 
-async function restore({ account, profile }: Identity) {
-  const box = remoteAccount(profile, undefined, account)
-  const { version, data } = await request<{ version: number; data: Data | null }>(box, 'vault/read')
-  if (data) {
-    const { wallpaper, ...prefs } = data.prefs
-    box.prefs = restorePreferences({ ...prefs, wallpaper: wallpaper && decodeFile(wallpaper) })
-    box.tags = data.tags
-    box.drafts = data.drafts.map(d => ({ ...d, files: d.files.map(decodeFile) }))
+// Only keep unsaved draft changes in this page's memory. Never let the
+// login page, another address or a new binding for that address read them.
+type Pending = { email: string; base: VaultData['drafts']; drafts: Draft[] }
+const protectedDrafts = new Map<string, Pending>()
+function warnBeforeLeaving(event: BeforeUnloadEvent) {
+  event.preventDefault()
+  event.returnValue = true
+}
+export function hasProtectedDrafts() { return protectedDrafts.size > 0 }
+export function clearProtectedDrafts(id?: string) {
+  if (id === undefined) protectedDrafts.clear()
+  else protectedDrafts.delete(id)
+  if (!hasProtectedDrafts() && typeof window !== 'undefined') window.removeEventListener('beforeunload', warnBeforeLeaving)
+}
+
+export function protectDrafts(boxes: Iterable<Mailbox>) {
+  for (const box of boxes) {
+    const revision = revisions.get(box.id)
+    if (!revision) continue
+    const known = new Set(revision.previous.drafts)
+    const drafts = box.drafts.filter(draft => !known.has(draft))
+    if (!drafts.length) continue
+    const changed = new Set(drafts.map(d => d.id))
+    const base = revision.client.drafts.filter(d => changed.has(d.id))
+    protectedDrafts.set(box.id, { email: box.email.toLowerCase(), base, drafts })
   }
-  revisions.set(box.id, { version, previous: box, pending: Promise.resolve(), retired: new Set(),
-    labels: new Map(data?.labels.map(m => [m.id, m])) })
-  return box
+  if (!hasProtectedDrafts()) return false
+  // Expiry leaves the mailbox entirely. Release previously read messages
+  // and snapshots, retaining only the edits needed for draft recovery.
+  revisions.clear()
+  if (typeof window !== 'undefined') window.addEventListener('beforeunload', warnBeforeLeaving)
+  return true
+}
+
+export function vaultUsage(box: Mailbox, draft?: Draft) {
+  const revision = revisions.get(box.id)
+  const drafts = draft ? [draft, ...box.drafts.filter(d => d.id !== draft.id)] : box.drafts
+  const bytes = snapshotBytes(box.id, box.email, revision?.version ?? 0, {
+    drafts, prefs: box.prefs, tags: box.tags, labels: [...(revision?.labels.values() ?? [])],
+  })
+  return { bytes, limit: vaultLimit }
+}
+
+function hydrate(box: Mailbox, data: VaultData, labels: Map<string, Label>): Mailbox {
+  const { wallpaper, ...prefs } = data.prefs
+  return {
+    ...box, prefs: { ...prefs, wallpaper: wallpaper && restoreFile(wallpaper) },
+    tags: data.tags, drafts: data.drafts.map(restoreDraft),
+    messages: box.messages.map(m => {
+      const label = labels.get(m.id)
+      return { ...m, tags: label?.tags ?? [], previousFolder: label?.previousFolder }
+    }),
+  }
+}
+
+async function restore({ account, profile }: Identity) {
+  const identity = remoteAccount(profile, undefined, account)
+  const snapshot = await request<Snapshot>(identity, 'vault/read')
+  const server = fromSnapshot(snapshot.data)
+  const labels = new Map(server.labels.map(m => [m.id, m]))
+  const box = hydrate(identity, server, labels)
+  const revision: Revision = {
+    version: snapshot.version, client: server, server, labels, previous: box, pending: Promise.resolve(), retired: new Set(),
+  }
+  revisions.set(box.id, revision)
+  const pending = protectedDrafts.get(box.id)
+  if (!pending || pending.email !== box.email.toLowerCase()) return box
+  const drafts = await Promise.all(pending.drafts.map(storeDraft))
+  const merged = mergeDrafts(pending.base, drafts, server.drafts)
+  revision.restored = true
+  revision.conflict = merged.conflict
+  return { ...box, drafts: merged.drafts.map(restoreDraft) }
 }
 
 export async function bootstrap() {
@@ -63,10 +126,22 @@ export function retireMessage(account: string, id: string) {
   revisions.get(account)?.retired.add(id)
 }
 
-export function applyLabels(box: Mailbox) {
+// A rename also affects labels on older messages outside the current sync window.
+export function remapLabels(account: string, change: FolderChange) {
+  const revision = revisions.get(account)
+  if (!revision) return
+  const labels = new Map<string, Label>()
+  for (const row of revision.labels.values()) {
+    const updated = remapItem(row, change)
+    if (updated && (updated.tags.length || updated.previousFolder)) labels.set(updated.id, updated)
+  }
+  revision.labels = labels
+}
+
+export function applyLabels(box: Mailbox, previous?: Mailbox) {
   const revision = revisions.get(box.id)
   if (!revision) return box
-  const known = new Set(revision.previous.messages.map(m => m.id))
+  const known = new Set((previous ?? revision.previous).messages.map(m => m.id))
   for (const item of box.messages) {
     const label = revision.labels.get(item.id)
     if (!revision.retired.has(item.id) && !known.has(item.id) && label && !item.tags.length) {
@@ -77,9 +152,88 @@ export function applyLabels(box: Mailbox) {
   return box
 }
 
+export function needsRecovery(box: Mailbox) {
+  return revisions.get(box.id)?.restored === true
+}
+
+export function watchDraft(account: string, draft: string) {
+  const revision = revisions.get(account)
+  if (!revision) return
+  revision.editor = draft
+  return () => { if (revision.editor === draft) revision.editor = undefined }
+}
+
+// A keystroke may arrive while we are resolving a conflict. Adopt the
+// merged state only at the last acknowledged revision. Earlier batches
+// retain their own baseline so a queued edit can't undo another device's.
+export function consumeSave(box: Mailbox, current = box) {
+  const revision = revisions.get(box.id)
+  if (!revision || revision.previous !== box) return
+  const { client, server, restored, conflict } = revision
+  if (server === client && !restored && !conflict) return
+  if (server !== client) {
+    revision.labels = new Map(server.labels.map(m => [m.id, m]))
+    revision.previous = hydrate(current, server, revision.labels)
+    revision.client = server
+  }
+  revision.conflict = revision.restored = false
+  if (restored) clearProtectedDrafts(box.id)
+  const notice = conflict ? '草稿在其他设备有变动，已保留修改，请到草稿箱核对。'
+    : restored ? '已将未保存的内容恢复到草稿箱。' : '已合并其他设备的更改。'
+  return { box: revision.previous, notice }
+}
+
+function checkCapacity(box: Mailbox, version: number, data: Parameters<typeof snapshotBytes>[3]) {
+  if (data.drafts.length > 500)
+    throw new MailError('草稿箱最多保存 500 封，请先清理不再需要的草稿。', 'TOO_LARGE')
+  if (snapshotBytes(box.id, box.email, version, data) > vaultLimit)
+    throw new MailError('账户资料将超出 36 MiB，请移除部分附件或清理其他草稿。', 'TOO_LARGE')
+}
+
+async function upload(box: Mailbox, revision: Revision, client: VaultData, explicit: boolean) {
+  let { version, server } = revision
+  let conflict = !!revision.conflict
+  let data = client
+  function rebase(base: VaultData) {
+    const merged = mergeData(base, data, server, revision.editor)
+    data = merged.data
+    conflict ||= merged.conflict
+  }
+  if (server !== revision.client) rebase(revision.client)
+  for (let attempt = 0; ; attempt++) {
+    if (revisions.get(box.id) !== revision) throw new MailError('请重新登录。', 'DISCONNECTED')
+    if (data !== client) checkCapacity(box, version, data)
+    try {
+      const result = await request<{version: number}>(box, 'vault/save', {
+        version, data: runtime.vaultFileRefs ? reuseFiles(server, data) : data,
+      })
+      revision.version = result.version
+      revision.server = data
+      revision.client = client
+      revision.conflict = conflict
+      return
+    } catch (error) {
+      if (!(error instanceof MailError) || error.code !== 'CONFLICT' || attempt >= 2) throw error
+      const latest = await request<Snapshot>(box, 'vault/read')
+      if (latest.version <= version) throw error
+      const base = server
+      server = fromSnapshot(latest.data)
+      version = latest.version
+      // Do not silently replay a stale destructive action. A subsequent
+      // confirmation uses the updated base and preserves any changed copy.
+      if (explicit && !attempt && client.drafts.length < revision.client.drafts.length) {
+        revision.version = version
+        revision.server = server
+        throw new MailError('其他设备已更新草稿箱，请核对后重试。', 'CONFLICT')
+      }
+      rebase(base)
+    }
+  }
+}
+
 // IMAP is authoritative for mail and flags. Keep only user-created data in
 // the encrypted account store and avoid re-uploading attachments on refresh.
-async function write(revision: Revision, box: Mailbox) {
+async function write(revision: Revision, box: Mailbox, explicit: boolean) {
   const prior = revision.previous
   const labels = new Map(revision.labels)
   const retired = new Set(revision.retired)
@@ -105,22 +259,23 @@ async function write(revision: Revision, box: Mailbox) {
     }
   }
   if (changed) {
+    const rows = [...labels.values()].slice(-10000)
+    // Reject over-budget files before reading a single byte from disk.
+    checkCapacity(box, revision.version, { tags: box.tags, labels: rows, prefs: box.prefs, drafts: box.drafts })
     const { wallpaper, ...prefs } = box.prefs
-    const data: Data = {
-      tags: box.tags, labels: [...labels.values()].slice(-10000),
-      prefs: { ...prefs, wallpaper: wallpaper && await encodeFile(wallpaper) },
-      drafts: await Promise.all(box.drafts.map(async draft =>
-        ({ ...draft, files: await Promise.all(draft.files.map(encodeFile)) }))),
+    const data: VaultData = {
+      tags: box.tags, labels: rows,
+      prefs: { ...prefs, wallpaper: wallpaper && await storeFile(wallpaper) },
+      drafts: await Promise.all(box.drafts.map(storeDraft)),
     }
-    const result = await request<{version: number}>(box, 'vault/save', { version: revision.version, data })
-    revision.version = result.version
+    await upload(box, revision, data, explicit)
     revision.labels = labels
   }
   for (const id of retired) revision.retired.delete(id)
   revision.previous = box
 }
 export function saveBox(box: Mailbox, autosave = false) {
-  if (!runtime.hosted) return local.saveBox(box)
+  if (!runtime.hosted) return local.saveBox({ ...box, messages: box.messages.filter(item => !item.searchOnly) })
   const revision = revisions.get(box.id)
   if (!revision) return Promise.reject(new MailError('请重新登录。', 'DISCONNECTED'))
   // A slow upload must not queue another copy of every attachment per edit.
@@ -132,7 +287,7 @@ export function saveBox(box: Mailbox, autosave = false) {
   }
   const batch: NonNullable<Revision['queued']> = { box, job: revision.pending.then(() => {
     if (revision.queued === batch) revision.queued = undefined
-    return write(revision, batch.box)
+    return write(revision, batch.box, !autosave)
   }) }
   revision.queued = autosave ? batch : undefined
   revision.pending = batch.job.catch(() => {})
@@ -141,6 +296,7 @@ export function saveBox(box: Mailbox, autosave = false) {
 
 export async function forget(id: string) {
   if (!runtime.hosted) await local.removeAccount(id)
+  clearProtectedDrafts(id)
   revisions.delete(id)
 }
 

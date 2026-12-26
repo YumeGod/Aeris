@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { foldWindow, revealRow, seam, subjectPath, visibleRows } from '../src/listLayout.ts'
+import { folderScroll, foldWindow, revealFolder, revealRow, seam, subjectPath, visibleRows } from '../src/listLayout.ts'
 
 test('舒适与紧凑模式在手机、平板和桌面都按实际列表高度排整行', () => {
   for (const [height, split, wide, comfortable, compact] of [
@@ -63,4 +63,25 @@ test('五行阅读栏返回七行收件箱时，两端新露出的行都有连�
   assert.deepEqual(foldWindow(0, 0, 506, 0), { first: 0, last: 0 })
   const middle = foldWindow(10000, 54321.5, 506, 91.25)
   assert.ok(middle.last - middle.first <= 19)
+})
+
+test('侧栏仅在已滚到底时跟随底部，容纳全部目录或用户向上滚动时不吸附', () => {
+  const list = { clientHeight: 388, scrollHeight: 461, scrollTop: 72.5 }
+  assert.deepEqual(folderScroll(list), { top: 72.5, end: true })
+  assert.equal(folderScroll({ ...list, scrollTop: 49 }).end, false)
+  assert.equal(folderScroll({ ...list, scrollTop: 0, scrollHeight: 388 }).end, false)
+})
+
+test('长侧栏只滚动到能完整看见目标行的位置，保留两侧的玻璃渐隐', () => {
+  const moves = []
+  const list = { clientHeight: 280, getBoundingClientRect: () => ({ top: 105, bottom: 385 }),
+    scrollBy: delta => moves.push(delta) }
+  const row = top => ({ offsetHeight: 32, closest: () => null, getBoundingClientRect: () => ({ top, bottom: top + 32 }) })
+  revealFolder(list, row(240), false)
+  revealFolder(list, row(341.4), false)
+  revealFolder(list, row(690), false)
+  revealFolder(list, row(70), false)
+  revealFolder(list, { ...row(510), closest: () => ({ inert: true }) }, false)
+  revealFolder({ ...list, clientHeight: 0 }, row(510), false)
+  assert.deepEqual(moves, [{ top: 349, behavior: 'instant' }, { top: -47, behavior: 'instant' }])
 })

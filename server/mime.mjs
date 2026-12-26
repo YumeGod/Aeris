@@ -1,6 +1,8 @@
+import { groupedRecipients } from './delivery.mjs'
 import { randomUUID } from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import MailComposer from 'nodemailer/lib/mail-composer'
+import { prepareHtml } from './html.mjs'
 
 export const maxBytes = 30 * 1024 * 1024
 
@@ -54,9 +56,9 @@ export function describeParts(root) {
     } else if (part.type?.startsWith('multipart/')) {
       part.childNodes?.forEach(visit)
     } else if (part.type === 'text/plain') {
-      text ??= part
+      if (part.size !== 0) text ??= part
     } else if (part.type === 'text/html') {
-      html ??= part
+      if (part.size !== 0) html ??= part
     } else {
       hasFiles = true
     }
@@ -67,24 +69,41 @@ export function describeParts(root) {
 
 // Reconstruct just the selected text part so the same MIME decoder handles
 // legacy charsets, quoted-printable, base64 and HTML-only mail in both views.
-export async function preview(part, bytes) {
+async function textPart(part, bytes) {
   if (!bytes?.length) return ''
   const charset = /^[\w.-]{1,60}$/.test(part.parameters?.charset ?? '') ? part.parameters.charset : 'utf-8'
   const encoding = ['base64', 'quoted-printable'].includes(part.encoding) ? part.encoding : '8bit'
   const header = Buffer.from(`Content-Type: ${part.type}; charset=${charset}\r\nContent-Transfer-Encoding: ${encoding}\r\n\r\n`)
+  const mail = await simpleParser(Buffer.concat([header, bytes]), parserOptions)
+  return (mail.text ?? '').replace(/\r\n?/g, '\n').replace(/\ufffd+$/, '')
+}
+
+export async function preview(part, bytes) {
   try {
-    const mail = await simpleParser(Buffer.concat([header, bytes]), parserOptions)
-    return (mail.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 220).replace(/\ufffd+$/, '')
+    return (await textPart(part, bytes)).replace(/\s+/g, ' ').trim().slice(0, 220)
   } catch {
     // A truncated or malformed preview should not hide other messages.
     return ''
   }
 }
 
+export async function readLargePreview(message, part, bytes) {
+  const body = await textPart(part, bytes).catch(() => '')
+  if (!body.trim()) throw new MailError('TOO_LARGE', '邮件超过 30 MiB，无法预览正文，请在原邮箱查看。')
+  const limited = bytes.length < part.size ? '仅预览部分正文' : '仅预览正文'
+  const partial = '邮件超过 30 MiB，' + limited + (message.hasFiles ? '，未下载附件' : '') + '。请在原邮箱查看完整邮件或转发。'
+  return { ...message, body, loaded: true, partial }
+}
+
 export function summary(meta, folder, id, owner) {
   const env = meta.envelope ?? {}
   const sender = env.from?.[0] ?? env.sender?.[0]
   const email = clean(sender?.address)
+  // A Bcc header on incoming mail is untrusted. Only show our own sent copy.
+  const own = !!email && email.toLowerCase() === owner?.toLowerCase()
+  const bcc = folder === 'sent' && own
+    ? (env.bcc ?? []).map(entry => clean(entry.address)).filter(Boolean).join(', ')
+    : undefined
   const internetId = messageId(env.messageId)
   const references = messageId(meta.headers?.toString('utf8'))
   const replyTo = clean(env.replyTo?.[0]?.address)
@@ -98,16 +117,19 @@ export function summary(meta, folder, id, owner) {
     from: clean(sender?.name) || email || '未知发件人',
     email,
     to: (env.to ?? []).map(entry => clean(entry.address)).filter(Boolean).join(', '),
+    cc: (env.cc ?? []).map(entry => clean(entry.address)).filter(Boolean).join(', ') || undefined,
+    ...(bcc && { bcc }),
     subject: clean(env.subject),
     body: '',
     date: Number.isFinite(stamp) ? stamp : new Date(meta.internalDate).getTime() || 0,
-    avatar: email.toLowerCase() === owner.toLowerCase() ? -1 : 5,
+    avatar: own ? -1 : 5,
     folder,
     unread: !flags.has('\\seen'),
     starred: flags.has('\\flagged'),
     tags: [],
     files: [],
     loaded: false,
+    ...(meta.size > maxBytes && { partial: '邮件超过 30 MiB，请在原邮箱查看完整邮件。' }),
     hasFiles: describeParts(meta.bodyStructure).hasFiles,
   }
 }
@@ -115,7 +137,9 @@ export function summary(meta, folder, id, owner) {
 export async function readMime(message, source) {
   checkSize(source.length)
   const mail = await simpleParser(source, parserOptions)
-  if (!mail.text && mail.textConversionError) throw new MailError('MIME', '无法将这封邮件的正文转换为纯文本。')
+  const formatted = prepareHtml(mail.html, mail.attachments)
+  if (!mail.text && mail.textConversionError && !formatted.html)
+    throw new MailError('MIME', '无法读取这封邮件的正文。')
   const body = (mail.text ?? '').replace(/\r\n?/g, '\n')
   checkSize(mail.attachments.reduce((n, file) => n + file.content.length, Buffer.byteLength(body)))
   const files = mail.attachments.map((file, index) => ({
@@ -123,16 +147,17 @@ export async function readMime(message, source) {
     type: fileType(file.contentType),
     base64: file.content.toString('base64'),
   }))
-  return { ...message, body, files, hasFiles: files.length > 0, loaded: true }
+  return { ...message, body, ...formatted, files, hasFiles: files.length > 0, loaded: true }
 }
 
 export async function composeMime({ name, email }, draft) {
-  const { subject, body, to, files = [], inReplyTo } = draft
-  if (!Array.isArray(to) || !to.length ||
-      !to.every(a => typeof a === 'string' && /^[^\s<>@,;\x00-\x1f]+@[^\s<>@,;\x00-\x1f]+$/.test(a)) ||
+  const { subject, body, files = [], inReplyTo } = draft
+  const groups = groupedRecipients(draft)
+  if (!groups ||
       typeof subject !== 'string' || typeof body !== 'string' || !Array.isArray(files)) {
     throw new MailError('INVALID_DRAFT', '请检查收件人和邮件内容。')
   }
+  const { to, cc = [], bcc = [] } = groups
   let size = Buffer.byteLength(body)
   checkSize(size)
   const attachments = files.map(({ name, type, base64 }, index) => {
@@ -151,6 +176,7 @@ export async function composeMime({ name, email }, draft) {
     messageId: internetId,
     from: { name: clean(name), address: email },
     to: to.map(address => ({ address })),
+    cc: cc.map(address => ({ address })),
     subject: clean(subject),
     text: body,
     attachments,
@@ -158,5 +184,9 @@ export async function composeMime({ name, email }, draft) {
     references: reply,
   }).compile().build()
   checkSize(raw.length)
-  return { raw, internetId, envelope: { from: email, to } }
+  // The SMTP message never contains a Bcc header. Preserve it only for
+  // the owner's private IMAP Sent copy, using validated ASCII addresses.
+  const sentRaw = bcc.length ? Buffer.concat([Buffer.from('Bcc: ' + bcc.join(',\r\n ') + '\r\n', 'ascii'), raw]) : undefined
+  if (sentRaw) checkSize(sentRaw.length)
+  return { raw, internetId, envelope: { from: email, to: [...to, ...cc, ...bcc] }, ...(sentRaw && { sentRaw }) }
 }

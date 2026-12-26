@@ -9,6 +9,8 @@ import {
   ChevronDown,
   Ellipsis,
   Reply,
+  ReplyAll,
+  Inbox,
   Forward,
   RefreshCw,
   Star,
@@ -17,7 +19,9 @@ import {
 } from 'lucide-react'
 import { Attachments } from './Attachments'
 import { Icon, SenderFace } from './Controls'
-import { timeLabel } from './mail'
+import { restoreFolder, timeLabel } from './mail'
+import { replyAllRecipients } from './delivery'
+import { HtmlMessage } from './HtmlMessage'
 import { useReversal } from './transitions'
 import type { Mailbox, Message, Folder } from './model'
 import './addresses.css'
@@ -43,6 +47,8 @@ type Detail = {
 function MessageDetails({
   sender,
   recipients,
+  copies,
+  blind,
   replyTo,
   subject,
   date,
@@ -50,6 +56,8 @@ function MessageDetails({
 }: {
   sender: string
   recipients: string[]
+  copies: string[]
+  blind: string[]
   replyTo?: string
   subject: string
   date: number
@@ -62,6 +70,12 @@ function MessageDetails({
   const fields: Detail[] = [{ label: '发件人', value: sender, kind: 'address' }]
   recipients.forEach((value, index) =>
     fields.push({ label: '收件人', value, kind: 'address', repeated: index > 0 }),
+  )
+  copies.forEach((value, index) =>
+    fields.push({ label: '抄送', value, kind: 'address', repeated: index > 0 }),
+  )
+  blind.forEach((value, index) =>
+    fields.push({ label: '密送', value, kind: 'address', repeated: index > 0 }),
   )
   if (replyTo && replyTo !== sender) fields.push({ label: '回复至', value: replyTo, kind: 'address' })
   fields.push(
@@ -226,7 +240,7 @@ function PendingBody({ loading, loadError, onRetry, retryLabel = '重新加载' 
   )
 }
 
-function Letter({ msg, box, ...state }: { msg: Message; box: Mailbox } & BodyState) {
+function Letter({ msg, box, onMailto, ...state }: { msg: Message; box: Mailbox; onMailto: (address: string) => void } & BodyState) {
   const own = msg.email.toLowerCase() === box.email.toLowerCase()
   const name = msg.from || msg.email || '未知发件人'
   const [expanded, setExpanded] = useState(false)
@@ -234,17 +248,18 @@ function Letter({ msg, box, ...state }: { msg: Message; box: Mailbox } & BodySta
   const toggle = useRef<HTMLButtonElement>(null)
   const details = useRef<HTMLDivElement>(null)
   useReversal(details, expanded, 'grid-template-rows')
-  const recipients = msg.to
+  const addresses = (value = '') => value
     .split(/[,，;；]/)
     .map((address) => address.trim())
     .filter(Boolean)
-  const sentToMe = recipients.some((address) => address.toLowerCase() === box.email.toLowerCase())
-  const recipient =
-    !own && (sentToMe || !recipients.length)
-      ? '发给我'
-      : recipients.length
-        ? '发给 ' + recipients[0]
-        : '查看邮件详情'
+  const recipients = addresses(msg.to)
+  const copies = addresses(msg.cc)
+  const blind = own && msg.folder === 'sent' ? addresses(msg.bcc) : []
+  const mine = (address: string) => address.toLowerCase() === box.email.toLowerCase()
+  const copied = !own && !recipients.some(mine) && copies.some(mine)
+  const recipient = copied ? '抄送给我'
+    : !own && (recipients.some(mine) || (!recipients.length && !copies.length)) ? '发给我'
+    : recipients.length ? '发给 ' + recipients[0] : blind.length ? '密送 ' + blind.length + ' 人' : '查看邮件详情'
   function detailsKey(e: KeyboardEvent<HTMLElement>) {
     if (!expanded || e.defaultPrevented || e.nativeEvent.isComposing) return
     if (e.key === 'Escape') {
@@ -287,7 +302,8 @@ function Letter({ msg, box, ...state }: { msg: Message; box: Mailbox } & BodySta
           <b title={name}>{own ? '我' : name}</b>
           <small>
             <span>{recipient}</span>
-            {recipients.length > 1 && <span>等 {recipients.length} 人</span>}
+            {!copied && recipients.length > 1 && <span>等 {recipients.length} 人</span>}
+            {!copied && copies.length > 0 && <span>· 抄送 {copies.length} 人</span>}
             <ChevronDown size={12} aria-hidden />
           </small>
         </button>
@@ -321,6 +337,8 @@ function Letter({ msg, box, ...state }: { msg: Message; box: Mailbox } & BodySta
         <MessageDetails
           sender={msg.email}
           recipients={recipients}
+          copies={copies}
+          blind={blind}
           replyTo={msg.replyTo}
           subject={msg.subject}
           date={msg.date}
@@ -332,8 +350,8 @@ function Letter({ msg, box, ...state }: { msg: Message; box: Mailbox } & BodySta
       ) : (
         <>
           <div className="copytext">
-            {/* MIME content is untrusted. Preserve line breaks in a single plain text node. */}
-            {msg.body.trim() ? (
+            {msg.partial && <small role="status" className="remote-empty remote-preview">{msg.partial}</small>}
+            {msg.html ? <HtmlMessage key={msg.id} message={msg} onMailto={onMailto} /> : msg.body.trim() ? (
               <p dir="auto" className="remote-body">
                 {msg.body}
               </p>
@@ -356,6 +374,8 @@ interface ReaderProps extends BodyState {
   move: (to: Folder) => void
   onDeleteForever: () => void
   reply: () => void
+  replyAll: () => void
+  onMailto: (address: string) => void
   forwarding: () => void
   moreOpen: boolean
   step: (n: number) => void
@@ -373,6 +393,8 @@ export function Reader({
   move,
   onDeleteForever,
   reply,
+  replyAll,
+  onMailto,
   forwarding,
   moreOpen,
   step,
@@ -387,6 +409,7 @@ export function Reader({
 }: ReaderProps) {
   const body = useRef<HTMLElement>(null)
   const archived = m.folder === 'archive',
+    junk = m.folder === 'junk',
     deleted = m.folder === 'trash',
     own = m.email.toLowerCase() === box.email.toLowerCase()
   const pending = m.loaded === false
@@ -396,11 +419,12 @@ export function Reader({
         m.threadId &&
         item.id !== m.id &&
         item.threadId === m.threadId &&
-        item.folder !== 'trash' &&
+        item.folder !== 'trash' && (item.folder === 'junk') === junk &&
         item.loaded !== false,
     )
     .sort((a, b) => a.date - b.date)
-  const name = own ? m.to : m.from || m.email
+  const all = replyAllRecipients(m, box.email)
+  const name = own ? m.to || m.cc || '' : m.from || m.email
   const replyLabel = (resume ? '继续回复 ' : '回复 ') + name
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = scrollToReply ? body.current.scrollHeight : 0
@@ -412,7 +436,7 @@ export function Reader({
         <div className="tools">
           {deleted ? (
             <>
-              <Icon label="恢复邮件" icon={Undo2} onClick={() => move(m.previousFolder ?? 'inbox')} />
+              <Icon label="恢复邮件" icon={Undo2} onClick={() => move(restoreFolder(box, m))} />
               <Icon label="永久删除" className="trash-action" icon={Trash2} onClick={onDeleteForever} />
             </>
           ) : (
@@ -424,7 +448,7 @@ export function Reader({
                 onClick={star}
                 aria-pressed={m.starred}
               />
-              {(archived || !own) && (
+              {junk ? <Icon label="不是垃圾邮件" icon={Inbox} onClick={() => move(restoreFolder(box, m))} /> : (archived || !own) && (
                 <Icon
                   label={archived ? '取消归档' : '归档邮件'}
                   icon={archived ? ArchiveRestore : Archive}
@@ -449,6 +473,7 @@ export function Reader({
           </h1>
           <Letter
             msg={m}
+            onMailto={onMailto}
             box={box}
             loading={loading}
             loadError={loadError}
@@ -461,7 +486,7 @@ export function Reader({
                 {own ? '同一会话' : '回复'} · {thread.length}
               </h3>
               {thread.map((item) => (
-                <Letter key={item.id} msg={item} box={box} />
+                <Letter key={item.id} msg={item} box={box} onMailto={onMailto} />
               ))}
             </section>
           )}
@@ -481,13 +506,20 @@ export function Reader({
               {replyLabel}…
             </span>
           </button>
+          {all.cc && <>
+            <span className="divider" aria-hidden />
+            <button type="button" className="forward-action" disabled={pending}
+              aria-label="全部回复" data-tip="全部回复" onClick={replyAll}>
+              <ReplyAll /><span>全部回复</span>
+            </button>
+          </>}
           <span className="divider" aria-hidden />
           <button
             type="button"
             className="forward-action"
-            disabled={pending}
-            aria-label="转发"
-            data-tip="转发"
+            disabled={pending || !!m.partial}
+            aria-label={m.partial ? '仅预览正文，请在原邮箱转发' : '转发'}
+            data-tip={m.partial || '转发'}
             onClick={forwarding}
           >
             <Forward />

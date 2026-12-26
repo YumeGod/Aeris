@@ -13,22 +13,36 @@ const fields = [
 type Field = typeof fields[number][0]
 type Problem = { field?: Field; message: string }
 
-export function PasswordSettings({ account, disabled, saving, onSaving, onRelogin, beforeChange }: {
+export function PasswordSettings({ account, disabled, saving, onSaving, onRelogin, beforeChange,
+  open, onToggle, oauthVerified, onExpired, onChanged }: {
   account: Mailbox
   onRelogin: (reason: string) => void
   beforeChange: () => Promise<void>
   disabled: boolean
   saving: boolean
   onSaving: (value: boolean) => void
+  open: boolean
+  onToggle: () => void
+  oauthVerified: boolean
+  onExpired: () => void
+  onChanged: () => void
 }) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const form = useRef<HTMLFormElement>(null)
-  const [open, setOpen] = useState(false)
   const [visible, setVisible] = useState<Field>()
   const [problem, setProblem] = useState<Problem>()
   const [saved, setSaved] = useState(false)
   const mailbox = account.remote?.passwordMode === 'mailbox'
+  const provider = account.remote?.provider === 'google' ? 'Google' : 'Microsoft'
+  const verified = oauthVerified && !!account.remote?.provider
+
+  useLayoutEffect(() => {
+    if (open) return
+    form.current?.reset()
+    setVisible(undefined)
+    setProblem(undefined)
+  }, [open])
 
   useEffect(() => {
     if (!saved) return
@@ -41,20 +55,17 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
     if (!open || !form.current) return
     if (problem?.field) {
       const input = form.current.elements.namedItem(problem.field) as HTMLInputElement
-      input.focus()
-      input.select()
+      input?.focus()
+      input?.select()
     } else if (problem) {
       form.current.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' })
     }
   }, [problem, saved, open])
 
   function toggle() {
-    form.current?.reset()
-    setVisible(undefined)
-    setProblem(undefined)
     setSaved(false)
     if (open) trigger.current?.focus()
-    setOpen(!open)
+    onToggle()
   }
 
   function cancel(event: KeyboardEvent) {
@@ -67,9 +78,9 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
     event.preventDefault()
     if (disabled || !open) return
     const data = new FormData(event.currentTarget)
-    const currentPassword = String(data.get('currentPassword'))
+    const currentPassword = String(data.get('currentPassword') ?? '')
     const newPassword = String(data.get('newPassword'))
-    if (!currentPassword) return setProblem({ field: 'currentPassword', message: '请填写当前密码。' })
+    if (!verified && !currentPassword) return setProblem({ field: 'currentPassword', message: '请填写当前密码。' })
     if (Array.from(newPassword).length < 12 || !newPassword.trim())
       return setProblem({ field: 'newPassword', message: '请设置至少 12 个字符的新密码。' })
     if (currentPassword === newPassword)
@@ -82,14 +93,19 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
     onSaving(true)
     try {
       await beforeChange()
-      const result = await request<{ changed: true; relogin?: boolean }>(account, 'account/password', { currentPassword, newPassword })
+      const result = await request<{ changed: true; relogin?: boolean }>(account, 'account/password',
+        verified ? { newPassword, oauthVerified: true } : { currentPassword, newPassword })
       form.current?.reset()
       if (result.relogin) return onRelogin('密码已修改，请用新密码重新登录。')
-      setOpen(false)
+      onChanged()
       setSaved(true)
     } catch (error) {
       const code = error instanceof MailError ? error.code : undefined
       if (error instanceof MailError && code === 'DISCONNECTED') return onRelogin(error.message)
+      if (code === 'OAUTH_EXPIRED') {
+        onExpired()
+        return setProblem({ field: 'currentPassword', message: provider + ' 验证已过期。请输入当前 Aeris 密码，或重新授权后再试。' })
+      }
       if (code === 'PASSWORD_UNKNOWN') form.current?.reset()
       setProblem({
         field: code === 'CURRENT_PASSWORD' ? 'currentPassword' : code === 'PASSWORD_POLICY' ? 'newPassword' : undefined,
@@ -101,10 +117,13 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
   }
 
   return <>
-    <button type="button" ref={trigger} className="pref-link pref-edit-connection pref-password-toggle"
+    <button type="button" ref={trigger} aria-label="修改密码" className="pref-link pref-edit-connection pref-password-toggle"
       disabled={disabled} aria-expanded={open} aria-controls={id} onClick={toggle} onKeyDown={cancel}>
       修改密码
-      <span aria-live="polite">{saved && <><Check aria-hidden/>密码已修改</>}<ChevronDown aria-hidden/></span>
+      <span aria-live="polite">
+        {saved ? <><Check aria-hidden/>密码已修改</> : verified ? provider + ' 已验证' : mailbox ? '邮箱密码' : account.remote?.passwordMode !== 'unavailable' && 'Aeris 密码'}
+        <ChevronDown aria-hidden/>
+      </span>
     </button>
     <div id={id} className="pref-password pref-advanced" inert={!open} aria-hidden={!open} onKeyDown={cancel}>
       <div className="pref-advanced-inner">
@@ -112,9 +131,10 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
           <p className="pref-password-content">管理员尚未启用此邮箱的密码修改功能。</p>
         ) : <form ref={form} method="post" aria-label="修改密码" className="pref-password-content"
           noValidate onSubmit={submit} onInput={() => setProblem(undefined)} aria-busy={saving}>
-          <p>{preview && '本地模拟 · '}{mailbox ? '修改此邮箱的登录密码。' : '仅修改 Aeris 密码，原邮箱密码不变。'}其他设备需重新登录。</p>
+          <p>{preview && '本地模拟 · '}{verified && '已通过 ' + provider + ' 验证，可直接设置新密码。'}
+            {mailbox ? '修改此邮箱的登录密码。' : '仅修改 Aeris 密码，原邮箱密码不变。'}其他设备需重新登录，已有恢复密钥将失效。</p>
           <input hidden readOnly name="username" value={account.email} autoComplete="username"/>
-          {fields.map(([name, label, placeholder]) => (
+          {fields.map(([name, label, placeholder]) => verified && name === 'currentPassword' ? null : (
             <div className="credential" key={name}>
               <label htmlFor={id + name}>{label}</label>
               <input id={id + name} name={name} placeholder={placeholder} type={visible === name ? 'text' : 'password'}

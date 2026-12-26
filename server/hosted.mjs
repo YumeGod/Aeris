@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { validClient } from './oauth.mjs'
+import { restoreVaultFiles } from './vault-files.mjs'
 
 const policyError = (publicMessage, status = 400, code = 'INVALID') =>
   Object.assign(new Error(publicMessage), { publicMessage, status, code })
@@ -61,17 +62,19 @@ const schema = z.strictObject({
     preferences.extend({ glassVersion: z.literal(2), waveStrength: percent, highlightStrength: percent }),
   ]),
   tags: z.array(z.strictObject({ id, name: z.string().max(100), color: z.string().regex(/^#[a-f\d]{6}$/i) })).max(300),
-  labels: z.array(z.strictObject({ id, tags: z.array(id).max(300), previousFolder: z.enum(['inbox','sent','archive']).optional() })).max(10000),
+  labels: z.array(z.strictObject({ id, tags: z.array(id).max(300), previousFolder: z.union([z.enum(['inbox','sent','archive','junk']), z.string().regex(/^custom-[a-f0-9]{24}$/)]).optional() })).max(10000),
   drafts: z.array(z.strictObject({
-    id, mode: z.enum(['reply','new','forward']), threadId: z.string().max(1500).optional(),
+    id, mode: z.enum(['reply','replyAll','new','forward']), threadId: z.string().max(1500).optional(),
     inReplyTo: z.string().max(1000).optional(), originalId: id.optional(),
-    to: z.string().max(50000), subject: z.string().max(4096), body: z.string().max(2 * 1024 ** 2),
+    to: z.string().max(50000), cc: z.string().max(50000).optional(), bcc: z.string().max(50000).optional(),
+    subject: z.string().max(4096), body: z.string().max(2 * 1024 ** 2),
     files: z.array(file).max(100), date: z.number().int().nonnegative(),
   })).max(500),
 })
 export function writeVault(vault, account, { version, data }) {
-  const checked = schema.safeParse(data)
-  if (!checked.success || !Number.isSafeInteger(version) || version < 0)
+  if (!Number.isSafeInteger(version) || version < 0) throw policyError('无效的账户版本。')
+  const checked = schema.safeParse(restoreVaultFiles(vault, account, version, data))
+  if (!checked.success)
     throw policyError('无法保存，请检查草稿、附件及设置。')
   return vault.save(account, version, checked.data)
 }

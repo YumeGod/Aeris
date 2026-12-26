@@ -1,11 +1,13 @@
+import { changedFolders, type FolderAction, type FolderResult } from './folderChanges'
 import { useEffect, useRef, useState } from 'react'
-import { moveTo, patchMessage, withoutMessage } from './mail'
-import type { Draft, Folder, Mailbox, Message } from './model'
+import { isCustom, moveTo, patchMessage, withoutMessage, type Session } from './mail'
+import { useRemoteSearch } from './useRemoteSearch'
+import type { CustomFolderId, Draft, Folder, Mailbox, Message } from './model'
 import {
   decodeMessage, encodeDraft, MailError, maxLimit, mergeSnapshot, pageSize, recordDelivery,
   purgeFromTrash, request, type Delivery, type Envelope, type Snapshot,
 } from './remote'
-import { applyLabels, retireMessage, runtime } from './persistence'
+import { applyLabels, remapLabels, retireMessage, runtime } from './persistence'
 import type { useMailbox } from './useMailbox'
 
 type State = {
@@ -17,7 +19,7 @@ type State = {
 }
 export const errorText = (error: unknown) => error instanceof Error ? error.message : '连接失败，请稍后重试。'
 
-export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: string) => void) {
+export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: string) => void, session: Session) {
   const { box, edit, get } = store
   const { id } = box
   const [states, setStates] = useState<Record<string, State>>({})
@@ -52,6 +54,18 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
     return job
   }
 
+  const search = useRemoteSearch(store, session, enqueue, state.connected === false || store.expired,
+    () => update(id, { connected: false }))
+  const hits = useRef(search.ids)
+  hits.current = search.ids
+
+  const focus = useRef<CustomFolderId | undefined>(undefined)
+  focus.current = isCustom(session.view) ? session.view : undefined
+  useEffect(() => {
+    if (focus.current && box.skippedFolders?.includes(focus.current) &&
+      !state.syncing && !state.error && state.connected) void sync(false, true)
+  }, [id, session.view, state.syncing, state.connected])
+
   async function sync(more = false, silent = false) {
     if (syncing.current.has(id)) return
     syncing.current.add(id)
@@ -59,9 +73,18 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
     try {
       await enqueue(async current => {
         const limit = Math.min(maxLimit, (current.syncLimit ?? pageSize) + (more ? pageSize : 0))
-        const snapshot = await request<Snapshot>(current, 'sync', { limit })
+        const folder = active.current === id ? focus.current : undefined
+        const snapshot = await request<Snapshot>(current, 'sync', { limit, focus: folder }).catch(error => {
+          // A folder renamed elsewhere can no longer be the priority folder.
+          if (folder && error instanceof MailError && error.code === 'FOLDER_STALE')
+            return request<Snapshot>(current, 'sync', { limit })
+          throw error
+        })
         const latest = get(id)
-        if (latest) edit(applyLabels(mergeSnapshot(latest, snapshot, limit)))
+        if (latest) {
+          const next = mergeSnapshot(latest, snapshot, limit, active.current === id ? hits.current : undefined)
+          edit(applyLabels(next, latest))
+        }
         update(id, { connected: true, error: undefined })
         if (!silent && active.current === id) notify(more ? '已载入更早的邮件' : '邮件已同步')
       })
@@ -125,7 +148,7 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
     } catch (e) { report(e) }
   }
   // Both the reader and the list's attachment preview use IMAP PEEK. Only the
-  // reader follows it with a Seen update, after the complete body has arrived.
+  // reader follows it with a Seen update, after readable text has arrived.
   async function loadContents(current: Mailbox, item: Message) {
     const cached = current.messages.find(m => m.id === item.id)
     if (!cached) throw new Error('这封邮件已变动，请同步后再试。')
@@ -135,7 +158,10 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
     const prior = latest?.messages.find(m => m.id === item.id)
     if (!latest || !prior) throw new Error('这封邮件已变动，请同步后再试。')
     const loaded = {
-      ...prior, body: message.body, files: message.files, hasFiles: message.files.length > 0, loaded: true,
+      ...prior, body: message.body, files: message.files, hasFiles: !!message.hasFiles || message.files.length > 0,
+      html: message.html, hasRemoteImages: message.hasRemoteImages,
+      bcc: prior.folder === 'sent' ? message.bcc ?? prior.bcc : undefined,
+      partial: message.partial, cc: message.cc ?? prior.cc, loaded: true,
       replyTo: message.replyTo || prior.replyTo,
     }
     edit(patchMessage(latest, item.id, loaded))
@@ -144,6 +170,7 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
   async function fetchFiles(item: Message) {
     try {
       const loaded = await enqueue(current => loadContents(current, item))
+      if (loaded.partial) throw new Error('邮件超过 30 MiB，请在原邮箱下载附件。')
       if (!loaded.files.length) throw new Error('这封邮件中没有可下载的附件。')
       return active.current === id
     } catch (e) {
@@ -174,6 +201,32 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
     }
   }
 
+  async function manageFolder(action: FolderAction, folder?: CustomFolderId, name?: string) {
+    try {
+      return await enqueue(async current => {
+        await store.settle()
+        const result = await request<FolderResult>(current, 'folders', { action, id: folder, name })
+        // Never retire local metadata when the server's acknowledgement is incomplete.
+        if (!Array.isArray(result?.folders) || (action !== 'delete' &&
+            (!result.id || !result.folders.some(f => f.id === result.id))) ||
+            (folder && result.folders.some(f => f.id === folder)))
+          throw new MailError('未能确认文件夹操作结果，请同步后再检查。', 'FOLDER_UNKNOWN')
+        const latest = get(id)
+        if (!latest || active.current !== id) throw new Error('邮箱连接已变更。')
+        const change = folder ? { from: folder, to: result.id } : undefined
+        if (change) remapLabels(id, change)
+        edit(changedFolders(latest, result, change))
+        return result
+      })
+    } catch (error) {
+      if (error instanceof MailError) {
+        if (error.code === 'DISCONNECTED') update(id, { connected: false })
+        if (error.code === 'FOLDER_STALE' || error.code === 'FOLDER_UNKNOWN') void sync(false, true)
+      }
+      throw error
+    }
+  }
+
   async function move(item: Message, to: Folder, previous?: Message['previousFolder']) {
     return enqueue(async current => {
       if (item.localSent) throw new Error('这封信的已发送副本尚未同步，请稍后重试。')
@@ -185,7 +238,8 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
       if (result.id !== item.id) retireMessage(id, item.id)
       if (result.id) {
         const newId = result.id
-        const updated = patchMessage(next, item.id, { id: newId, ...(previous ? { previousFolder: previous } : {}) })
+        const updated = patchMessage(next, item.id, { id: newId, searchOnly: undefined,
+          ...(previous ? { previousFolder: previous } : {}) })
         if (updated.drafts.some(d => d.originalId === item.id))
           updated.drafts = updated.drafts.map(d => d.originalId === item.id ? { ...d, originalId: newId } : d)
         edit(updated)
@@ -242,5 +296,5 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
       sendLock.current = false
     }
   }
-  return { ...state, sync, disconnect, remove, flag, read, fetchFiles, move, purge, discard, send, sending, report }
+  return { ...state, search, manageFolder, sync, disconnect, remove, flag, read, fetchFiles, move, purge, discard, send, sending, report }
 }

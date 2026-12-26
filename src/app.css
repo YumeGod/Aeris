@@ -474,15 +474,14 @@ nav {
     bottom: 3%;
     padding-block: 15px;
   }
-  .mail .dock .theme {
-    display: none;
-  }
 }
-@media (max-height: 420px) {
+@media (max-height: 420px) and (max-width: 685px) {
   .mail .dock .split,
   .mail .dock .nav-archive {
     display: none;
   }
+}
+@media (max-height: 420px) {
   .mail .front {
     padding-block: 12px;
   }

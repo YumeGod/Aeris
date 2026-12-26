@@ -1,0 +1,22 @@
+.mail .mail-load.search-status {
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  text-align: center;
+}
+.mail .reading .remote-preview {
+  display: block;
+  width: fit-content;
+  padding-block: 4px 10px;
+  line-height: 1.65;
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mail .find .search-spinner {
+    animation: aeris-sync 1.35s linear infinite;
+  }
+  .mail .reading .remote-preview {
+    animation: remote-ready var(--smooth) var(--ease-out);
+  }
+}
+.draft-copy { color: var(--focus); font-size: .86em; margin-inline-end: .6em; font-weight: 550; }

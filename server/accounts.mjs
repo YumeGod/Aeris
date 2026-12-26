@@ -1,6 +1,6 @@
-import { createHash, randomBytes } from 'node:crypto'
-import { createMailbox } from './mailcow.mjs'
-import { changeMailboxPassword } from './mailcow-password.mjs'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createMailbox, resetMailboxPassword } from './mailcow.mjs'
+import { changeMailboxPassword, verifyMailboxOwner } from './mailcow-password.mjs'
 
 const failure = (publicMessage, status = 400, code = 'INVALID') =>
   Object.assign(new Error(publicMessage), { publicMessage, status, code })
@@ -22,6 +22,7 @@ function sameServers(a, b) {
 
 export function loginOptions({domain, allowExternal, allowImap, allowCustom, presets}) {
   return {
+    ...(domain?.recovery && { domainRecovery: true }),
     domain: domain?.name ?? null, registration: domain?.registration === 'mailcow',
     inviteRequired: !!domain?.mailcow?.inviteCode, allowExternal, allowImap, allowCustom, presets,
   }
@@ -29,7 +30,7 @@ export function loginOptions({domain, allowExternal, allowImap, allowCustom, pre
 
 // A managed domain authenticates directly against the administrator's servers.
 // A linked mailbox uses an independent login secret. These namespaces never mix.
-export function createAccounts({ policy, vault, oauth, open, address, provision = createMailbox, changeDomainPassword }) {
+export function createAccounts({ policy, vault, oauth, open, address, provision = createMailbox, changeDomainPassword, resetDomainPassword, verifyDomainOwner }) {
   const { domain, allowExternal, allowImap, allowCustom, providers, presets } = policy
   const changeDomain = changeDomainPassword ?? (domain?.passwordOrigin &&
     ((...args) => changeMailboxPassword(domain.passwordOrigin, ...args)))
@@ -91,36 +92,133 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
       return { id, profile, mail }
     } finally { opening.delete(attempt) }
   }
-  async function changePassword(email, { account, currentPassword, newPassword: next }, ensureActive) {
+  const identity = (email, changes) => vault.identityData(isDomain(email) ? 'domain/' + email : externalKey(email), changes)
+  const recoveryAllowed = email => !isDomain(email) || !!domain.recovery
+  const recoveryHash = key => createHash('sha256').update(key.replace(/[\s-]/g, '').toUpperCase()).digest()
+  const busy = () => failure('该邮箱正在更新，请稍后再试。', 409, 'CONFLICT')
+  async function exclusive(email, work) {
+    const login = externalKey(email)
+    if (updatingKeys.has(login)) throw busy()
+    updatingKeys.add(login)
+    try { return await work(login) } finally { updatingKeys.delete(login) }
+  }
+  function validateReset(record, account, email, next) {
+    if (record.id !== account || record.profile.email !== email) throw denied()
+    if (record.profile.provider ? !providers.includes(record.profile.provider) : !allowImap) throw denied()
+    if (record.password === next) throw failure('请使用与邮箱授权码不同的登录密码。')
+  }
+  async function verifyOwner(entry, currentPassword, login, account, ensureActive) {
+    if (!valid(currentPassword, 1024) || !currentPassword.isWellFormed()) throw invalid()
+    try {
+      if (isDomain(entry.email)) {
+        if (domain.recovery) {
+          if (verifyDomainOwner) return await verifyDomainOwner(entry.email, currentPassword, ensureActive)
+          return await verifyMailboxOwner(domain.recovery.origin, entry.email, currentPassword, ensureActive)
+        }
+        const check = await open(entry.profile, { password: currentPassword })
+        await check.close().catch(() => {})
+      } else {
+        const record = await vault.loginWithPassword(login, currentPassword)
+        if (record.id !== account || record.profile.email !== entry.email) throw denied()
+      }
+    } catch (err) {
+      if (['AUTH', 'BAD_LOGIN'].includes(err.code)) throw failure('当前密码不正确。', 401, 'CURRENT_PASSWORD')
+      throw err
+    }
+  }
+  async function manage(entry, data, remove, ensureActive) {
+    const { email } = entry
+    return exclusive(email, async login => {
+      if (!remove && !recoveryAllowed(email)) throw denied()
+      await verifyOwner(entry, data.currentPassword, login, data.account, ensureActive)
+      ensureActive()
+      if (remove) {
+        vault.removeIdentity(isDomain(email) ? 'domain/' + email : login, data.account, !isDomain(email))
+        invalidateOpening(email)
+        return { removed: true }
+      }
+      const key = randomBytes(16).toString('hex').toUpperCase().match(/.{4}/g).join('-')
+      identity(email, { recovery: {
+        digest: recoveryHash(key).toString('hex'), expires: Date.now() + 365 * 86400000, account: data.account,
+      } })
+      return { key }
+    })
+  }
+  async function recover(data, throttle, disconnect) {
+    const email = normalize(data.email)
+    throttle(email)
+    const next = data.newPassword
+    newPassword(next)
+    if (!next.isWellFormed()) throw failure('请检查新密码中的字符。')
+    const badKey = () => failure('邮箱地址或恢复密钥无效，或密钥已过期。', 400, 'RECOVERY_INVALID')
+    if (!valid(data.key, 128) || !recoveryAllowed(email)) throw badKey()
+    return exclusive(email, async login => {
+      const saved = identity(email).recovery
+      const matches = timingSafeEqual(recoveryHash(data.key), saved ? Buffer.from(saved.digest, 'hex') : Buffer.alloc(32))
+      if (!matches || !saved || saved.expires <= Date.now()) throw badKey()
+      if (isDomain(email)) {
+        // Consume before crossing the network. A crash or an ambiguous response
+        // must not leave a reusable key after an upstream password change.
+        identity(email, { recovery: undefined })
+        try {
+          if (resetDomainPassword) await resetDomainPassword(email, next)
+          else await resetMailboxPassword(domain, email, next)
+        } catch (err) {
+          if (err.code === 'PASSWORD_POLICY') identity(email, { recovery: saved })
+          else { invalidateOpening(email); disconnect(saved.account) }
+          throw err
+        }
+      } else {
+        checkExternal(email)
+        await vault.resetLogin(login, next, record => validateReset(record, saved.account, email, next))
+      }
+      invalidateOpening(email)
+      disconnect(saved.account)
+      return { changed: true }
+    })
+  }
+  async function changePassword(email, { account, currentPassword, newPassword: next, oauthVerified }, ensureActive, proof) {
     const domainLogin = isDomain(email)
     if (domainLogin && !changeDomain)
       throw failure('管理员尚未启用此邮箱的密码修改功能。', 403, 'MANAGED_PASSWORD')
     if (!domainLogin) checkExternal(email)
-    if (!valid(currentPassword, 1024) || !currentPassword.isWellFormed()) throw failure('请填写当前密码。')
+    const byOAuth = oauthVerified === true
+    const checkProof = () => {
+      if (domainLogin || !proof?.()) throw failure('授权已过期，请重新使用 Google 或 Microsoft 登录。', 403, 'OAUTH_EXPIRED')
+    }
+    if (byOAuth) checkProof()
+    else if (!valid(currentPassword, 1024) || !currentPassword.isWellFormed()) throw failure('请填写当前密码。')
     newPassword(next)
     if (!next.isWellFormed()) throw failure('请检查新密码中的字符。')
     if (currentPassword === next) throw failure('新密码不能与当前密码相同。')
-    const login = externalKey(email)
-    if (updatingKeys.has(login)) throw failure('该邮箱正在更新，请稍后再试。', 409, 'CONFLICT')
-    updatingKeys.add(login)
-    try {
+    return exclusive(email, async login => {
       ensureActive()
-      if (domainLogin) {
-        await changeDomain(email, currentPassword, next, ensureActive)
-      } else {
-        await vault.changePassword(login, currentPassword, next, record => {
-          ensureActive()
-          if (record.id !== account || record.profile.email !== email) throw denied()
-          if (record.profile.provider ? !providers.includes(record.profile.provider) : !allowImap) throw denied()
-          if (record.password === next) throw failure('请使用与邮箱授权码不同的登录密码。')
-        })
+      try {
+        if (domainLogin) {
+          await changeDomain(email, currentPassword, next, ensureActive)
+          identity(email, { recovery: undefined })
+        } else {
+          const validate = record => {
+            ensureActive()
+            validateReset(record, account, email, next)
+            if (byOAuth) {
+              checkProof()
+              if (!record.profile.provider || !record.refreshToken) throw denied()
+            }
+          }
+          if (byOAuth) await vault.resetLogin(login, next, validate)
+          else await vault.changePassword(login, currentPassword, next, validate)
+        }
+        invalidateOpening(email)
+      } catch (e) {
+        if (e.code === 'PASSWORD_UNKNOWN') {
+          invalidateOpening(email)
+          identity(email, { recovery: undefined })
+        }
+        if (e.code === 'BAD_LOGIN') throw failure('当前密码不正确。', 401, 'CURRENT_PASSWORD')
+        throw e
       }
-      invalidateOpening(email)
-    } catch (e) {
-      if (e.code === 'PASSWORD_UNKNOWN') invalidateOpening(email)
-      if (e.code === 'BAD_LOGIN') throw failure('当前密码不正确。', 401, 'CURRENT_PASSWORD')
-      throw e
-    } finally { updatingKeys.delete(login) }
+    })
   }
   async function fromOAuth(identity, binding, password) {
     const { id, profile, getAccessToken } = identity
@@ -135,15 +233,17 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
       enrollments.set(ticket, { identity, binding, expires: Date.now() + 300_000 })
       return { enroll: ticket, email }
     }
-    const mail = await open(profile, { getAccessToken })
-    await commit(mail, async () => {
-      const refreshToken = identity.getRefreshToken()
-      if (password) await vault.registerLogin(login, password, { id, profile, refreshToken })
-      else if (!vault.reauthorize(login, id, refreshToken))
-        throw failure('此地址已通过其他方式绑定，请使用原账号登录。', 409, 'ACCOUNT_EXISTS')
-      identity.onRefresh(rotation(login, refreshToken))
+    return exclusive(email, async () => {
+      const mail = await open(profile, { getAccessToken })
+      await commit(mail, async () => {
+        const refreshToken = identity.getRefreshToken()
+        if (password) await vault.registerLogin(login, password, { id, profile, refreshToken })
+        else if (!vault.reauthorize(login, id, refreshToken))
+          throw failure('此地址已通过其他方式绑定，请使用原账号登录。', 409, 'ACCOUNT_EXISTS')
+        identity.onRefresh(rotation(login, refreshToken))
+      })
+      return { id, profile, mail }
     })
-    return { id, profile, mail }
   }
   async function authenticate(op, data, binding, entry, throttle) {
     if ((op === 'account/link' || op === 'account/update') && !allowImap) throw denied()
@@ -209,7 +309,12 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
         (data.account && (!entry || data.account !== old.id || entry.email !== email)))) throw denied()
     if (!valid(data.config?.password, 1024)) throw failure('请填写邮箱授权码或应用专用密码。')
     if (password === data.config.password) throw failure('请为 Aeris 设置与邮箱授权码不同的登录密码。')
-    const profile = profileFor(email, data.config, updating)
+    // The repair form only edits transport settings. Keep an existing
+    // sender name when no explicit replacement was submitted.
+    const config = updating && !data.config.name
+      ? { ...data.config, name: identity(email).name || old.profile.name }
+      : data.config
+    const profile = profileFor(email, config, updating)
     // Restore legacy managed data only for a matching historical preset.
     const zone = email.split('@')[1]
     const host = ['icloud.com','me.com','mac.com'].includes(zone) ? 'mail.me.com' :
@@ -233,5 +338,5 @@ export function createAccounts({ policy, vault, oauth, open, address, provision 
   function prune() {
     for (const [key, flow] of enrollments) if (flow.expires <= Date.now()) enrollments.delete(key)
   }
-  return { authenticate, changePassword, prune, close() { enrollments.clear() } }
+  return { authenticate, changePassword, manage, recover, identity, recoveryAllowed, prune, close() { enrollments.clear() } }
 }

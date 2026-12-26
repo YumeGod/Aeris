@@ -18,6 +18,7 @@ const mailcow = z.strictObject({
     const match = /^https:\/\/([a-z0-9.-]+)(?::443)?\/?$/i.exec(value)
     return !!match && publicName(match[1]) && URL.canParse(value)
   }).transform(value => new URL(value).origin),
+  recoveryKey: z.string().optional(),
   apiKey: z.string().optional(),
   quotaMiB: z.int().positive().max(Math.floor(Number.MAX_SAFE_INTEGER / 1024 ** 2)).default(1024),
   inviteCode: z.string().optional(),
@@ -34,6 +35,7 @@ const schema = z.strictObject({
     imap: z.strictObject({ host, port: imap }).optional(),
     smtp: z.strictObject({ host, port: smtp }).optional(),
     registration: z.enum(['closed', 'mailcow']).default('closed'),
+    passwordRecovery: z.enum(['mailcow', 'disabled']).default('mailcow'),
     passwordChange: z.enum(['mailcow', 'disabled']).optional(),
     mailcow: mailcow.optional(),
   }).optional(),
@@ -48,7 +50,7 @@ function ownDomain(domain, env) {
   if (!domain?.name || !domain.imap || !domain.smtp)
     throw new Error('开启域名邮箱需要配置 domain.name、domain.imap 和 domain.smtp。')
   const entry = {
-    name: domain.name, registration: domain.registration,
+    name: domain.name, registration: domain.registration, passwordRecovery: domain.passwordRecovery,
     imapHost: domain.imap.host, imapPort: domain.imap.port,
     smtpHost: domain.smtp.host, smtpPort: domain.smtp.port,
   }
@@ -61,12 +63,20 @@ function ownDomain(domain, env) {
     if (typeof inviteCode !== 'string' || inviteCode.length > 256 || inviteCode.trim() !== inviteCode ||
         /[\x00-\x1f\x7f]/.test(inviteCode))
       throw new Error('请检查 domain.mailcow.inviteCode 或 AERIS_INVITE_CODE。')
-    entry.mailcow = { ...domain.mailcow, apiKey, inviteCode }
+    entry.mailcow = { origin: domain.mailcow.origin, quotaMiB: domain.mailcow.quotaMiB, apiKey, inviteCode }
   }
   if ((domain.passwordChange ?? domain.registration) === 'mailcow') {
     if (!domain.mailcow) throw new Error('启用域名改密需要配置 domain.mailcow.origin。')
     // Self-service uses the mailbox owner's own session, never the provisioning key.
     entry.passwordOrigin = domain.mailcow.origin
+  }
+  if (domain.passwordRecovery === 'mailcow') {
+    const apiKey = env.AERIS_MAILCOW_RECOVERY_KEY || domain.mailcow?.recoveryKey
+    // Keep ordinary IMAP login available while recovery is being configured.
+    // Only advertise a usable reset path with its own administrator credential.
+    if (apiKey && (typeof apiKey !== 'string' || !/^[!-~]{1,1024}$/.test(apiKey)))
+      throw new Error('请检查 domain.mailcow.recoveryKey 或 AERIS_MAILCOW_RECOVERY_KEY。')
+    if (domain.mailcow && apiKey) entry.recovery = { origin: domain.mailcow.origin, apiKey }
   }
   return entry
 }

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Mailbox } from './model'
-import { forget, saveBox } from './persistence'
+import { consumeSave, forget, needsRecovery, protectDrafts, saveBox } from './persistence'
+import { MailError } from './remote'
 
 type State = 'saving' | 'saved' | 'failed'
 const key = 'aeris-current-account'
 
-export function useMailbox(initial: Mailbox[], onEmpty: () => void) {
+export function useMailbox(initial: Mailbox[], onEmpty: () => void, notify?: (text: string) => void) {
   const [boxes, setBoxes] = useState(initial)
   // Async results always merge into the newest snapshot for their own
   // account, even if a draft was edited or the user switched accounts.
@@ -20,8 +21,11 @@ export function useMailbox(initial: Mailbox[], onEmpty: () => void) {
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [states, setStates] = useState<Record<string, State>>({})
+  const [expired, setExpired] = useState<Record<string, boolean>>({})
   const latest = useRef(new Map<string, Mailbox>())
   const pending = useRef(new Map<string, number>())
+  const saving = useRef(new Map<string, { box: Mailbox; job: Promise<void> }>())
+  const committing = useRef(new Set<string>())
   const box = boxes.find((b) => b.id === id)!
 
   function choose(next: string) {
@@ -40,26 +44,45 @@ export function useMailbox(initial: Mailbox[], onEmpty: () => void) {
     pending.current.delete(account)
   }
   function replace(next: Mailbox) {
+    if (!records.current.has(next.id)) return
     records.current.set(next.id, next)
     setBoxes((all) => all.map((b) => (b.id === next.id ? next : b)))
+  }
+  function acknowledge(next: Mailbox, explicit = false) {
+    latest.current.delete(next.id)
+    const result = consumeSave(next, explicit ? next : records.current.get(next.id))
+    if (result) {
+      if (explicit || result.box !== next) replace(result.box)
+      notify?.(result.notice)
+    } else if (explicit) replace(next)
+    status(next.id, 'saved')
+  }
+  function checkExpired(account: string, error: unknown) {
+    if (error instanceof MailError && error.code === 'DISCONNECTED')
+      setExpired(old => ({ ...old, [account]: true }))
   }
   // A late success must not clear a newer draft's save indicator.
   function flush(next: Mailbox) {
     cancelTimer(next.id)
-    void saveBox(next, true).then(
+    const prior = saving.current.get(next.id)
+    if (prior?.box === next) return prior.job
+    const job = saveBox(next, true)
+    saving.current.set(next.id, { box: next, job })
+    void job.then(
       () => {
-        if (latest.current.get(next.id) === next) {
-          latest.current.delete(next.id)
-          status(next.id, 'saved')
-        }
+        if (saving.current.get(next.id)?.box === next) saving.current.delete(next.id)
+        if (latest.current.get(next.id) === next && !committing.current.has(next.id)) acknowledge(next)
       },
       (error) => {
+        if (saving.current.get(next.id)?.box === next) saving.current.delete(next.id)
         if (latest.current.get(next.id) === next) {
           setErrors(old => ({ ...old, [next.id]: error.message }))
           status(next.id, 'failed')
+          checkExpired(next.id, error)
         }
       },
     )
+    return job
   }
   function edit(next: Mailbox, debounce = false) {
     if (!records.current.has(next.id)) return
@@ -78,8 +101,14 @@ export function useMailbox(initial: Mailbox[], onEmpty: () => void) {
     for (const account of pending.current.keys()) flush(latest.current.get(account)!)
   }
   async function settle() {
-    flushAll()
-    await Promise.all([...latest.current.values()].map(box => saveBox(box)))
+    await Promise.all([...latest.current.values()].map(flush))
+  }
+  function protect() {
+    const protectedEdits = protectDrafts(latest.current.values())
+    for (const account of pending.current.keys()) cancelTimer(account)
+    latest.current.clear()
+    records.current.clear()
+    return protectedEdits
   }
   function select(next: string) {
     if (!busy) {
@@ -92,13 +121,15 @@ export function useMailbox(initial: Mailbox[], onEmpty: () => void) {
     records.current.set(next.id, next)
     setBoxes(all => [next, ...all.filter(b => b.id !== next.id)])
     choose(next.id)
+    setExpired(old => ({ ...old, [next.id]: false }))
+    if (needsRecovery(next)) edit(next)
   }
   async function remove(account: string) {
     cancelTimer(account)
     await forget(account)
     latest.current.delete(account)
     records.current.delete(account)
-    const next = boxes.find(b => b.id !== account)
+    const next = id !== account ? box : boxes.find(b => b.id !== account)
     if (!next) {
       try { localStorage.removeItem(key) } catch { /* optional */ }
       onEmpty()
@@ -108,6 +139,7 @@ export function useMailbox(initial: Mailbox[], onEmpty: () => void) {
     choose(next.id)
   }
   useEffect(() => {
+    for (const account of initial) if (needsRecovery(account)) edit(account)
     function check() {
       if (document.hidden) flushAll()
     }
@@ -133,16 +165,20 @@ export function useMailbox(initial: Mailbox[], onEmpty: () => void) {
   async function commit(next: Mailbox) {
     if (busy) return false
     setBusy(true)
-    flushAll()
+    committing.current.add(next.id)
+    cancelTimer(next.id)
     try {
       await saveBox(next)
-      latest.current.delete(next.id)
-      status(next.id, 'saved')
-      replace(next)
+      acknowledge(next, true)
       return true
-    } catch {
+    } catch (error) {
+      checkExpired(next.id, error)
+      const current = latest.current.get(next.id)
+      if (current) flush(current)
+      notify?.(error instanceof MailError ? error.message : '操作失败，草稿已保留，请重试。')
       return false
     } finally {
+      committing.current.delete(next.id)
       setBusy(false)
     }
   }
@@ -150,9 +186,12 @@ export function useMailbox(initial: Mailbox[], onEmpty: () => void) {
     box,
     boxes,
     settle,
+    protectDrafts: protect,
+    expired: !!expired[id],
     busy,
     select,
     edit,
+    replace,
     commit,
     get: (account: string) => records.current.get(account),
     install,

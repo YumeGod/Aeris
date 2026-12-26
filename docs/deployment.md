@@ -2,7 +2,7 @@
 
 适用于一台 Linux 主机和一个独立 HTTPS 域名。Caddy 负责 TLS，Node.js 24 运行 `server/start.mjs`，`node:sqlite` 使用本地磁盘。**只运行一个 app 实例**。登录会话和活动连接只在内存里，重启后用户需要重新登录。
 
-账户库加密保存外部邮箱的连接信息与授权码或 OAuth 刷新令牌，以及每个邮箱的草稿、草稿附件、标签和外观。独立的 Aeris 密码保存为加盐验证值。自有域名邮箱密码交由邮件服务器验证，Aeris 不将其写入账户库。退出登录后已有绑定仍保留。请把数据库快照和服务器配置都当作敏感数据处理。
+账户库加密保存外部邮箱的连接信息与授权码或 OAuth 刷新令牌，以及每个邮箱的草稿、草稿附件、标签和外观。发件人名称、最近 10 次成功登录的浏览器及系统类别和时间、恢复密钥的摘要与有效期也按账户加密。独立的 Aeris 密码保存为加盐验证值。自有域名邮箱密码交由邮件服务器验证，Aeris 不将其写入账户库。退出登录后已有绑定仍保留。请把数据库快照和服务器配置都当作敏感数据处理。
 
 本文使用 `webmail.example.com` 表示 Aeris 站点。若自建邮件服务，另用 `mail.example.com` 作为 [mailcow](mailcow.md) 主机。两者分别部署和备份。数据库备份无法恢复上游邮箱原件、活动会话或尚未保存的编辑。
 
@@ -13,6 +13,12 @@
 - 已确认提交的相同请求会返回原回执，不再次投递。明确拒绝且确认未投递的请求可重试。
 - 如果连接中断或进程退出导致投递结果不明，相同请求 ID 会被阻止。先核对原邮箱的「已发送」和服务商投递记录，避免直接新建请求重发。
 - 从旧快照恢复会丢失快照之后的投递记录。恢复期间先核对这段时间内的发信，避免重复投递。备份中的回执另受备份保留周期约束。
+
+## 邮件正文与文件夹
+
+应用主页禁止被嵌入。仅 `/mail-body.html`（含 `?images=1`）允许同源框架载入这个无脚本的空白阅读页。请让反向代理保留应用为此路径返回的 CSP 和 `X-Frame-Options: SAMEORIGIN`，避免再叠加全站 `DENY`。正文由浏览器载入阅读页，外部图片默认阻止，用户确认后由其浏览器直接加载 HTTPS 图片。
+
+自定义文件夹、垃圾邮件和移动操作使用上游 IMAP。上线前在测试邮箱中核对特殊目录映射、全文搜索、移动及恢复、发件副本和密送可见性。删除只针对空文件夹，IMAP 的 STATUS 和 DELETE 不是原子操作，避免让投递规则同时写入待删除目录。
 
 ## 准备主机
 
@@ -72,7 +78,7 @@ ENV
 
 | 打开的开关 | 配套设置 |
 | --- | --- |
-| `login.domain` | 填写 `domain.name`、`domain.imap`、`domain.smtp`。仅允许已有邮箱登录时保持 `domain.registration` 为 `closed`。按 [mailcow 指南](mailcow.md)启用站内改密或可选注册。注册需要 `AERIS_MAILCOW_API_KEY`，未配置邀请码时向公众开放 |
+| `login.domain` | 填写 `domain.name`、`domain.imap`、`domain.smtp`。仅允许已有邮箱登录时保持 `domain.registration` 为 `closed`。按 [mailcow 指南](mailcow.md)启用站内改密或可选注册。注册需要 `AERIS_MAILCOW_API_KEY`，未配置邀请码时向公众开放。[自助找回](mailcow.md#自有邮箱密码找回)默认开启，需配置 `domain.mailcow.origin` 和独立的 `AERIS_MAILCOW_RECOVERY_KEY`。缺少恢复 API 密钥时仍可登录。将 `domain.passwordRecovery` 设为 `disabled` 可关闭找回功能 |
 | `login.google`、`login.microsoft` | 两项互相独立。按 [OAuth 指南](oauth.md)分别登记 Web 回调与服务端凭据。只开放 OAuth 时关闭 `login.domain` 和 `login.imap`，无需清空预设 |
 | `login.imap` | 手动绑定 IMAP / SMTP。仅允许预设时，将 `external.allowCustom` 设为 `false`，在 `external.presets` 至少保留一个允许的域名及收发参数。允许自定义时设为 `true`，首次绑定须同域或完整匹配预设，之后可凭 Aeris 密码和新授权码改用其他公网服务器 |
 

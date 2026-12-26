@@ -44,7 +44,17 @@ function checkResult(result, email) {
   throw uncertain()
 }
 
-export async function changeMailboxPassword(origin, email, current, next, ensureActive, fetcher = fetch) {
+export function changeMailboxPassword(origin, email, current, next, ensureActive, fetcher = fetch) {
+  return authenticatedUser(origin, email, current, ensureActive, fetcher, { next })
+}
+
+// Issuing a key capable of resetting the mailbox password requires the
+// owner's web login. IMAP/SMTP app credentials alone must not suffice.
+export function verifyMailboxOwner(origin, email, current, ensureActive, fetcher = fetch) {
+  return authenticatedUser(origin, email, current, ensureActive, fetcher)
+}
+
+async function authenticatedUser(origin, email, current, ensureActive, fetcher, change) {
   // Only the validated administrator-configured HTTPS origin can receive credentials.
   if (!/^https:\/\/[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(origin) || new URL(origin).origin !== origin)
     throw unavailable()
@@ -107,6 +117,8 @@ export async function changeMailboxPassword(origin, email, current, next, ensure
     // Last local session check before the only write. The server rechecks
     // the old mailbox password and applies its own password policy.
     ensureActive()
+    if (!change) return
+    const { next } = change
     let result
     try {
       const response = await send('/api/v1/edit/self', {

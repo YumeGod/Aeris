@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createMailbox } from '../server/mailcow.mjs'
+import { createMailbox, resetMailboxPassword } from '../server/mailcow.mjs'
 
 const domain = {
   name: 'example.test', registration: 'mailcow',
@@ -113,4 +113,36 @@ test('timeouts, redirects and uncertain outcomes never trigger an automatic retr
     await assert.rejects(createMailbox(domain, account, fetcher), failure('REGISTER_UNKNOWN', 502))
     assert.equal(fetcher.mock.callCount(), 1)
   }
+})
+
+test('mailcow 找回只使用显式启用的密钥，单次修改一个同域邮箱的密码', async () => {
+  const enabled = { ...domain, recovery: { origin: domain.mailcow.origin, apiKey: 'test-recovery' } }
+  const reply = { type: 'success', msg: ['mailbox_modified', account.email] }
+  let calls = 0
+  const fetcher = async (url, options) => {
+    calls++
+    assert.equal(url, enabled.recovery.origin + '/api/v1/edit/mailbox')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.redirect, 'error')
+    assert.equal(options.headers['X-API-Key'], enabled.recovery.apiKey)
+    assert.deepEqual(JSON.parse(options.body), {
+      items: [account.email], attr: { password: account.password, password2: account.password },
+    })
+    return Response.json([reply])
+  }
+  await assert.rejects(resetMailboxPassword(domain, account.email, account.password, fetcher), { code: 'MANAGED_PASSWORD' })
+  await assert.rejects(resetMailboxPassword(enabled, 'other@unrelated.test', account.password, fetcher), { code: 'MANAGED_PASSWORD' })
+  await resetMailboxPassword(enabled, account.email, account.password, fetcher)
+  assert.equal(calls, 1)
+  for (const response of [[], [reply, reply], [{ type: 'success', msg: ['mailbox_modified', 'other@example.test'] }], null]) {
+    let attempts = 0
+    await assert.rejects(resetMailboxPassword(enabled, account.email, account.password, async () => {
+      attempts++
+      if (!response) throw new Error('socket closed')
+      return Response.json(response)
+    }), { code: 'PASSWORD_UNKNOWN' })
+    assert.equal(attempts, 1)
+  }
+  await assert.rejects(resetMailboxPassword(enabled, account.email, account.password, async () =>
+    Response.json([{ type: 'danger', msg: 'password_complexity' }])), { code: 'PASSWORD_POLICY' })
 })

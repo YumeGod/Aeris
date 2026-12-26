@@ -282,3 +282,24 @@
     border-radius: 16px;
   }
 }
+
+.mail .heading .find .scope-picker {
+  margin-inline: -10px -4px;
+  width: 40px;
+  height: 32px;
+  border-radius: 18px;
+  flex: none;
+  gap: 1px;
+  color: var(--search-ink);
+  transition: color var(--quick), background-color var(--quick), scale var(--smooth) var(--spring);
+}
+.mail .scope-picker svg { width: 17px; height: 17px; stroke-width: 1.75; }
+.mail .scope-picker svg:last-child {
+  width: 11px;
+  height: 11px;
+  transition: rotate var(--smooth) var(--spring);
+}
+.mail .heading .find .scope-picker:is(:hover, :focus-visible, [aria-expanded=true]) { color: var(--focus); }
+.mail .scope-picker[aria-expanded=true] svg:last-child { rotate: 180deg; }
+.mail .scope-picker:active { scale: 0.96; }
+.mail:not(.optical) .scope-picker:is(:hover, :focus-visible, [aria-expanded=true]) { background: var(--hover); }

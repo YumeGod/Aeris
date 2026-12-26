@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArchiveRestore, ChevronDown, Eye, LoaderCircle, Mail, MailOpen, Paperclip, SquarePen, Star, Trash2, Undo2, X } from 'lucide-react'
+import { ArchiveRestore, Inbox, ChevronDown, Eye, FileWarning, Info, LoaderCircle, Mail, MailOpen, Paperclip, SquarePen, Star, Trash2, Undo2, X } from 'lucide-react'
 import { Attachments, MailDialog, Preview } from './Attachments'
 import { Icon, SenderFace } from './Controls'
 import { dismissDialog } from './dialog'
@@ -190,10 +190,12 @@ export const MailRow = memo(function MailRow({
   }, [actionsOpen])
   const draft = 'mode' in item
   const outgoing = draft || item.email.toLowerCase() === email.toLowerCase()
-  const name = outgoing ? item.to || '未填写收件人' : item.from || item.email || '未知发件人'
-  const address = outgoing ? item.to.split(/[,，;；]/, 1)[0] : item.email
+  const recipients = item.to || item.cc || item.bcc || ''
+  const name = outgoing ? recipients || '未填写收件人' : item.from || item.email || '未知发件人'
+  const address = outgoing ? recipients.split(/[,，;；]/, 1)[0] : item.email
   const unread = !draft && item.unread
   const starred = !draft && item.starred
+  const junk = !draft && item.folder === 'junk'
   const trash = !draft && item.folder === 'trash'
   // Search can surface messages from other folders. An archived favourite
   // still offers Unstar in the starred list, and Restore in the archive.
@@ -234,6 +236,7 @@ export const MailRow = memo(function MailRow({
             <time title={new Date(item.date).toLocaleString('zh-CN')}>{timeLabel(item.date)}</time>
           </span>
           <span className="subject" title={title}>
+            {draft && item.id.startsWith('copy-') && <span className="draft-copy">冲突副本</span>}
             {highlighted(title, query)}
           </span>
           <span className="tease">{highlighted(teaser, query)}</span>
@@ -245,7 +248,13 @@ export const MailRow = memo(function MailRow({
           </span>
         )}
       </button>
-      {item.files.length > 0 || fetchFiles ? (
+      {!draft && hasFiles && item.partial ? (
+        <button type="button" className="row-file" aria-label="附件仅可在原邮箱下载，查看说明"
+          data-tip="附件仅可在原邮箱下载" onClick={() => void onFetchFiles(item)}>
+          <FileWarning aria-hidden />
+          <Info aria-hidden />
+        </button>
+      ) : item.files.length > 0 || fetchFiles ? (
         <QuickFiles key={email + ':' + item.id} files={item.files} subject={title} fetchFiles={fetchFiles} />
       ) : hasFiles ? (
         <span className="row-file row-file-pending" aria-hidden>
@@ -287,8 +296,9 @@ export const MailRow = memo(function MailRow({
             aria-haspopup="dialog"
             onClick={() => onRemove(item)}
           />
-        </> : archive ? <>
-          <Icon icon={ArchiveRestore} label="取消归档" onClick={() => onMove(item, 'inbox')} />
+        </> : archive || junk ? <>
+          {junk ? <Icon icon={Inbox} label="不是垃圾邮件" onClick={() => onMove(item, item.previousFolder ?? 'inbox')} />
+            : <Icon icon={ArchiveRestore} label="取消归档" onClick={() => onMove(item, 'inbox')} />}
           <Icon icon={Trash2} className="trash-action" label="移至回收站" onClick={() => onMove(item, 'trash')} />
         </> : <>
           <Icon

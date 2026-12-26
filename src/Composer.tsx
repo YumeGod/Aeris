@@ -8,18 +8,20 @@ import {
   useRef,
   useState,
   type DragEvent,
-  type RefObject,
+  type ReactNode,
 } from 'react'
-import { CircleAlert, CornerDownLeft, Paperclip, Send, Trash2, UserRoundPlus, X } from 'lucide-react'
+import { ChevronDown, CircleAlert, CornerDownLeft, Paperclip, Send, Trash2, UserRoundPlus, X } from 'lucide-react'
 import type { Draft, Mailbox } from './model'
+import { runtime, vaultUsage, watchDraft } from './persistence'
+import { deliveryError, deliveryGroups, recipientFields, recipientLabels, type RecipientField } from './delivery'
 import {
+  type Contact,
   type RecipientEntry,
   addressBook,
   beginEntry,
   changeEntry,
   entryValue,
   emailAddress,
-  recipientError,
   suggestions,
 } from './recipients'
 import { Attachments, MailDialog } from './Attachments'
@@ -42,28 +44,43 @@ interface ComposerProps {
   busy: boolean
 }
 
-interface RecipientProps {
-  input: RefObject<HTMLInputElement | null>
-  focusInvalid: RefObject<(() => void) | null>
-  account: Mailbox
+function useRecipient() {
+  const input = useRef<HTMLInputElement>(null)
+  const focusInvalid = useRef<((start: number, end: number) => void) | null>(null)
+  return { input, focusInvalid }
+}
+
+interface RecipientProps extends ReturnType<typeof useRecipient> {
+  field: RecipientField
+  ownerId: string
+  contacts: Contact[]
+  known: Map<string, Contact>
+  groups: ReturnType<typeof deliveryGroups>
   value: string
   busy: boolean
   error?: string
-  onChange: (to: string) => void
+  onChange: (value: string) => void
   onInvalid: (message: string) => void
+  children?: ReactNode
 }
 
 function Recipients({
   input,
   focusInvalid,
-  account,
+  field,
+  ownerId,
+  contacts,
+  known,
+  groups,
   value,
   busy,
   error,
   onChange,
   onInvalid,
+  children,
 }: RecipientProps) {
   const id = useId()
+  const label = recipientLabels[field]
   const menu = useRef<HTMLUListElement>(null)
   const composing = useRef(false)
   const original = useRef<string | null>(null)
@@ -71,22 +88,17 @@ function Recipients({
   const [entry, setEntry] = useState(() => beginEntry(value))
   const [mode, setMode] = useState<'closed' | 'query' | 'recent'>('closed')
   const [active, setActive] = useState<{ index: number; byKey: boolean } | null>(null)
-  const contacts = useMemo(
-    () => addressBook(account.messages, account.email),
-    [account.messages, account.email],
-  )
-  const known = useMemo(
-    () => new Map(contacts.map((person) => [person.email.toLowerCase(), person])),
-    [contacts],
-  )
   const query = entry.text.trim().toLowerCase()
-  const used = useMemo(
-    () => new Set(entry.addresses.map((address) => address.toLowerCase())),
-    [entry.addresses],
-  )
+  const used = useMemo(() => {
+    const set = new Set(entry.addresses.map((address) => address.toLowerCase()))
+    for (const other of recipientFields) {
+      if (other !== field) for (const address of groups[other]) set.add(address.toLowerCase())
+    }
+    return set
+  }, [entry.addresses, field, groups])
   const available = contacts.some((person) => !used.has(person.email.toLowerCase()))
   const matches = useMemo(
-    () =>
+    () => mode === 'closed' ? [] :
       suggestions(
         contacts,
         { query: mode === 'recent' ? '' : query, used },
@@ -105,7 +117,7 @@ function Recipients({
     () => open ? { matches, current, byKey: active?.byKey } : undefined,
     [open, matches, current, active?.byKey],
   )
-  const visible = useDeparture(menuState, account.id)
+  const visible = useDeparture(menuState, ownerId)
   const close = () => setMode('closed')
 
   function apply(next: RecipientEntry, focus?: 'select' | 'focus') {
@@ -113,8 +125,8 @@ function Recipients({
     restore.current = focus ?? null
     setEntry(next)
     setActive(null)
-    const to = entryValue(next)
-    if (value !== to) onChange(to)
+    const nextValue = entryValue(next)
+    if (value !== nextValue) onChange(nextValue)
   }
 
   function type(text: string) {
@@ -160,11 +172,13 @@ function Recipients({
 
   useImperativeHandle(
     focusInvalid,
-    () => () => {
+    () => (start, end) => {
       close()
       original.current = null
       restore.current = 'select'
-      setEntry(beginEntry(value))
+      // A valid address may still be a duplicate blind copy or the 101st person.
+      const all = changeEntry({ addresses: [], index: 0, text: '' }, value, true)
+      setEntry(beginEntry(value, all.addresses.indexOf(value.slice(start, end))))
     },
     [value],
   )
@@ -212,13 +226,14 @@ function Recipients({
   return (
     <div
       className="am-recipient am-field"
+      data-recipient={field}
       data-invalid={Boolean(error)}
       onClick={(e) => {
         if (e.target === e.currentTarget) input.current?.focus()
       }}
     >
-      <label className="am-address-label" htmlFor={id + '-to'}>
-        收件人
+      <label className="am-address-label" htmlFor={id + '-address'}>
+        {label}
       </label>
       <div
         className="am-addresses"
@@ -241,7 +256,7 @@ function Recipients({
                 className="am-token-name"
                 title={address}
                 disabled={busy}
-                aria-label={'编辑收件人 ' + (person?.name ?? '') + ' ' + address}
+                aria-label={'编辑' + label + ' ' + (person?.name ?? '') + ' ' + address}
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={() => editAddress(address)}
               >
@@ -250,8 +265,8 @@ function Recipients({
               </button>
               <button
                 type="button"
-                title="移除收件人"
-                aria-label={'移除收件人 ' + address}
+                title={'移除' + label}
+                aria-label={'移除' + label + ' ' + address}
                 disabled={busy}
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={() => removeAddress(i)}
@@ -263,12 +278,12 @@ function Recipients({
         })}
         <input
           ref={input}
-          id={id + '-to'}
+          id={id + '-address'}
           data-filled={!!entry.text}
           style={{ order: entry.index * 2 }}
           value={entry.text}
-          name="to"
-          aria-label="收件人"
+          name={field}
+          aria-label={label}
           role="combobox"
           aria-autocomplete="list"
           aria-haspopup="listbox"
@@ -282,8 +297,7 @@ function Recipients({
           autoCorrect="off"
           spellCheck={false}
           autoComplete="off"
-          placeholder={entry.addresses.length ? '' : '姓名或邮箱地址'}
-          required={!entry.addresses.length}
+          placeholder={entry.addresses.length ? '' : field === 'bcc' ? '对其他人隐藏地址' : '姓名或邮箱'}
           readOnly={busy}
           onBlur={() => {
             composing.current = false
@@ -333,7 +347,7 @@ function Recipients({
             } else if (e.key === 'Backspace' && !entry.text && entry.index > 0)
               editAddress(entry.addresses[entry.index - 1])
             else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              if (!matches.length) return
+              if (!available) return
               const down = e.key === 'ArrowDown'
               const index = !open || current < 0
                 ? (down ? 0 : contacts.length - 1)
@@ -346,10 +360,11 @@ function Recipients({
           }}
         />
       </div>
+      {children}
       <button
         type="button"
         className="am-choose"
-        aria-label="选择联系人"
+        aria-label={field === 'to' ? '选择联系人' : '选择' + label + '联系人'}
         title="选择联系人"
         aria-expanded={open}
         aria-haspopup="listbox"
@@ -360,7 +375,7 @@ function Recipients({
         <UserRoundPlus aria-hidden />
       </button>
       <span className="am-sr" id={id + '-help'}>
-        按回车或逗号确认收件人。按方向键选择联系人，退格编辑上一位，Esc 取消修改。
+        按回车或逗号确认{label}。按方向键选择联系人，退格编辑上一位，Esc 取消修改。
       </span>
       {visible && (
         <ul
@@ -368,7 +383,7 @@ function Recipients({
           id={id}
           className="am-contacts liquid-surface"
           role="listbox"
-          aria-label="联系人建议"
+          aria-label={(field === 'to' ? '' : label) + '联系人建议'}
           data-navigating={visible.byKey || undefined}
           inert={!open}
           aria-hidden={!open}
@@ -401,26 +416,24 @@ function Recipients({
 }
 
 function DeliverySummary({ draft, sender }: { draft: Draft; sender: string }) {
-  const addresses = draft.to
-    .split(/[,，;；]/)
-    .map((address) => address.trim())
-    .filter(Boolean)
+  const groups = deliveryGroups(draft)
   return (
     <dl className="am-delivery-summary">
       <div>
         <dt>发件人</dt>
         <dd dir="ltr">{sender}</dd>
       </div>
-      <div>
-        <dt>收件人</dt>
-        <dd>
-          {addresses.map((address, i) => (
-            <bdi key={i} dir="ltr">
-              {address}
-            </bdi>
-          ))}
-        </dd>
-      </div>
+      {recipientFields.map((field) => groups[field].length > 0 && (
+        <div key={field}>
+          <dt>{recipientLabels[field]}</dt>
+          <dd>
+            {groups[field].map((address) => (
+              <bdi key={address} dir="ltr">{address}</bdi>
+            ))}
+            {field === 'bcc' && <small>其他收件人看不到这些地址。</small>}
+          </dd>
+        </div>
+      ))}
       <div>
         <dt>主题</dt>
         <dd dir="auto">{draft.subject.trim() || '（无主题）'}</dd>
@@ -446,8 +459,20 @@ export function Composer({
   sendError,
   busy: pending,
 }: ComposerProps) {
-  const recipient = useRef<HTMLInputElement>(null)
-  const focusInvalid = useRef<(() => void) | null>(null)
+  const recipients = { to: useRecipient(), cc: useRecipient(), bcc: useRecipient() }
+  const contacts = useMemo(
+    () => addressBook(account.messages, account.email),
+    [account.messages, account.email],
+  )
+  const known = useMemo(
+    () => new Map(contacts.map((person) => [person.email.toLowerCase(), person])),
+    [contacts],
+  )
+  const groups = useMemo(() => deliveryGroups(draft), [draft.to, draft.cc, draft.bcc])
+  const copyId = useId()
+  const [expanded, setExpanded] = useState(Boolean(draft.cc || draft.bcc))
+  const copyCount = groups.cc.length + groups.bcc.length
+  const focusCopy = useRef(false)
   const subject = useRef<HTMLInputElement>(null)
   const body = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -455,8 +480,8 @@ export function Composer({
   useWritingFocus(scroller)
   const errorId = useId()
   const confirmDescription = useId()
-  const [error, setError] = useState('')
-  const errorMessage = useDeparture(error || undefined, account.id)
+  const [error, setError] = useState<{ field: RecipientField; message: string }>()
+  const errorMessage = useDeparture(error?.message, account.id)
   const [dragging, setDragging] = useState(false)
   const [fileNotice, setFileNotice] = useState('')
   const [confirm, setConfirm] = useState<'discard' | 'send' | null>(null)
@@ -466,15 +491,37 @@ export function Composer({
   const [sending, setSending] = useState(false)
   const [submissionError, setSubmissionError] = useState('')
   const busy = pending || sending
-  const failure = !sending && (sendError || submissionError)
-  const failureMessage = useDeparture(failure || undefined, account.id)
+  // Recalculate on attachment changes and large pastes, never on every
+  // keystroke. The save path checks the exact encoded size again.
+  const usage = useMemo(
+    () => runtime.hosted ? vaultUsage(account, draft) : undefined,
+    [account.id, account.drafts.length, account.prefs.wallpaper, draft.files, draft.body.length >> 14],
+  )
+  const outOfSpace = usage && usage.bytes > usage.limit
+  const warning = usage && usage.bytes >= usage.limit * 0.8
+    ? outOfSpace ? '草稿和壁纸等资料已超出 36 MiB，无法保存，请移除部分附件。'
+      : '账户资料已用 ' + (usage.bytes / 1024 ** 2).toFixed(1) + ' / 36 MiB，建议清理不再需要的草稿。'
+    : ''
+  const feedback = useMemo(() => {
+    const text = !sending && (sendError || submissionError || warning)
+    return text ? { text, warning: !outOfSpace && text === warning } : undefined
+  }, [sending, sendError, submissionError, warning, outOfSpace])
+  const visibleFeedback = useDeparture(feedback, account.id)
+
+  useLayoutEffect(() => watchDraft(account.id, draft.id), [account.id, draft.id])
 
   useLayoutEffect(() => {
     // Leave the software keyboard closed on small screens until the user taps a field.
     if (matchMedia('(pointer: coarse)').matches) return
-    const field = recipientError(draft.to) ? recipient : !subject.current?.value ? subject : body
+    const invalid = deliveryError(draft)
+    const field = invalid ? recipients[invalid.field].input : !subject.current?.value ? subject : body
     field.current?.focus({ preventScroll: true })
   }, [])
+
+  useLayoutEffect(() => {
+    if (expanded && focusCopy.current) recipients.cc.input.current?.focus({ preventScroll: true })
+    focusCopy.current = false
+  }, [expanded])
 
   useEffect(() => {
     function resetDrag() {
@@ -498,12 +545,44 @@ export function Composer({
     onChange({ ...draft, ...changes, date: Date.now() })
   }
 
+  function addressRow(field: RecipientField, children?: ReactNode) {
+    return (
+      <Recipients
+        {...recipients[field]}
+        field={field}
+        ownerId={account.id}
+        value={draft[field] ?? ''}
+        contacts={contacts}
+        known={known}
+        groups={groups}
+        busy={busy}
+        error={error?.field === field ? errorId : undefined}
+        onInvalid={(message) => setError({ field, message })}
+        onChange={(value) => {
+          const change = { [field]: value }
+          if (error) setError(deliveryError({ ...draft, ...change }))
+          edit(change)
+        }}
+      >
+        {children}
+      </Recipients>
+    )
+  }
+
   function addFiles(files: FileList, reveal = true) {
     if (!files.length || busy) return
     const next = [...draft.files, ...files]
     if (next.length > 100 || next.reduce((sum, file) => sum + file.size, 0) > 20 * 1024 ** 2) {
       setSubmissionError('未添加这批文件。每封邮件最多可添加 100 个附件，总大小不超过 20 MB。')
       return
+    }
+    if (runtime.hosted) {
+      const { bytes, limit } = vaultUsage(account, { ...draft, files: next })
+      // Leave room for the rest of the message and a few label changes.
+      if (bytes > limit - 32 * 1024) {
+        setSubmissionError('未添加这批文件。账户资料空间不足，请移除部分附件或清理其他草稿。')
+        return
+      }
     }
     edit({ files: next })
     setFileNotice(`已添加 ${files.length} 个附件，共 ${next.length} 个。`)
@@ -540,12 +619,14 @@ export function Composer({
 
   function submit() {
     if (busy || confirm || inFlight.current) return
-    const reason = recipientError(draft.to)
+    const reason = deliveryError(draft)
     if (reason) {
-      setError(reason.message)
-      focusInvalid.current?.()
+      if (reason.field !== 'to') setExpanded(true)
+      setError(reason)
+      recipients[reason.field].focusInvalid.current?.(reason.start, reason.end)
       return
     }
+    setError(undefined)
     setConfirm('send')
   }
 
@@ -579,10 +660,13 @@ export function Composer({
         if (e.metaKey || e.ctrlKey) {
           e.preventDefault()
           if (!e.repeat) submit()
-        } else if (e.target === recipient.current || e.target === subject.current) {
+        } else {
+          const fields = expanded ? [recipients.to, recipients.cc, recipients.bcc] : [recipients.to]
+          const order = [...fields.map(({ input }) => input), subject, body]
+          const index = order.findIndex((field) => field.current === e.target)
+          if (index < 0 || index === order.length - 1) return
           e.preventDefault()
-          if (e.target === recipient.current) subject.current?.focus()
-          else body.current?.focus()
+          order[index + 1].current?.focus()
         }
       }}
       onDragEnter={(e) => {
@@ -621,18 +705,22 @@ export function Composer({
       }}
     >
       <ComposeHeader
-        title={{ new: '写邮件', forward: '转发', reply: '回复' }[draft.mode]}
+        title={{ new: '写邮件', forward: '转发', reply: '回复', replyAll: '全部回复' }[draft.mode]}
         sender={account.email}
         onBack={onBack}
         busy={busy}
         sending={sending}
       />
-      <div className="am-error" data-open={Boolean(failure)} aria-hidden={!failure}>
+      <div className="am-error" data-open={Boolean(feedback)} aria-hidden={!feedback}>
         <div>
-          {failureMessage && (
-            <div role="alert" className="am-send-error">
+          {visibleFeedback && (
+            <div
+              role={visibleFeedback.warning ? 'status' : 'alert'}
+              className="am-send-error"
+              style={visibleFeedback.warning ? { color: 'var(--sub)' } : undefined}
+            >
               <CircleAlert size={16} aria-hidden />
-              <span>{failureMessage}</span>
+              <span>{visibleFeedback.text}</span>
             </div>
           )}
         </div>
@@ -640,19 +728,42 @@ export function Composer({
       <div className="am-scroll" ref={scroller}>
         <div className="am-editor">
           <div className="am-reflection" aria-hidden="true" />
-          <Recipients
-            input={recipient}
-            focusInvalid={focusInvalid}
-            onInvalid={setError}
-            value={draft.to}
-            account={account}
-            busy={busy}
-            error={error ? errorId : undefined}
-            onChange={(to) => {
-              if (error) setError(recipientError(to)?.message ?? '')
-              edit({ to })
+          {addressRow('to',
+            <button
+              className="am-choose am-copy-toggle"
+              type="button"
+              disabled={busy}
+              aria-label={'抄送和密送' + (copyCount ? '，共 ' + copyCount + ' 人' : '')}
+              aria-expanded={expanded}
+              aria-controls={copyId}
+              onClick={() => {
+                focusCopy.current = !expanded
+                setExpanded(!expanded)
+              }}
+            >
+              <span>抄送<span className="am-copy-slash">/</span>密送</span>
+              <span className="am-copy-count" data-show={!expanded && copyCount > 0} aria-hidden>
+                <span>{copyCount}</span>
+              </span>
+              <ChevronDown aria-hidden />
+            </button>,
+          )}
+          <div
+            className="am-copy-fields"
+            id={copyId}
+            inert={!expanded}
+            aria-hidden={!expanded}
+            onTransitionEnd={(e) => {
+              if (e.target !== e.currentTarget || e.propertyName !== 'grid-template-rows' || !expanded) return
+              const active = document.activeElement
+              if (active && e.currentTarget.contains(active)) active.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
             }}
-          />
+          >
+            <div>
+              {addressRow('cc')}
+              {addressRow('bcc')}
+            </div>
+          </div>
           <div className="am-error" data-open={Boolean(error)}>
             <div>
               <span id={errorId} role="alert" aria-hidden={!error}>
@@ -726,7 +837,10 @@ export function Composer({
         <span role="status" className="am-sr">
           {fileNotice}
         </span>
-        <DraftStatus status={sending ? '正在发送…' : status} />
+        <DraftStatus
+          status={sending ? '正在发送…' :
+            status === '草稿已保存' && draft.id.startsWith('copy-') ? '草稿副本已保存' : status}
+        />
         <button
           type="button"
           className="am-discard liquid-control"

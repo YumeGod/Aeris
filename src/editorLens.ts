@@ -12,11 +12,12 @@ const ease = (value: number) => value * value * (3 - 2 * value)
 // The fields have very different heights. Keep both reflections anchored to
 // their text instead of sliding a single rectangle through the intervening lines.
 export function editorLens(editor: HTMLElement) {
-  const recipient = editor.querySelector('.am-recipient')!
+  const recipients = Array.from(editor.querySelectorAll('.am-recipient'))
+  const copies = editor.querySelector('.am-copy-fields')
   const subject = editor.querySelector('.am-subject')!
   const letter = editor.querySelector('.am-letter')!
   const lines = editor.querySelector('.am-measure > div')!
-  const fields = [recipient, subject, letter]
+  const fields = [...recipients, subject, letter]
   let pointer = false
   let current: Field | undefined
   let other: Field | undefined
@@ -27,8 +28,8 @@ export function editorLens(editor: HTMLElement) {
       current = other = bridge = undefined
       return
     }
-    const contacts = recipient.querySelector('.am-contacts')
-    const nested = pointer && recipient.querySelector('.am-token:hover,.am-choose:hover')
+    const contacts = editor.querySelector('.am-contacts:not([inert])') ?? editor.querySelector('.am-contacts')
+    const nested = pointer && editor.querySelector('.am-token:hover,.am-choose:hover')
     const focus = fields.find(field => field.matches(':focus-within'))
     const hover = pointer && !contacts && !nested ? fields.find(field => field.matches(':hover')) : undefined
     const first = focus ?? hover
@@ -60,7 +61,7 @@ export function editorLens(editor: HTMLElement) {
       // side. Finish its motion during the hold, unless a third field enters.
       if (wanted || (field.returning && bridge && first && !second)) {
         const strength = !wanted ? field.opacity :
-          node === recipient && (contacts || nested) ? .24 : node === focus ? .56 : .40
+          recipients.includes(node) && (contacts || nested) ? .24 : node === focus ? .56 : .40
         field.opacity = !field.fill || reduced ? strength :
           strength + (field.opacity - strength) * Math.exp(-dt * 19)
         if (field.retreat && field.fill > .04) {
@@ -109,11 +110,16 @@ export function editorLens(editor: HTMLElement) {
         field.velocity = 0
       }
       const start = Math.max(top - 32, rect.top - stage.top)
-      const end = Math.min(bottom + 32, rect.top - stage.top + field.height)
+      // The copy rows stay mounted during a reversal. Clip their reflections
+      // to the animated disclosure so they never cross the moving subject.
+      const edge = copies?.contains(node) ? copies.getBoundingClientRect().bottom - stage.top : Infinity
+      const end = Math.min(bottom + 32, rect.top - stage.top + field.height, edge)
       if (end <= top || start >= bottom || !rect.width) return
-      const gain = ease(field.fill)
+      if (end <= start) return
+      const gain = ease(field.fill) * ease(Math.min(1, (end - start) / 32))
       const rx = rect.width / 2 - 2 * (1 - gain)
       const ry = (end - start) / 2 - 7 * (1 - gain)
+      if (ry <= 0) return
       return { x: rect.left - stage.left + rect.width / 2, y: (start + end) / 2, rx, ry,
         radius: Math.min(rx, ry, 21), alpha: field.opacity * gain }
     }

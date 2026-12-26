@@ -357,10 +357,10 @@ test('宽选项组首尾切换不中断，跨组不拉丝，调色盘保留水�
   assert.ok(gap > 0 && linked.reach / 2 + linked.pull * 2 > gap)
 })
 
-test('纵向筛选和多选标签只与相邻选中项融合，操作行不吸附其他标签', () => {
-  for (const multiple of [false, true]) {
+test('纵向筛选、搜索范围和多选标签只与相邻选中项融合，操作行不吸附其他标签', () => {
+  for (const host of ['.pop-filter', '.pop-scope', '.pop-folders', '.pop-more']) {
     const { list, rect, row } = menuFixture()
-    list.matches = selector => selector.includes(multiple ? '.pop-more' : '.pop-filter')
+    list.matches = selector => selector.includes(host)
     const selected = { ...row(0), matches: selector => selector.includes('aria-pressed') }
     list.querySelector = selector => selector.includes('aria-pressed') ? selected : list.hover
     const cursor = menuLens(list)

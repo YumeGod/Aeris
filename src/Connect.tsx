@@ -143,7 +143,7 @@ export function Connect({ account, repairEmail, onConnect, onClose, changeStep }
     try {
       await onConnect({
         email: address,
-        name: name.trim() || address.split('@')[0],
+        name: editing && runtime.login ? '' : name.trim() || address.split('@')[0],
         password,
         imapHost,
         imapPort: 993,

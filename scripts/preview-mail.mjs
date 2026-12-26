@@ -1,18 +1,40 @@
 import { randomInt, randomUUID } from 'node:crypto'
+import { groupedRecipients } from '../server/delivery.mjs'
+import { prepareHtml } from '../server/html.mjs'
 import { MailError } from '../server/mime.mjs'
+import { searchPage, searchScope } from '../server/search.mjs'
+import { folderId, folderIndex, manageFolders, syncFolders, systemFolders } from '../server/folders.mjs'
 
-const folders = new Set(['inbox', 'sent', 'archive', 'trash'])
+const sampleFolder = '潮汐计划'
 
 function attachment(name, type, text) {
   return { name, type, base64: Buffer.from(text, 'utf8').toString('base64') }
 }
 
-function seed(add) {
+function seed(add, custom) {
   const now = Date.now()
   const ago = (minutes) => now - minutes * 60_000
   const lin = 'lin.qiao@yumegod.com'
   const xu = 'xu@yumegod.com'
   const ann = 'ann@yumegod.com'
+
+  add({
+    folder: custom,
+    date: ago(12860),
+    from: '许知行',
+    email: xu,
+    subject: '春潮录音 · 设备清单',
+    body: '码头的环境声交给我。\n\n带两支指向麦、一套防风罩，记得把海堤上的试录也留一份。',
+  })
+  add({
+    folder: 'junk',
+    date: ago(11300),
+    from: '每周优惠',
+    email: 'offers@catalog.example.test',
+    subject: '限时折扣提醒',
+    body: '精选商品限时优惠。此信是本地模拟中的垃圾邮件样本。',
+    unread: true,
+  })
 
   add({
     folder: 'archive',
@@ -72,6 +94,11 @@ function seed(add) {
     from: '陈悦',
     email: 'yue@yumegod.com',
     subject: '第一批样书到了',
+    html: `<h2>《潮汐来信》</h2>
+      <p>白封面和蓝封面各收到三本，放在你桌上了。蓝色那本晒过太阳后颜色会浅一点，建议带去书店，在窗边再看一次。</p>
+      <img src="https://images.example.test/covers.jpg" alt="两款封面在自然光下的对比">
+      <p>印厂等我们<strong>明天下午</strong>回话。你下午有空吗？</p>
+      <p><a href="https://studio.example.test/tide/proofs">查看校样记录</a></p>`,
     body: '白封面和蓝封面各收到三本，放在你桌上了。蓝色那本晒过太阳后颜色会浅一点，建议带去书店，在窗边再看一次。\n\n印厂等我们明天下午回话。',
   })
   const opening = add({
@@ -108,6 +135,7 @@ function seed(add) {
     date: ago(6),
     from: '林乔',
     email: lin,
+    cc: xu + ', ' + ann,
     unread: true,
     starred: true,
     threadId: opening,
@@ -134,8 +162,11 @@ function mailbox(owner, validity) {
     from = owner.name,
     email = owner.email,
     to = owner.email,
+    cc,
+    bcc,
     subject,
     body,
+    html,
     files = [],
     unread = false,
     starred = false,
@@ -152,8 +183,11 @@ function mailbox(owner, validity) {
       from,
       email,
       to,
+      cc,
+      ...(bcc && { bcc }),
       subject,
       body,
+      ...(html && { html }),
       avatar: email === owner.email ? -1 : 5,
       unread,
       starred,
@@ -164,8 +198,41 @@ function mailbox(owner, validity) {
     })
     return internetId
   }
-  seed(add)
-  return { messages, add, nextId }
+  // Keep folder names on the simulated transport as on IMAP. The API and
+  // preview share all validation, hierarchy and empty-folder checks.
+  const paths = new Set([sampleFolder])
+  const directory = {
+    async list() {
+      return [...paths].map(path => ({ path, name: path, delimiter: '/', flags: new Set() }))
+    },
+    async mailboxCreate(path) {
+      paths.add(path)
+      return { path, created: true }
+    },
+    async status(path) {
+      const folder = folderId(owner.email, path)
+      return { messages: [...messages.values()].filter(item => item.folder === folder).length }
+    },
+    async mailboxDelete(path) {
+      paths.delete(path)
+      return { path }
+    },
+    async mailboxRename(path, newPath) {
+      paths.delete(path)
+      paths.add(newPath)
+      const before = folderId(owner.email, path), after = folderId(owner.email, newPath)
+      for (const item of [...messages.values()]) {
+        if (item.folder !== before) continue
+        messages.delete(item.id)
+        item.folder = after
+        item.id = after + item.id.slice(before.length)
+        messages.set(item.id, item)
+      }
+      return { path, newPath }
+    },
+  }
+  seed(add, folderId(owner.email, sampleFolder))
+  return { messages, add, nextId, directory }
 }
 
 // Each preview process owns its own mail. A closed connection releases only
@@ -176,7 +243,8 @@ export function createPreviewMail() {
   return async function connect({ email, name }) {
     const key = email.trim().toLowerCase()
     if (!accounts.has(key)) accounts.set(key, mailbox({ email: key, name }, validity++))
-    const { messages, add, nextId } = accounts.get(key)
+    const { messages, add, nextId, directory } = accounts.get(key)
+    const index = () => folderIndex(directory, key)
     let closed = false
     function active() {
       if (closed) throw new MailError('DISCONNECTED', '邮箱已断开，请重新连接。')
@@ -187,30 +255,65 @@ export function createPreviewMail() {
       if (!item) throw new MailError('STALE', '这封邮件已变动，请同步邮箱后重试。')
       return item
     }
+    function visible(item) {
+      const { bcc, ...fields } = item
+      return bcc && item.folder === 'sent' && item.email === key ? { ...fields, bcc } : fields
+    }
+    function summary(item) {
+      const { html, ...fields } = visible(item)
+      return {
+        ...fields, body: item.body.replace(/\s+/g, ' ').trim().slice(0, 220),
+        tags: [], files: [], loaded: false,
+      }
+    }
     return {
-      async sync(limit) {
+      setName(value) { name = value },
+      async folders(action, id, name) {
+        active()
+        return manageFolders(directory, await index(), key, action, id, name)
+      },
+      async search(query, trash, cursor, cancelled, filter) {
+        active()
+        const scope = searchScope(query, trash, cursor, filter, [...(await index()).entries.keys()])
+        const next = scope.next
+        const rows = []
+        for (const folder of scope.folders) {
+          if (cancelled?.()) break
+          const hits = new Map()
+          for (const item of messages.values()) {
+            if (item.folder !== folder) continue
+            const fields = [item.from, item.email, item.to, item.cc, visible(item).bcc, item.subject, item.body, ...item.files.map(f => f.name)]
+            const text = fields.join(' ').toLowerCase()
+            if (scope.terms.every(term => text.includes(term))) hits.set(Number(item.id.split(':')[2]), item)
+          }
+          for (const uid of searchPage([...hits.keys()], folder, cursor, next)) rows.push(summary(hits.get(uid)))
+        }
+        return { messages: rows.sort((a, b) => b.date - a.date), cursor: Object.keys(next).length ? next : undefined }
+      },
+      async sync(limit, focus) {
         active()
         if (!Number.isInteger(limit) || limit < 1 || limit > 500)
           throw new MailError('LIMIT', '同步数量无效。')
         // IMAP fetches the newest UIDs per folder and then sorts by message date.
+        const current = await index()
+        const { chosen, skipped } = syncFolders(current, focus)
         const counts = new Map()
+        let hasMore = false
         const rows = []
         for (const item of [...messages.values()].reverse()) {
+          if (!Object.hasOwn(systemFolders, item.folder) && !chosen.has(item.folder)) continue
           const count = counts.get(item.folder) || 0
-          if (count === limit) continue
+          if (count === limit) { hasMore = true; continue }
           counts.set(item.folder, count + 1)
-          rows.push({
-            ...item,
-            body: item.body.replace(/\s+/g, ' ').trim().slice(0, 220),
-            tags: [],
-            files: [],
-            loaded: false,
-          })
+          rows.push(summary(item))
         }
-        return { messages: rows.sort((a, b) => b.date - a.date), hasMore: rows.length < messages.size }
+        return { messages: rows.sort((a, b) => b.date - a.date), hasMore, folders: current.folders,
+          ...(skipped.length && { skippedFolders: skipped }) }
       },
       async read(id) {
-        return structuredClone(message(id))
+        const { html, ...item } = visible(message(id))
+        if (html) Object.assign(item, prepareHtml(html))
+        return structuredClone(item)
       },
       async mutate(id, patch) {
         const item = message(id)
@@ -220,7 +323,7 @@ export function createPreviewMail() {
           messages.delete(id)
           return { id: null, purged: true }
         }
-        if (patch.folder !== undefined && !folders.has(patch.folder))
+        if (patch.folder !== undefined && !Object.hasOwn(systemFolders, patch.folder) && !(await index()).entries.has(patch.folder))
           throw new MailError('FOLDER', '无效的邮件夹。')
         if (typeof patch.unread === 'boolean') item.unread = patch.unread
         if (typeof patch.starred === 'boolean') item.starred = patch.starred
@@ -232,8 +335,12 @@ export function createPreviewMail() {
         }
         return { id: item.id }
       },
-      async send({ to, subject, body, files = [], inReplyTo }) {
+      async send(draft) {
         active()
+        const recipients = groupedRecipients(draft)
+        if (!recipients) throw new MailError('INVALID_DRAFT', '请检查收件人和邮件内容。')
+        const { to, cc = [], bcc = [] } = recipients
+        const { subject, body, files = [], inReplyTo } = draft
         const parent = inReplyTo && [...messages.values()].find((item) => item.internetId === inReplyTo)
         const internetId = add({
           folder: 'sent',
@@ -241,6 +348,8 @@ export function createPreviewMail() {
           from: name,
           email: key,
           to: to.join(', '),
+          cc: cc.join(', ') || undefined,
+          bcc: bcc.join(', ') || undefined,
           subject,
           body,
           threadId: parent?.threadId || inReplyTo,

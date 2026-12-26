@@ -25,6 +25,31 @@ export function revealRow(list: HTMLElement, row: HTMLElement) {
   else if (end > list.scrollTop + 1) list.scrollTop = end
 }
 
+// Rows can be nested under a translated group or a dialog. Scroll only
+// the requested panel and leave room for the fading glass at either edge.
+export function revealFolder(list: HTMLElement, row: HTMLElement | null, animate = true) {
+  if (!list.clientHeight || !row?.offsetHeight || row.closest('[inert]')) return
+  const viewport = list.getBoundingClientRect()
+  const item = row.getBoundingClientRect()
+  const gap = Math.max(0, Math.min(12, (list.clientHeight - row.offsetHeight) / 2))
+  const before = item.top - viewport.top - gap
+  const after = item.bottom - viewport.bottom + gap
+  const top = before < -1 ? before : after > 1 ? after : 0
+  if (top) list.scrollBy({ top, behavior: animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' })
+}
+
+export function revealNewFolder(list: HTMLElement | null, id: string) {
+  if (list) revealFolder(list, list.querySelector<HTMLElement>('[data-folder="' + CSS.escape(id) + '"]'))
+}
+
+// Preserve the last row through a rail resize, but don't jump to the bottom
+// when a previously non-scrolling list starts overflowing.
+export function folderScroll(list: Pick<HTMLElement, 'scrollHeight' | 'clientHeight' | 'scrollTop'>) {
+  const top = list.scrollTop
+  const limit = list.scrollHeight - list.clientHeight
+  return { top, end: limit > 1 && top >= limit - 1 }
+}
+
 // Fraction of the eased movement when the new reader edge reaches the list.
 // Shrink the available line with it, so even the tablet layout can ellipsize
 // the last word instead of slicing a character off at the viewport boundary.

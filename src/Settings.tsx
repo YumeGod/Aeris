@@ -9,17 +9,20 @@ import {
 } from 'react'
 import {
   Check,
+  Brush,
   ChevronDown,
   Image as ImageIcon,
   Monitor,
   Moon,
   RotateCcw,
   Sun,
+  UserRound,
   Trash2,
   X,
 } from 'lucide-react'
 import { Icon } from './Controls'
-import { PasswordSettings } from './PasswordSettings'
+import { AccountSettings, type AccountConfirmation } from './AccountSettings'
+import { vaultUsage } from './persistence'
 import { dismissDialog, useDialog } from './dialog'
 import { defaultPreferences, type Mailbox, type Preferences } from './model'
 import './settings.css'
@@ -29,6 +32,8 @@ interface SettingsProps {
   managed: boolean
   beforeChange: () => Promise<void>
   onRelogin: (reason: string) => void
+  onRename: (name: string) => void
+  onRemoved: () => void
   night: boolean
   onChange: (next: Preferences) => void
   onClose: () => void
@@ -108,15 +113,19 @@ function Choice<T extends string>({
   choices,
   value,
   onSelect,
+  navigation,
+  disabled,
 }: {
   label: string
   choices: [T, string, ReactNode?][]
   value: T
   onSelect: (value: T) => void
+  navigation?: boolean
+  disabled?: boolean
 }) {
   return (
-    <div className="pref-line">
-      <span>{label}</span>
+    <div className={navigation ? 'pref-sections' : 'pref-line'}>
+      {!navigation && <span>{label}</span>}
       <div
         className="pref-choices"
         role="radiogroup"
@@ -136,6 +145,7 @@ function Choice<T extends string>({
               name={label}
               value={key}
               checked={value === key}
+              disabled={disabled}
               onChange={() => onSelect(key)}
             />
             <span>
@@ -221,6 +231,8 @@ export function Settings({
   managed,
   beforeChange,
   onRelogin,
+  onRename,
+  onRemoved,
   night,
   onChange,
   onClose,
@@ -239,9 +251,12 @@ export function Settings({
   const input = useRef<HTMLInputElement>(null)
   const imageButton = useRef<HTMLButtonElement>(null)
   const advanced = useRef<HTMLDivElement>(null)
+  const scroll = useRef<HTMLDivElement>(null)
+  const [section, setSection] = useState<'account' | 'appearance'>('account')
+  const [accountConfirmation, setAccountConfirmation] = useState<AccountConfirmation>()
   const [expanded, setExpanded] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [pending, setPending] = useState<'disconnect' | 'remove' | 'password'>()
+  const [pending, setPending] = useState<'disconnect' | 'remove' | 'account'>()
   const [failure, setFailure] = useState<{ action: 'disconnect' | 'remove'; message: string }>()
   const [restored, setRestored] = useState(false)
   const [wallError, setWallError] = useState('')
@@ -306,6 +321,18 @@ export function Settings({
     }
   }
 
+  function revealDisclosure(element: HTMLElement) {
+    if (!scroll.current || element.closest('[inert]') || element.contains(document.activeElement)) return
+    const trigger = element.previousElementSibling
+    if (!trigger || trigger.getAttribute('aria-expanded') !== 'true') return
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    if (element.clientHeight + trigger.clientHeight >= scroll.current.clientHeight) {
+      trigger.scrollIntoView({ block: 'start', behavior })
+    } else {
+      element.scrollIntoView({ block: 'nearest', behavior })
+    }
+  }
+
   async function chooseImage(file: File) {
     const id = ++request.current
     const url = URL.createObjectURL(file)
@@ -313,7 +340,15 @@ export function Settings({
       const image = new Image()
       image.src = url
       await image.decode()
-      if (id === request.current) apply({ wallpaper: file, background: 'wallpaper' })
+      if (id !== request.current) return
+      if (hosted) {
+        const { bytes, limit } = vaultUsage({ ...account, prefs: { ...latest.current, background: 'wallpaper', wallpaper: file } })
+        if (bytes > limit - 32 * 1024) {
+          setWallError('本站资料空间不足，请换一张较小的壁纸或清理草稿附件。')
+          return
+        }
+      }
+      apply({ wallpaper: file, background: 'wallpaper' })
     } catch {
       if (id === request.current) setWallError('无法打开这张图片，请换一张 JPG、PNG 或 WebP 图片。')
     } finally {
@@ -330,6 +365,21 @@ export function Settings({
   ]
   if (prefs.wallpaper) backgrounds.push(['wallpaper', '自定'])
 
+  const loginManagement = (
+    <section className="pref-data" aria-label="账户数据">
+      <h3>{hosted ? '当前浏览器' : '本地数据'}</h3>
+      <button type="button" disabled={!!pending} onClick={() => setConfirming(true)}>
+        {pending === 'remove' ? '正在处理…' : hosted ? '退出所有账户' : '移除本机账户'}
+      </button>
+      <p>{hosted ? '仅退出此浏览器中登录的邮箱，保留已绑定的账户和已保存的资料。' : '断开连接会清除本次会话的登录凭据。已缓存的邮件、附件和草稿会保留在本机。'}</p>
+      {failure?.action === 'remove' && (
+        <p role="alert" className="pref-error pref-account-error">
+          {failure.message}
+        </p>
+      )}
+    </section>
+  )
+
   return (
     <dialog
       className="aeris-panel liquid-surface aeris-settings"
@@ -345,7 +395,7 @@ export function Settings({
         if (!pending && e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="pref-body">
+      <div className="pref-body" data-locked={!!pending}>
         <header className="aeris-panel-head">
           <div>
             <h2 id="pref-title">设置</h2>
@@ -355,8 +405,29 @@ export function Settings({
           </div>
           <Icon label="关闭设置" icon={X} onClick={onClose} disabled={!!pending} />
         </header>
-        <div className="pref-scroll">
-          <section className="pref-connection" aria-label="邮箱账户">
+        {managed && <Choice<'account' | 'appearance'> navigation label="设置分类" value={section}
+          disabled={!!pending} choices={[
+            ['account', '账户与安全', <UserRound aria-hidden/>],
+            ['appearance', '外观', <Brush aria-hidden/>],
+          ]} onSelect={value => {
+            scroll.current?.scrollTo({ top: 0, behavior: 'instant' })
+            setExpanded(false)
+            setSection(value)
+          }}/>}
+        <div className="pref-scroll" ref={scroll}>
+          <div className={managed ? 'pref-pages' : undefined}>
+          <div className="pref-account-page" inert={managed && section !== 'account'}>
+          <section className="pref-connection" aria-label="邮箱账户"
+            onTransitionEnd={event => {
+              if (event.propertyName === 'grid-template-rows' && event.target instanceof HTMLElement)
+                revealDisclosure(event.target)
+            }}
+            onClick={event => {
+              if (event.target instanceof Element && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                const element = event.target.closest('button[aria-controls]')?.nextElementSibling
+                if (element instanceof HTMLElement) requestAnimationFrame(() => revealDisclosure(element))
+              }
+            }}>
             <span role="status" data-online={connected}>
               {connected === undefined ? '正在检查连接…' : connected ? '已连接' : '已断开'}
               {service && <span>{service}</span>}
@@ -369,13 +440,11 @@ export function Settings({
             {canEditConnection && <button type="button" className="pref-link pref-edit-connection" disabled={!!pending} onClick={onConnect}>
               修改邮箱连接 <span>IMAP / SMTP</span>
             </button>}
-            {managed && connected && <PasswordSettings
-              account={account}
-              disabled={!!pending}
-              onRelogin={onRelogin}
-              beforeChange={beforeChange}
-              saving={pending === 'password'}
-              onSaving={value => setPending(value ? 'password' : undefined)}
+            {managed && (connected || pending === 'account') && <AccountSettings
+              account={account} active={section === 'account'} disabled={!!pending}
+              onRelogin={onRelogin} beforeChange={beforeChange}
+              onRename={onRename} onRemoved={onRemoved} confirm={setAccountConfirmation}
+              onBusy={value => setPending(value ? 'account' : undefined)}
             />}
             {!canEditConnection && connected === false && (
               <button type="button" className="pref-link" disabled={!!pending} onClick={onConnect}>
@@ -388,6 +457,9 @@ export function Settings({
               </p>
             )}
           </section>
+          {managed && loginManagement}
+          </div>
+          <div className="pref-appearance-page" inert={managed && section !== 'appearance'}>
           <div className="pref-swatches" role="radiogroup" aria-label="背景">
             {backgrounds.map(([background, name]) => (
               <label key={background}>
@@ -557,21 +629,16 @@ export function Settings({
               </button>
             </div>
           </div>
-          <div className="pref-rule" />
-          <section className="pref-data" aria-label="账户数据">
-            <h3>{hosted ? '登录管理' : '本地数据'}</h3>
-            <button type="button" disabled={!!pending} onClick={() => setConfirming(true)}>
-              {pending === 'remove' ? '正在处理…' : hosted ? '退出所有账户' : '移除本机账户'}
-            </button>
-            <p>{hosted ? '退出会结束当前浏览器的会话。已绑定的邮箱和保存的草稿、标签、外观会保留。' : '断开连接会清除本次会话的登录凭据。已缓存的邮件、附件和草稿会保留在本机。'}</p>
-            {failure?.action === 'remove' && (
-              <p role="alert" className="pref-error pref-account-error">
-                {failure.message}
-              </p>
-            )}
-          </section>
+          {!managed && <><div className="pref-rule" />{loginManagement}</>}
+          </div>
+          </div>
         </div>
       </div>
+      {accountConfirmation && <PanelConfirmation
+        className="pref-confirm" title={accountConfirmation.title} action={accountConfirmation.action}
+        onDismiss={() => setAccountConfirmation(undefined)} onConfirm={accountConfirmation.run}>
+        {accountConfirmation.detail}
+      </PanelConfirmation>}
       {confirming && (
         <PanelConfirmation
           className="pref-confirm"

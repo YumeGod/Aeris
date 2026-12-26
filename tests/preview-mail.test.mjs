@@ -15,7 +15,7 @@ test('预览按文件夹分页，摘要不携带附件，正文和两份附件�
   const mail = await createPreviewMail()(yume)
   const { messages, hasMore } = await mail.sync(50)
   assert.equal(hasMore, false)
-  assert.equal(messages.length, 12)
+  assert.equal(messages.length, 14)
   assert.ok(messages.every((m, i) => !i || m.date < messages[i - 1].date))
   assert.ok(
     messages.every((m) => m.date <= Date.now() && m.id.startsWith(m.folder + ':') && /:\d+:\d+$/.test(m.id)),
@@ -27,7 +27,7 @@ test('预览按文件夹分页，摘要不携带附件，正文和两份附件�
   assert.ok(page.hasMore)
   assert.deepEqual(
     page.messages.map((m) => m.folder),
-    ['inbox', 'sent', 'archive'],
+    ['inbox', 'sent', 'archive', 'junk', page.folders[0].id],
   )
   await assert.rejects(mail.sync(0), { code: 'LIMIT' })
   const attachments = messages.filter((m) => m.hasFiles)
@@ -109,6 +109,8 @@ test('预览回复只保存发件人的副本，保留会话和附件，收件�
   const parent = (await sender.sync(50)).messages[0]
   const draft = {
     to: [other.email, 'second@example.test'],
+    cc: ['editor@example.test'],
+    bcc: ['review@example.test', 'board@example.test'],
     subject: '回复：' + parent.subject,
     body: '我也赞成留着。',
     inReplyTo: parent.internetId,
@@ -126,9 +128,50 @@ test('预览回复只保存发件人的副本，保留会话和附件，收件�
   assert.equal(summary.threadId, parent.threadId)
   assert.equal(summary.email, yume.email)
   assert.equal(summary.to, draft.to.join(', '))
+  assert.equal(summary.cc, draft.cc.join(', '))
+  assert.equal(summary.bcc, draft.bcc.join(', '))
   assert.equal(summary.unread, false)
   draft.files[0].name = '覆盖'
   assert.equal((await again.read(summary.id)).files[0].name, '意见.txt')
+  const moved = await again.mutate(summary.id, { folder: 'inbox' })
+  assert.equal((await again.read(moved.id)).bcc, undefined)
+  assert.deepEqual((await again.search('board@example.test')).messages, [])
+})
+
+test('预览目录改名保留 UID，删除需先移出邮件，恢复垃圾邮件后重新进入默认搜索', async () => {
+  const connect = createPreviewMail()
+  const mail = await connect(yume)
+  const { messages, folders } = await mail.sync(50)
+  const custom = folders[0]
+  const original = messages.find(m => m.folder === custom.id)
+  await assert.rejects(mail.folders('delete', custom.id), { code: 'FOLDER_NOT_EMPTY' })
+  const renamed = await mail.folders('rename', custom.id, '设备')
+  const newId = renamed.id + original.id.slice(custom.id.length)
+  assert.equal((await mail.read(newId)).internetId, original.internetId)
+  await assert.rejects(mail.read(original.id), { code: 'STALE' })
+  const created = await mail.folders('create', undefined, '归还清单')
+  const moved = await mail.mutate(newId, { folder: created.id })
+  await mail.folders('delete', renamed.id)
+  const again = await connect(yume)
+  assert.deepEqual((await again.folders('list')).folders, [{ id: created.id, name: '归还清单' }])
+  assert.equal((await again.search('防风罩')).messages[0].id, moved.id)
+  assert.deepEqual((await again.search('折扣')).messages, [])
+  const junk = (await again.search('折扣', false, undefined, undefined, 'junk')).messages[0]
+  await again.mutate(junk.id, { folder: 'inbox' })
+  assert.equal((await again.search('折扣')).messages[0].folder, 'inbox')
+  const otherMail = await connect(other)
+  assert.notEqual((await otherMail.folders('list')).folders[0].id, custom.id)
+  await assert.rejects(otherMail.mutate((await otherMail.sync(1)).messages[0].id, { folder: created.id }), { code: 'FOLDER' })
+})
+
+test('预览 HTML 只随正文返回，默认不会访问远程图片和链接', async () => {
+  const mail = await createPreviewMail()(yume)
+  const header = (await mail.search('第一批样书')).messages[0]
+  assert.equal(header.html, undefined)
+  const message = await mail.read(header.id)
+  assert.equal(message.hasRemoteImages, true)
+  assert.match(message.html, /<strong>明天下午<\/strong>/)
+  assert.doesNotMatch(message.html, /\s(?:src|href)=/i)
 })
 
 test('关闭幂等，关闭后的预览连接拒绝所有操作', async () => {
@@ -139,6 +182,7 @@ test('关闭幂等，关闭后的预览连接拒绝所有操作', async () => {
   for (const operation of [
     () => mail.sync(1),
     () => mail.read(id),
+    () => mail.folders('list'),
     () => mail.mutate(id, { starred: true }),
     () => mail.send({ to: [] }),
   ])

@@ -1,7 +1,8 @@
 import type { Mailbox } from './model.ts'
 
-const divider = /[,，;；]/
-export const emailAddress = /^[^\s.@<>]+(?:\.[^\s.@<>]+)*@[^.\s@<>]+(?:\.[^.\s@<>]+)+$/u
+export const divider = /[,，;；]/
+// Match the SMTP address policy in server/delivery.mjs before confirming a send.
+export const emailAddress = /^(?=.{1,254}$)(?!\.|.*(?:\.\.|\.@))[\w.!#$%&'*+/=?^_`{|}~-]+@(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z](?:[a-z\d-]{0,61}[a-z\d])?$/i
 
 // Select just the offending address so correcting it preserves the rest of the list.
 export function recipientError(to: string) {
@@ -38,9 +39,10 @@ export function addressBook(messages: Mailbox['messages'], owner: string) {
     if (!prev || (!prev.name && name)) contacts.set(key, { email, name, avatar })
   }
   for (const message of [...messages].sort((a, b) => b.date - a.date)) {
-    if (message.folder === 'trash') continue
+    if (message.folder === 'trash' || message.folder === 'junk') continue
     add(message.email.trim(), message.from, message.avatar)
     for (const address of message.to.split(divider)) add(address.trim())
+    for (const address of message.cc?.split(divider) ?? []) add(address.trim())
   }
   return Array.from(contacts.values())
 }
@@ -82,7 +84,7 @@ export function suggestions(
   return [...leading, ...other].slice(0, limit)
 }
 
-// The draft retains one plain-text "to" value. Only the editor distinguishes
+// Each recipient group retains its plain-text value. Only the editor distinguishes
 // the text under the caret from the addresses already shown as tokens.
 export interface RecipientEntry {
   addresses: string[]

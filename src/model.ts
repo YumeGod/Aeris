@@ -13,7 +13,15 @@ export interface MailProfile {
 export interface ConnectionConfig extends MailProfile {
   password: string
 }
-export type Folder = 'inbox' | 'sent' | 'archive' | 'trash'
+export type CustomFolderId = `custom-${string}`
+export type Folder = 'inbox' | 'sent' | 'archive' | 'trash' | 'junk' | CustomFolderId
+export interface MailFolder {
+  id: CustomFolderId
+  name: string
+  leaf?: string
+  readOnly?: boolean
+  hasChildren?: boolean
+}
 export type View = Folder | 'drafts' | 'starred' | `tag:${string}`
 export interface Preferences {
   theme: Theme
@@ -62,6 +70,8 @@ export function restorePreferences(prefs: Preferences | LegacyPreferences): Pref
 
 export interface Message {
   loaded?: boolean
+  partial?: string // explanation for a body-only preview
+  searchOnly?: boolean // outside the current synced window
   hasFiles?: boolean
   internetId?: string
   replyTo?: string
@@ -71,6 +81,10 @@ export interface Message {
   from: string // display name
   email: string // sender address
   to: string // recipient addresses
+  cc?: string
+  bcc?: string
+  html?: string
+  hasRemoteImages?: boolean
   subject: string
   body: string // paragraphs separated by newlines
   date: number // timestamp, ms
@@ -85,10 +99,12 @@ export interface Message {
 export interface Draft {
   inReplyTo?: string
   id: string
-  mode: 'new' | 'reply' | 'forward'
+  mode: 'new' | 'reply' | 'replyAll' | 'forward'
   threadId?: string
   originalId?: string
   to: string
+  cc?: string
+  bcc?: string
   subject: string
   body: string
   files: File[]
@@ -100,6 +116,8 @@ export interface Tag {
   color: string
 }
 export interface Mailbox {
+  folders?: MailFolder[]
+  skippedFolders?: string[]
   remote?: MailProfile
   lastSync?: number
   hasMore?: boolean

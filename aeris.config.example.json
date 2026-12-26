@@ -10,9 +10,11 @@
     "imap": { "host": "mail.yumegod.com", "port": 993 },
     "smtp": { "host": "mail.yumegod.com", "port": 587 },
     "registration": "closed",
+    "passwordRecovery": "mailcow",
     "mailcow": {
       "origin": "https://mail.yumegod.com",
       "apiKey": "",
+      "recoveryKey": "",
       "quotaMiB": 1024,
       "inviteCode": ""
     }

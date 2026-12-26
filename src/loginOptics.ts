@@ -206,6 +206,9 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   if (!element || !context) return { refresh() {}, destroy() {} }
   const canvas = element, gl = context
   const cursor = host.matches('.login-page,dialog,.popover,.am-contacts,.notice') ? menuLens(host) : undefined
+  const folders = overlay && host.matches('.pop-folders')
+  let folding = false
+  let foldSize: { width: number; height: number } | undefined
   const events = new AbortController()
   const { signal } = events
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -249,7 +252,17 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
     const u = scene
     if (!u || gl.isContextLost()) return
     if (overlay) {
-      const y = host.scrollTop + 'px'
+      let top = host.scrollTop
+      // An absolutely positioned canvas mustn't hold the old scroll range
+      // open after the last real item moves up underneath it.
+      if (folders && top > 0) {
+        const end = canvas.previousElementSibling
+        if (end instanceof HTMLElement && end.classList.contains('rail-group')) {
+          const bottom = end.offsetTop + end.offsetHeight + parseFloat(getComputedStyle(host).paddingBottom)
+          top = Math.min(top, Math.max(0, bottom - host.clientHeight))
+        }
+      }
+      const y = top + 'px'
       if (canvas.style.top !== y) canvas.style.top = y
     }
     const stage = canvas.getBoundingClientRect()
@@ -317,8 +330,7 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
     const viewport = overlay && host.querySelector('.aeris-connect .connect-body, .pref-scroll')
     const clip = viewport && viewport.getBoundingClientRect()
     // Keep the glass inside the unfolding row, including mid-transition reversals.
-    const disclosure = viewport && viewport.querySelector('.pref-password')
-    const bounds = disclosure && disclosure.getBoundingClientRect()
+    const disclosures = new Map<Element, DOMRect>()
     for (const control of [shell, ...controls]) {
       if (count === capacity) break
       // Hand the same selected surface to the moving pair while this strip
@@ -330,7 +342,10 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
       const r = node.getBoundingClientRect()
       if (overlay && (r.bottom < stage.top || r.top > stage.bottom)) continue
       const clipped = clip && viewport && viewport.contains(node)
-      const nested = clipped && bounds && disclosure.contains(node)
+      const disclosure = clipped && node.closest('.pref-password')
+      if (disclosure && !disclosures.has(disclosure)) disclosures.set(disclosure, disclosure.getBoundingClientRect())
+      const bounds = disclosure && disclosures.get(disclosure)
+      const nested = !!bounds
       const clipTop = clipped ? (nested ? Math.max(clip.top, bounds.top) : clip.top) : stage.top - 16
       const clipBottom = clipped ? (nested ? Math.min(clip.bottom, bounds.bottom) : clip.bottom) : stage.bottom + 16
       if (clipped && (clipBottom <= clipTop || r.bottom < clipTop || r.top > clipBottom)) continue
@@ -399,10 +414,18 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
     }
     gl.uniform1i(u.innerDrop, +(!!suffix || !!glide?.insideField))
     u.drops(suffix ?? glide)
-    // The dialog's transform changes its screen bounds every frame. Size
-    // both GPU targets to the layout box once and let the shader continue
-    // measuring the animated controls in viewport pixels.
-    const areaW = overlay ? canvas.clientWidth : width, areaH = overlay ? canvas.clientHeight : height
+    // Allocate both GPU targets once per disclosure or dialog transform.
+    // The shader still samples the moving surface in viewport pixels.
+    if (folding && !foldSize) {
+      let full = canvas.clientHeight
+      for (const panel of host.querySelectorAll<HTMLElement>('.rail-panel')) {
+        const items = panel.querySelector<HTMLElement>('.rail-items')
+        if (items) full += Math.max(0, items.offsetHeight - panel.offsetHeight)
+      }
+      foldSize = { width: canvas.clientWidth, height: Math.min(window.innerHeight, full) }
+    }
+    const areaW = foldSize?.width ?? (overlay ? canvas.clientWidth : width)
+    const areaH = foldSize?.height ?? (overlay ? canvas.clientHeight : height)
     const pixels = areaW < 700 ? 1_250_000 : 2_800_000
     const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(pixels / (areaW * areaH)), 4096 / Math.max(areaW, areaH))
     const w = Math.max(1, Math.round(areaW * ratio)), h = Math.max(1, Math.round(areaH * ratio))
@@ -430,10 +453,10 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
     if (overlay) gl.uniform2fv(u.limits, limits)
     const moving = light && (!light.tracking || light.presence < .998 || Math.hypot(light.slipX, light.slipY) > .003)
     const opening = host.hasAttribute('data-opening') && host.dataset.opening !== 'false'
-    if (animated && !pulses.length && !opening) animated = (shell?.parentElement ?? host).getAnimations({ subtree: true }).some(a =>
+    if (animated && !folding && !pulses.length && !opening) animated = (shell?.parentElement ?? host).getAnimations({ subtree: true }).some(a =>
       (a.pending || a.playState === 'running') && Number(a.effect?.getComputedTiming().endTime) < 60_000)
     const drifting = Math.abs(gazeX-targetX) + Math.abs(gazeY-targetY) > .001
-    const active = animated || pulses.length || press || tilt || moving || glide?.moving || focusing ||
+    const active = animated || folding || pulses.length || press || tilt || moving || glide?.moving || focusing ||
       drifting || target !== night || (opening && !reduced.matches)
     const scale = active && !reduced.matches ? budget.scale(now, w * h) : 1
     if (!u.render(w, h, scale)) return fallback()
@@ -494,6 +517,10 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   const observer = new ResizeObserver(refresh)
   const mutations = new MutationObserver(records => {
     if (background !== (mail.dataset.background ?? defaultBackground)) loadSky()
+    if (folders && records.some(r => r.attributeName === 'data-flowing' || r.type === 'childList')) {
+      folding = !!host.querySelector('.rail-group[data-flowing]')
+      if (!folding) foldSize = undefined
+    }
     if (records.some(r => (r.attributeName === 'inert' || r.attributeName === 'data-resize-by') && r.target instanceof HTMLElement &&
       r.target.classList.contains('login-suffix'))) animated = true
     const changed = records.find(record => record.attributeName === 'data-flow')?.target
@@ -510,7 +537,7 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   })
   mutations.observe(host, { subtree: true, childList: true, attributes: true,
     attributeFilter: ['data-night', 'data-opening', 'data-flow', 'class', 'style', 'hidden', 'inert', 'aria-hidden', 'data-resize-by',
-      'aria-selected', 'aria-pressed', 'data-active', 'data-navigating'] })
+      'aria-selected', 'aria-pressed', 'data-active', 'data-navigating', ...(folders ? ['data-flowing'] : [])] })
   if (overlay) mutations.observe(mail, { attributeFilter: ['data-night', 'style', 'data-background'] })
   for (const name of ['animationstart', 'transitionrun', 'transitionstart']) {
     host.addEventListener(name, () => { animated = true; refresh() }, { signal })

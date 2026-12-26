@@ -91,6 +91,11 @@ function logins(db, key, credentials) {
     ) STRICT
   `)
   const find = db.prepare('SELECT salt FROM logins WHERE login = ?')
+  // Independent of the frequently written mail snapshot. Credentials, audit
+  // history and recovery proofs are never accepted from the snapshot API.
+  db.exec('CREATE TABLE IF NOT EXISTS identities (login BLOB PRIMARY KEY, sealed BLOB NOT NULL) STRICT')
+  const identity = db.prepare('SELECT sealed FROM identities WHERE login = ?')
+  const writeIdentity = db.prepare('INSERT OR REPLACE INTO identities VALUES (?, ?)')
   const get = db.prepare('SELECT salt, verifier, sealed FROM logins WHERE login = ?')
   const insert = db.prepare('INSERT INTO logins VALUES (?, ?, ?, ?) ON CONFLICT(login) DO NOTHING')
   const update = db.prepare('UPDATE logins SET sealed = ? WHERE login = ? AND sealed = ?')
@@ -162,7 +167,67 @@ function logins(db, key, credentials) {
     return replace(id, row, serialize({ ...record, refreshToken: token }))
   }
 
+  function identityData(login, changes) {
+    const id = lookup(login)
+    const context = Buffer.concat([Buffer.from('aeris/vault/identity/v1'), id])
+    const row = identity.get(id)
+    const value = row ? JSON.parse(unseal(key, context, row.sealed)) : {}
+    if (changes) {
+      Object.assign(value, changes)
+      writeIdentity.run(id, seal(key, context, JSON.stringify(value)))
+    }
+    return value
+  }
+  function transaction(operation) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      operation()
+      db.exec('COMMIT')
+    } catch (err) {
+      db.exec('ROLLBACK')
+      throw err
+    }
+  }
+  async function setPassword(login, id, verified, next, validate) {
+    const salt = randomBytes(16)
+    const verifier = await verifyBytes(id, next, salt)
+    // Re-read after hashing, preserving any rotated OAuth token.
+    const row = get.get(id)
+    if (!row || !timingSafeEqual(verified.verifier, row.verifier)) throw conflict()
+    const record = decode(id, row)
+    const text = serialize(record)
+    validate?.(record)
+    const sealed = seal(key, aad(id, { salt, verifier }), text)
+    transaction(() => {
+      if (change.run(salt, verifier, sealed, id, row.salt, row.verifier, row.sealed).changes !== 1)
+        throw conflict()
+      if (identity.get(id)) identityData(login, { recovery: undefined })
+    })
+  }
+
   return {
+    identityData,
+    removeIdentity(login, account, external) {
+      const id = lookup(login)
+      transaction(() => {
+        if (external) {
+          const row = get.get(id)
+          if (!row || decode(id, row).id !== account) throw conflict()
+          db.prepare('DELETE FROM logins WHERE login = ?').run(id)
+        }
+        db.prepare('DELETE FROM identities WHERE login = ?').run(id)
+        db.prepare('DELETE FROM snapshots WHERE account = ?').run(account)
+        db.prepare('DELETE FROM deliveries WHERE account = ?').run(account)
+      })
+    },
+    // Only after the account layer verified an independent recovery proof.
+    async resetLogin(login, next, validate) {
+      if (!valid(next) || typeof validate !== 'function') throw invalid()
+      const id = lookup(login)
+      const row = get.get(id)
+      if (!row) throw denied()
+      await setPassword(login, id, row, next, validate)
+    },
     hasLogin(login) {
       return valid(login) && !!find.get(lookup(login))
     },
@@ -182,20 +247,7 @@ function logins(db, key, credentials) {
     async changePassword(login, currentPassword, newPassword, validate) {
       if (!valid(newPassword) || currentPassword === newPassword) throw invalid()
       const { id, row: verified } = await authenticate(login, currentPassword)
-      const salt = randomBytes(16)
-      const verifier = await verifyBytes(id, newPassword, salt)
-      // Both hashes run outside any write lock. Keep a newly rotated token
-      // or updated server settings, but never overwrite another password change.
-      const row = get.get(id)
-      if (!row || !timingSafeEqual(verified.verifier, row.verifier)) throw conflict()
-      const record = decode(id, row)
-      const text = serialize(record)
-      validate?.(record)
-      // The login ciphertext authenticates its salt and verifier. Replace
-      // all three in one conditional write, including the last checked record.
-      const sealed = seal(key, aad(id, { salt, verifier }), text)
-      if (change.run(salt, verifier, sealed, id, row.salt, row.verifier, row.sealed).changes !== 1)
-        throw conflict()
+      await setPassword(login, id, verified, newPassword, validate)
     },
     async replaceLogin(login, password, record) {
       const text = serialize(record)

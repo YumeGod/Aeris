@@ -4,7 +4,7 @@ import { Icon } from './Controls'
 import { PanelConfirmation } from './Settings'
 import { useDialog } from './dialog'
 import { localId, withoutTag } from './mail'
-import { motion } from './motion'
+import { useFluidList } from './useFluidList'
 import type { Mailbox, Tag } from './model'
 import './labels.css'
 
@@ -23,16 +23,14 @@ export function TagEditor({
   apply,
 }: {
   box: Mailbox
-  close: () => void
+  close: (created?: string) => void
   apply: (next: Mailbox) => void
 }) {
   const modal = useRef<HTMLDialogElement>(null)
-  const list = useRef<HTMLUListElement>(null)
-  const stack = useRef<HTMLDivElement>(null)
-  const layout = useRef<{ height: number; rows: Map<Element, number>; resize?: Animation }>(undefined)
-  const revealLast = useRef(false)
+  const { list, stack, revealLast } = useFluidList(box.tags)
   const editor = useRef<HTMLInputElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
+  const created = useRef<string>(undefined)
   const error = useId()
   const countId = useId()
   const [active, setActive] = useState<Tag>()
@@ -55,32 +53,6 @@ export function TagEditor({
   }
 
   useDialog(modal)
-  useLayoutEffect(() => {
-    const host = stack.current!, scroller = list.current!
-    const previous = layout.current
-    const from = previous?.resize?.playState === 'running' ? host.offsetHeight : previous?.height
-    previous?.resize?.cancel()
-    // Keep focus and the dialog's scroll position on the field when the keyboard is open.
-    if (revealLast.current) scroller.scrollTop = scroller.scrollHeight
-    revealLast.current = false
-    const rows = new Map<Element, number>()
-    const height = host.offsetHeight
-    const live = previous && !matchMedia('(prefers-reduced-motion: reduce)').matches
-    const curve = { duration: motion.smooth, easing: motion.ease }
-    // Grow the centred dialog around the list. Only move surviving rows
-    // within the scroller, never scale the text, caret or glass controls.
-    const resize = live && from !== undefined && from !== height
-      ? host.animate([{ height: from + 'px' }, { height: height + 'px' }], curve) : undefined
-    for (const row of scroller.querySelectorAll('li')) {
-      const top = row.offsetTop
-      const before = previous?.rows.get(row)
-      rows.set(row, top)
-      if (live && before !== undefined && before !== top && !scroller.scrollTop)
-        row.animate([{ translate: '0 ' + (before - top) + 'px' }, { translate: '0 0' }], curve)
-    }
-    layout.current = { height, rows, resize }
-  }, [box.tags])
-
   useLayoutEffect(() => {
     if (active) editor.current?.select()
   }, [active])
@@ -107,11 +79,13 @@ export function TagEditor({
     const tag = { id: active?.id ?? localId(), name: trimmed, color }
     const tags = active ? box.tags.map((t) => (t.id === tag.id ? tag : t)) : [...box.tags, tag]
     revealLast.current = !active
+    if (!active) created.current = tag.id
     apply({ ...box, tags })
     edit()
   }
 
   function confirmDelete(tag: Tag) {
+    if (created.current === tag.id) created.current = undefined
     const row = trigger.current?.closest('li')
     const next = row?.nextElementSibling ?? row?.previousElementSibling
     trigger.current = next?.querySelector('button') ?? modal.current?.querySelector('header button') ?? null
@@ -127,10 +101,10 @@ export function TagEditor({
       aria-describedby="label-account"
       onCancel={(event) => {
         event.preventDefault()
-        close()
+        close(created.current)
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) close()
+        if (event.target === event.currentTarget) close(created.current)
       }}
     >
       <div className="label-content">
@@ -141,7 +115,7 @@ export function TagEditor({
               {box.label} · {box.email}
             </p>
           </div>
-          <Icon label="关闭标签管理" icon={X} onClick={close} />
+          <Icon label="关闭标签管理" icon={X} onClick={() => close(created.current)} />
         </header>
 
         <div className="label-stack" ref={stack}>

@@ -1,0 +1,168 @@
+/* Keep both pages in the same optical surface, under one stationary header. */
+.aeris-settings .pref-sections {
+  flex: none;
+  margin: 0 var(--panel-pad) 14px;
+}
+.pref-sections .pref-choices {
+  width: 100%;
+}
+.pref-sections .pref-choices label span {
+  min-height: 38px;
+}
+.pref-sections .pref-choices svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+}
+.pref-sections :disabled { cursor: wait; }
+.aeris-settings .pref-body[data-locked='true'] button:disabled { opacity: .78; }
+.aeris-settings .pref-body[data-locked='true'] .pref-sections { pointer-events: none; }
+.pref-pages {
+  display: grid;
+  align-items: start;
+}
+.pref-pages > div {
+  grid-area: 1 / 1;
+  min-width: 0;
+  transition:
+    opacity var(--smooth) var(--ease-out) 60ms,
+    translate var(--glide) var(--spring),
+    visibility 0s;
+}
+.pref-pages > div[inert] {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  translate: -10px 0;
+  transition:
+    opacity var(--quick),
+    translate var(--smooth) var(--ease-out),
+    visibility 0s var(--quick);
+}
+.pref-pages > .pref-appearance-page[inert] { translate: 10px 0; }
+.pref-pages .pref-connection { grid-template-columns: minmax(0, 1fr) auto; }
+.pref-pages .pref-password-toggle > span {
+  min-width: 0;
+  max-width: 62%;
+  white-space: nowrap;
+}
+.pref-pages :is(.pref-password-toggle, .pref-device-list) bdi {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pref-pages .pref-password-content,
+.pref-auth-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.pref-password .pref-auth-form,
+.pref-password-content > .aeris-panel-actions,
+.pref-password .pref-error:not(:empty) {
+  animation: panel-reveal var(--smooth) var(--ease-out);
+}
+.pref-pages .pref-password .aeris-panel-actions {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.pref-pages .pref-password .aeris-panel-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.pref-password .pref-error {
+  overflow-wrap: anywhere;
+}
+.pref-password .pref-storage {
+  height: var(--pref-rail);
+  background: var(--hairline);
+  border-radius: 99px;
+}
+.pref-storage span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--pref-tint);
+  transform-origin: left;
+  transition:
+    width var(--smooth) var(--spring),
+    scale var(--glide) var(--spring);
+}
+.pref-password[inert] .pref-storage span { scale: 0 1; }
+.pref-recovery-key {
+  color: var(--title);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.85;
+  letter-spacing: .06em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  cursor: text;
+  -webkit-user-select: all;
+  user-select: all;
+  animation: panel-reveal var(--smooth) var(--ease-out);
+}
+.pref-device-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.pref-device-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+}
+.pref-device-list li > div:first-of-type,
+.pref-device-list li > bdi {
+  min-width: 0;
+  flex: 1;
+}
+.pref-device-list bdi {
+  color: var(--text);
+  font-weight: 500;
+}
+.pref-device-list small,
+.pref-device-list span,
+.pref-device-list time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pref-device-list span { color: var(--focus); }
+.pref-device-list .aeris-panel-actions button {
+  min-width: 0;
+  padding-inline: 12px;
+  color: var(--focus);
+}
+.pref-password .pref-expand {
+  min-height: 42px;
+  padding: 0 10px;
+  font-size: 13px;
+  border-radius: 18px;
+}
+.pref-logins li { min-height: 38px; }
+@media (max-width: 400px) {
+  .pref-device-list li { gap: 6px; }
+  .pref-pages .pref-password-toggle > span { max-width: 58%; }
+  .pref-pages .pref-password-footer { grid-template-columns: minmax(0, 1fr); }
+  .pref-pages .pref-password-footer p:empty { display: none; }
+  .pref-pages .pref-password .aeris-panel-actions button {
+    min-width: 0;
+    padding-inline: 10px;
+  }
+}
+@media (max-height: 560px) {
+  .aeris-settings .pref-sections { margin-bottom: 8px; }
+  .aeris-settings .aeris-panel-head p {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pref-pages > div, .pref-pages > div[inert] { transition: none; }
+}

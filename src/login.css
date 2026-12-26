@@ -452,3 +452,20 @@
   .mail .login-detail .flow-submit { margin-top: 16px; }
   .login-detail .connect-body, .login-detail .connect-fields:not([hidden]) { gap: 10px; }
 }
+
+.account-links:has(button:nth-child(3)) { gap: 6px; }
+.mail .account-links:has(button:nth-child(3)) button { padding-inline: clamp(7px, 2.4vw, 13px); white-space: nowrap; }
+.mail .account-links:has(button:nth-child(3)) button + button::before { margin-left: calc(-3px - clamp(7px, 2.4vw, 13px)); }
+.recovery-fields {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recovery-fields { transition: grid-template-rows var(--smooth) var(--ease-out), opacity var(--quick); }
+}
+.recovery-fields[inert] { grid-template-rows: 0fr; opacity: 0; }
+.recovery-fields > div { min-height: 0; display: grid; gap: 13px; overflow: clip; overflow-clip-margin: 6px; }
+.recovery-fields .connect-password { margin-top: 7px; }
+.mail .login-home .recovery-complete, .mail .login-detail .recovery-complete {
+  text-align: center; color: var(--focus); font-size: 13px; margin: 12px 0 0;
+}

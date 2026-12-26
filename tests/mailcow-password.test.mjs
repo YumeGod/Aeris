@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changeMailboxPassword } from '../server/mailcow-password.mjs'
+import { changeMailboxPassword, verifyMailboxOwner } from '../server/mailcow-password.mjs'
 
 const origin = 'https://mail.example.test'
 const email = 'lin@example.test'
@@ -37,7 +37,7 @@ function fixture({ location = '/user', loginResult, page = user, write = result,
   }
   const run = () => changeMailboxPassword(origin, email, current, next, ensureActive, fetcher)
   const writes = () => calls.filter(c => c.route === 'POST /api/v1/edit/self')
-  return { calls, run, writes }
+  return { calls, run, writes, verify: () => verifyMailboxOwner(origin, email, current, ensureActive, fetcher) }
 }
 
 const rejected = code => error => {
@@ -113,4 +113,15 @@ test('区分密码策略与结果不明，丢失回执不重发，错误不回�
     await assert.rejects(run(), rejected(code))
     assert.equal(writes().length, 1)
   }
+})
+
+test('签发自有域名恢复密钥前只验证邮箱本人身份，遇到额外验证时停止', async () => {
+  const ok = fixture()
+  await ok.verify()
+  assert.deepEqual(ok.calls.map(c => c.route), ['GET /', 'POST /', 'GET /user', 'POST /'])
+  const wrong = fixture({ page: user.replace(email, 'someone@example.test') })
+  await assert.rejects(wrong.verify(), rejected('PASSWORD_UNAVAILABLE'))
+  const restricted = fixture({ loginResult: html('<div id="ConfirmTFAModal"></div>') })
+  await assert.rejects(restricted.verify(), rejected('PASSWORD_RESTRICTED'))
+  assert.equal(restricted.writes().length, 0)
 })

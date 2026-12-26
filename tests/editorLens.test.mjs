@@ -6,17 +6,25 @@ import { surfaceContact } from '../src/contact.ts'
 function fixture() {
   const stage = { top: 70, left: 30 }
   const rect = (y, height) => ({ top: y + stage.top, bottom: y + height + stage.top, left: 50, width: 320, height })
-  const state = { focus: 'to', scroll: 0, recipients: 48, lines: 42, error: 0 }
+  const state = { focus: 'to', scroll: 0, recipients: 48, copies: 0, lines: 42, error: 0 }
   const field = (key, y, height) => ({
     matches: selector => (selector === ':focus-within' ? state.focus : state.hover) === key,
     getBoundingClientRect: () => rect(y() - state.scroll, height()),
   })
-  const y = () => 46 + state.recipients + state.error
+  const top = () => 36 + state.recipients
+  const y = () => top() + state.copies + 10 + state.error
+  const recipients = [
+    field('to', () => 36, () => state.recipients),
+    field('cc', () => top() + 10, () => 48),
+    field('bcc', () => top() + 68, () => 48),
+  ]
   const fields = {
-    '.am-recipient': {
-      ...field('to', () => 36, () => state.recipients),
-      querySelector: selector => selector === '.am-contacts' ? state.contacts : state.token,
+    '.am-copy-fields': {
+      contains: node => recipients.slice(1).includes(node),
+      getBoundingClientRect: () => rect(top() - state.scroll, state.copies),
     },
+    get '.am-contacts'() { return state.contacts },
+    get '.am-token:hover,.am-choose:hover'() { return state.token },
     '.am-subject': field('subject', y, () => 48),
     '.am-letter': field('body', () => y() + 58, () => Math.max(270, state.lines)),
     '.am-measure > div': { getBoundingClientRect: () => rect(0, state.lines) },
@@ -24,6 +32,7 @@ function fixture() {
   const lens = editorLens({
     getBoundingClientRect: () => rect(30, 350),
     querySelector: selector => fields[selector],
+    querySelectorAll: selector => selector === '.am-recipient' ? recipients : [],
     parentElement: { querySelector: () => state.drag },
   })
   const step = (dt = 1 / 60, reduced = false, blocked = false, rate = 1) => lens.step(stage, dt, reduced, blocked, rate)
@@ -31,6 +40,32 @@ function fixture() {
 }
 
 const joined = d => 2 * d.pull + d.reach / 2 > Math.abs(d.fixed.y - d.y) - d.fixed.ry - d.ry
+
+test('抄送与密送共享焦点水滴，反向收起时反射不越过移动的主题', () => {
+  const { state, step, input } = fixture()
+  input(true)
+  state.copies = 116
+  state.focus = 'cc'
+  state.hover = 'bcc'
+  const both = step(1)
+  assert.equal(both.fixed.y, 118)
+  assert.equal(both.y, 176)
+  assert.ok(joined(both))
+  state.focus = 'bcc'
+  state.hover = 'cc'
+  const reversed = step()
+  assert.equal(reversed.fixed.y, both.y)
+  assert.ok(joined(reversed))
+  for (const height of [102, 99, 93, 89, 94, 99, 90]) {
+    state.copies = height
+    const drop = step().fixed
+    assert.ok(drop.ry > 0 && drop.y + drop.ry <= 84 + height)
+  }
+  state.copies = 0
+  state.focus = 'to'
+  state.hover = undefined
+  assert.equal(step().alpha, 0)
+})
 
 test('键盘切换时旧玻璃留在原输入框，新玻璃原地成形，窄颈分开后光晕继续回缩', () => {
   const { state, step } = fixture()

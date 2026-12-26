@@ -1,0 +1,106 @@
+.html-message {
+  min-width: 0;
+}
+.html-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 8px;
+  align-items: center;
+  margin: 0 0 clamp(14px, 1.7cqw, 20px);
+  color: var(--sub);
+  font-size: 13px;
+}
+.html-formats {
+  display: flex;
+  position: relative;
+  padding-block: 2px;
+}
+.html-controls button {
+  border-radius: 17px;
+  min-height: 34px;
+  padding-inline: 11px;
+  transition: background-color var(--quick), color var(--quick), scale var(--smooth) var(--spring);
+}
+.html-formats button {
+  min-width: 64px;
+}
+.html-controls button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  color: var(--focus);
+}
+.html-formats button[aria-pressed='true'] {
+  font-weight: 560;
+  background-color: color-mix(in srgb, var(--focus) 6%, transparent);
+}
+.mail:not(.optical) .html-formats::before {
+  content: '';
+  position: absolute;
+  inset: 2px 50% 2px 0;
+  border-radius: 17px;
+  background: var(--control-fill);
+  box-shadow: var(--control-shadow);
+  pointer-events: none;
+  transition: translate var(--glide) var(--spring);
+}
+.mail:not(.optical) .html-formats:has(button:last-child[aria-pressed='true'])::before {
+  translate: 100%;
+}
+.mail:not(.optical) .html-controls button:hover {
+  background-color: var(--search-hover);
+}
+.mail .html-images {
+  gap: 6px;
+  transition: opacity var(--quick), color var(--quick), scale var(--smooth) var(--spring);
+}
+.mail .html-images[inert] {
+  opacity: 0;
+}
+.mail .html-frame {
+  display: block;
+  width: 100%;
+  height: var(--message-height, 7em);
+  border: 0;
+  font: inherit;
+  color: var(--text);
+  font-size: var(--body-size);
+}
+.html-alternative {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.html-alternative > div {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.html-alternative[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+}
+.html-confirm .html-url {
+  display: block;
+  max-height: min(22dvh, 140px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+  color: var(--text);
+  font-size: 13px;
+  user-select: all;
+  text-wrap: wrap;
+  scrollbar-width: thin;
+}
+@media (pointer: coarse) {
+  .html-controls button {
+    min-height: 42px;
+    border-radius: 21px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .html-alternative {
+    transition: grid-template-rows var(--smooth) var(--ease-out), opacity var(--quick), visibility 0s;
+  }
+  .html-alternative[inert] {
+    transition-delay: 0s, 0s, var(--smooth);
+  }
+}

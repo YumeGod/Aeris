@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src blob: data: https:">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>邮件正文</title>
+  <style>
+    * { box-sizing: border-box; max-width: 100% !important }
+    html { scrollbar-width: thin; -webkit-text-size-adjust: 100% }
+    body { margin: 0; line-height: 1.8; overflow-wrap: anywhere; letter-spacing: .012em }
+    #body { display: flow-root; padding-block: 2px }
+    #body > :first-child { margin-top: 0 }
+    #body > :last-child { margin-bottom: 0 }
+    h1, h2, h3, h4 { line-height: 1.4 }
+    h1 { font-size: 1.5em }
+    h2 { font-size: 1.3em }
+    p { margin: 0 0 .85em }
+    table { border-spacing: 0 }
+    th, td { overflow-wrap: anywhere }
+    pre { white-space: pre-wrap; tab-size: 4 }
+    ul, ol { padding-inline-start: 1.5em }
+    figure, dd { margin-inline: 1em }
+    blockquote { margin-inline: 0; border-inline-start: 2px solid var(--muted); padding-inline-start: 1em }
+    hr { border: none; border-top: 1px solid var(--muted); margin-block: 1.2em }
+    img { height: auto; vertical-align: middle }
+    a[data-link] { cursor: pointer; color: var(--accent); text-decoration: underline; text-underline-offset: .16em }
+    a[data-link]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+    [data-alt] { font-size: .9em; opacity: .75 }
+    /* Match the reader palette even for mail with senders' light-mode colours. */
+    html[data-night=true] [style] { background: transparent !important; color: inherit !important }
+    html[data-night=true] a[data-link] { color: var(--accent) !important }
+  </style>
+</head>
+<body><main id="body" dir="auto"></main></body>
+</html>

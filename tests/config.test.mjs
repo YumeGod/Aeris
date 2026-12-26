@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { test } from 'node:test'
 import { parseConfig, readConfig } from '../server/config.mjs'
+import { loginOptions } from '../server/accounts.mjs'
 
 const example = JSON.parse(fs.readFileSync(new URL('../aeris.config.example.json', import.meta.url)))
 const apiKey = randomBytes(24).toString('hex')
@@ -103,7 +104,7 @@ test('其他登录方式可用时，仍拒绝缺少服务器的域名或没有�
 test('自有域名默认关闭注册，禁用外部邮箱时不暴露任何外部入口或凭据', () => {
   const config = parseConfig({ ...example, ...own(domain) }, oauthEnv)
   assert.deepEqual(config.domain, {
-    name: 'company.example.com', registration: 'closed',
+    name: 'company.example.com', registration: 'closed', passwordRecovery: 'mailcow',
     imapHost: 'mail.example.com', imapPort: 993, smtpHost: 'mail.example.com', smtpPort: 587,
   })
   assert.equal(config.allowExternal, false)
@@ -241,4 +242,48 @@ test('仅本机继承 .env.local 的 OAuth 字段，进程环境优先，托管�
   read.mock.resetCalls()
   assert.throws(() => readConfig(hosted), /GOOGLE_CLIENT_/)
   assert.equal(read.mock.callCount(), 1)
+})
+
+test('自有邮箱默认开启密码找回，示例和省略开关的配置行为一致，凭据只保留在服务端', () => {
+  const raw = structuredClone(example)
+  raw.login = domainOnly
+  assert.equal(raw.domain.passwordRecovery, 'mailcow')
+  const env = { AERIS_MAILCOW_RECOVERY_KEY: 'test-env' }
+  const fromExample = parseConfig(raw, env)
+  assert.equal(loginOptions(fromExample).domainRecovery, true)
+  assert.doesNotMatch(JSON.stringify(loginOptions(fromExample)), /test-env|recoveryKey/)
+  delete raw.domain.passwordRecovery
+  raw.domain.mailcow.recoveryKey = 'test-config'
+  const setup = parseConfig(raw, env)
+  assert.deepEqual(setup.domain, fromExample.domain)
+  assert.deepEqual(setup.domain.recovery, { origin: raw.domain.mailcow.origin, apiKey: 'test-env' })
+  assert.equal(setup.domain.mailcow, undefined)
+  assert.equal(setup.domain.passwordOrigin, undefined)
+  assert.equal(parseConfig(raw, {}).domain.recovery.apiKey, 'test-config')
+})
+
+test('没有独立找回密钥或 mailcow 地址时保留域名登录，不借用注册密钥或展示不可用表单', () => {
+  for (const policy of [
+    parseConfig(own(domain), { AERIS_MAILCOW_RECOVERY_KEY: 'test-env' }),
+    parseConfig(register(), { AERIS_MAILCOW_API_KEY: apiKey }),
+    parseConfig(own({ ...domain, mailcow, passwordRecovery: 'mailcow' }), {}),
+  ]) {
+    assert.equal(policy.domain.passwordRecovery, 'mailcow')
+    assert.equal(policy.domain.recovery, undefined)
+    assert.equal(loginOptions(policy).domain, 'company.example.com')
+    assert.equal(loginOptions(policy).domainRecovery, undefined)
+  }
+  assert.throws(() => parseConfig(register({ recoveryKey: 'bad\nvalue' }), {}), /recoveryKey/)
+})
+
+test('显式关闭找回时，已配置的密钥也不启用重设，注册与修改密码不受影响', () => {
+  const raw = register({ recoveryKey: 'test-config' })
+  raw.domain.passwordRecovery = 'disabled'
+  const policy = parseConfig(raw, { AERIS_MAILCOW_RECOVERY_KEY: 'test-env' })
+  assert.equal(policy.domain.passwordRecovery, 'disabled')
+  assert.equal(policy.domain.recovery, undefined)
+  assert.equal(loginOptions(policy).domainRecovery, undefined)
+  assert.equal(loginOptions(policy).registration, true)
+  assert.equal(policy.domain.passwordOrigin, 'https://mail.example.com')
+  assert.doesNotMatch(JSON.stringify(policy), /test-env|test-config/)
 })

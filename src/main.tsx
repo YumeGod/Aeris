@@ -2,6 +2,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { createRoot } from 'react-dom/client'
 import {
   Archive,
+  ChevronLeft,
+  Folder as FolderIcon,
+  FolderCog,
+  FolderInput,
+  ShieldAlert,
   Check,
   ChevronDown,
   ChevronsUpDown,
@@ -39,10 +44,14 @@ import { Reader } from './Reader'
 import { Icon, Owner, Popover, type Menu } from './Controls'
 import { TagEditor } from './TagEditor'
 import { Hint } from './Hint'
-import { MailSearch } from './MailSearch'
+import { MailSearch, SearchMore } from './MailSearch'
 import { MailRow, useRowCommands } from './MailRow'
 import { revealRow } from './listLayout'
-import { recipientError } from './recipients'
+import { RailGroup, railDisclosure, type RailGroupHandle } from './RailGroup'
+import { useFolderRail } from './useFolderRail'
+import { deliveryError } from './delivery'
+import { FolderEditor } from './FolderEditor'
+import { movedKey, type FolderAction } from './folderChanges'
 import { dismissDialog } from './dialog'
 import {
   DepartingPane,
@@ -57,14 +66,19 @@ import {
   restoreListPosition,
   type ListPosition,
 } from './transitions'
-import type { Draft, Folder, Mailbox, Message, View } from './model'
+import type { CustomFolderId, Draft, Folder, Mailbox, Message, View } from './model'
 import { glassMaterial } from './appearance'
 import { AddAccount, StartupError, Welcome } from './Login'
 import { preview, previewEntry } from './preview'
-import { bootstrap, runtime, selectOnLogin, signIn } from './persistence'
+import { bootstrap, clearProtectedDrafts, runtime, selectOnLogin, signIn } from './persistence'
 import { useMailbox } from './useMailbox'
 import {
   belongs,
+  folderName,
+  isCustom,
+  restoreFolder,
+  scopeFor,
+  unreadCounts,
   names,
   newDraft,
   patchMessage,
@@ -80,6 +94,7 @@ import './liquid.css'
 import './studio.css'
 import './search.css'
 import './popupOptics.css'
+import './railGroups.css'
 import './webmail.css'
 
 const folders = {
@@ -88,6 +103,7 @@ const folders = {
   drafts: FilePenLine,
   sent: Send,
   archive: Archive,
+  junk: ShieldAlert,
   trash: Trash2,
 }
 const folderKeys = Object.keys(folders) as (keyof typeof names)[]
@@ -123,7 +139,8 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   onEmpty: () => void
   onRelogin: (remaining: Mailbox[], reason: string) => void
 }) {
-  const store = useMailbox(initial, onEmpty)
+  const [notice, setNotice] = useState<Notice>()
+  const store = useMailbox(initial, onEmpty, text => setNotice({ text }))
   const { box, boxes, edit } = store
   const { id, prefs } = box
   const material = glassMaterial(prefs)
@@ -139,33 +156,51 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   const night = prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark)
   const [menu, setMenu] = useState<Menu>()
   const [settings, setSettings] = useState(false)
+  const [folderPanel, setFolderPanel] = useState(false)
   const [tags, setTags] = useState(false)
-  const [notice, setNotice] = useState<Notice>()
   const [connection, setConnection] = useState<{ account?: Mailbox }>()
   const [sendError, setSendError] = useState<string>()
   const [moving, setMoving] = useState(false)
   const [purging, setPurging] = useState<Message | Draft>()
   const removingDraft = purging && 'mode' in purging
   const [discarding, setDiscarding] = useState(false)
-  const web = useWebmail(store, text => setNotice({ text }))
+  const web = useWebmail(store, text => setNotice({ text }), session)
   const busy = store.busy || web.sending || moving || discarding
-  const offline = web.connected === false
+  const offline = web.connected === false || store.expired
   const canEditConnection = !!runtime.login?.allowImap && !box.remote?.provider &&
     !(runtime.login.domain && box.email.toLowerCase().endsWith('@' + runtime.login.domain))
   const syncLabel = offline ? '重新连接邮箱' : web.syncing ? '正在同步邮件' : '同步邮件'
   const ConnectionIcon = offline || web.error ? CloudOff : RefreshCw
+  function leaveExpiredSession() {
+    if (store.protectDrafts()) onRelogin([], '此页面暂存了未保存的草稿，请用原邮箱和密码重新登录。')
+    else window.location.replace('/')
+  }
   useEffect(() => {
     if (!runtime.hosted || !sessionEvents) return
     const signedOut = (event: MessageEvent) => {
-      if (event.data?.all || store.get(event.data?.account)) window.location.replace('/')
+      if (event.data?.removed) {
+        const removed = event.data.account
+        if (!store.get(removed)) return
+        if (removed === id) {
+          setSettings(false)
+          setConnection(undefined)
+          setPurging(undefined)
+          setTags(false)
+          setFolderPanel(false)
+          setMenu(undefined)
+          setSendError(undefined)
+        }
+        setSessions(old => { const next = { ...old }; delete next[removed]; return next })
+        void store.remove(removed)
+      } else if (event.data?.all || store.get(event.data?.account)) leaveExpiredSession()
     }
     sessionEvents.addEventListener('message', signedOut)
     return () => sessionEvents.removeEventListener('message', signedOut)
-  }, [boxes])
+  }, [boxes, id])
   useEffect(() => {
     if (!runtime.hosted || !offline) return
     // A hosted session is the only authority for access to a cached mailbox.
-    window.location.replace('/')
+    leaveExpiredSession()
   }, [offline])
   function connect(account?: Mailbox) {
     setMenu(undefined)
@@ -193,6 +228,13 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   const list = useRef<HTMLDivElement>(null)
   const pane = useRef<HTMLElement>(null)
   const { split, pending: pendingLayout } = useListMode(list, spread, narrow, id)
+  const rail = useFolderRail(id, view, split)
+  const groups = useMemo(() => ({
+    folders: railDisclosure(id, 'folders'),
+    tags: railDisclosure(id, 'tags'),
+  }), [id])
+  const folderGroup = useRef<RailGroupHandle>(null)
+  const tagGroup = useRef<RailGroupHandle>(null)
   const returnIndex = useRef<number | 'compose' | undefined>(undefined)
   const positions = useRef(new Map<string, ListPosition>())
   const search = useRef<HTMLInputElement>(null)
@@ -205,30 +247,43 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     el.style.removeProperty('--drag')
     el.style.removeProperty('--drag-alpha')
   }
-  const listKey = id + '/' + view + '/' + unread + '/' + withFiles + '/' + query
+  const searchScope = scopeFor(session)
+  const scopeLabel = searchScope === 'all' ? '全部邮件' : folderName(box, searchScope)
+  const directory = useMemo(() => new Map(box.folders?.map(f => [f.id, f])), [box.folders])
+  const directories = useMemo<Folder[]>(() =>
+    ['inbox', 'sent', 'archive', ...directory.keys(), 'junk', 'trash'], [directory])
+  const listKey = id + '/' + searchScope + '/' + view + '/' + unread + '/' + withFiles + '/' + query
   const location = (split ? 'split/' : 'list/') + listKey
   const today = new Date().toDateString()
-  const rows = useMemo(() => rowsFor(box, session),
-    [view === 'drafts' ? box.drafts : box.messages, view, query, unread, withFiles, unread && selected])
+  const rows = useMemo(() => rowsFor(box, session, web.search.ids),
+    [view === 'drafts' ? box.drafts : box.messages, view, query, searchScope, unread, withFiles,
+      (unread || message?.searchOnly) && selected, web.search.ids])
   const rowIds = useMemo(() => rows.map(item => item.id).join('/'), [rows])
   const rowCommands = useRowCommands({
     onOpen: open,
-    onFetchFiles: offline ? async () => { connect(box); return false } : web.fetchFiles,
+    onFetchFiles: async item => {
+      if (item.partial) {
+        setNotice({ text: '邮件超过 30 MiB，请在原邮箱下载附件。' })
+        return false
+      }
+      if (offline) { connect(box); return false }
+      return web.fetchFiles(item)
+    },
     onToggle: toggleRow,
     onMove: moveRow,
     onRemove: requestRemoval,
   })
   const outsideScope =
     !rows.length && query.trim() && (unread || withFiles)
-      ? rowsFor(box, { ...session, unread: false, withFiles: false }).length
+      ? rowsFor(box, { ...session, unread: false, withFiles: false }, web.search.ids).length
       : 0
   const current = writing ? (view === 'drafts' ? writing.id : writing.originalId) : selected
   const index = rows.findIndex((m) => m.id === current)
   const viewTitle = view.startsWith('tag:')
     ? box.tags.find((t) => t.id === view.slice(4))?.name
-    : names[view as keyof typeof names]
-  const count = (v: View) =>
-    v === 'drafts' ? box.drafts.length : box.messages.filter((m) => m.unread && belongs(m, v)).length
+    : isCustom(view) ? folderName(box, view) : names[view as keyof typeof names]
+  const totals = useMemo(() => unreadCounts(box.messages), [box.messages])
+  const count = (v: View) => v === 'drafts' ? box.drafts.length : totals.get(v) ?? 0
   const failed = store.state === 'failed'
   const EmptyIcon = query.trim()
     ? Search
@@ -236,9 +291,13 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
       ? Paperclip
       : unread
         ? Mail
-        : (folders[view as keyof typeof folders] ?? Tags)
+        : (folders[view as keyof typeof folders] ?? (isCustom(view) ? FolderIcon : Tags))
   const preparing = !!box.remote && !box.lastSync && !web.error && !offline
-  const emptyText = box.remote && view !== 'drafts' && !query && !box.messages.length &&
+  const pendingFolder = isCustom(view) && box.skippedFolders?.includes(view) && !query.trim()
+  const emptyText = pendingFolder ? web.error || (offline ? '邮箱已断开，可以重新连接' : '正在同步文件夹…')
+    : web.search.busy ? '正在搜索邮箱…'
+    : web.search.error ? web.search.error
+    : box.remote && view !== 'drafts' && !query && !box.messages.length &&
     (preparing || web.syncing || web.error || offline)
     ? (preparing || web.syncing ? '正在同步邮件…' : web.error || '邮箱已断开，可以重新连接')
     : query.trim()
@@ -265,7 +324,23 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     setSessions((old) => ({ ...old, [id]: { ...session, ...changes } }))
   }
   function folder(next: View) {
-    navigate({ ...start, view: next, writing: undefined, selected: undefined })
+    navigate({ ...start, view: next, searchScope: undefined, writing: undefined, selected: undefined })
+  }
+  // A folder can also be removed or renamed from another mail client.
+  useEffect(() => {
+    if (!box.folders || busy) return
+    const missing = (value: string) => isCustom(value) && !directory.has(value)
+    if (missing(view) || missing(searchScope)) {
+      setMenu(undefined)
+      setSessions(old => ({ ...old, [id]: { ...session, view: missing(view) ? 'inbox' : view,
+        searchScope: undefined, selected: message?.id } }))
+    }
+  }, [box.folders, view, searchScope, busy, id])
+  function chooseScope(next: Folder | 'all') {
+    // Changing scope, like changing a keyword, only updates the results.
+    // Keep the reader in place until the user opens another result.
+    navigate({ searchScope: next })
+    if (!query.trim()) search.current?.focus({ preventScroll: true })
   }
   const selectedScope = unread ? 'unread' : withFiles ? 'files' : 'all'
   function filter(scope: keyof typeof scopes) {
@@ -306,7 +381,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     if ('mode' in item) {
       if (writing?.id === item.id) {
         // Editing the current row should return to the mounted editor and preserve its caret.
-        const field = recipientError(writing.to) ? 'to' : !writing.subject.trim() ? 'subject' : 'body'
+        const field = deliveryError(writing)?.field ?? (!writing.subject.trim() ? 'subject' : 'body')
         root.current?.querySelector<HTMLElement>(`.am-compose [name="${field}"]`)?.focus()
         return
       }
@@ -322,14 +397,15 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     const next = rows[index < 0 ? (n < 0 ? rows.length - 1 : 0) : index + n]
     if (next) open(next)
   }
-  function startDraft(mode: Draft['mode']) {
+  function startDraft(mode: Draft['mode'], address?: string) {
     if (busy) return
     const original = mode === 'new' ? undefined : message
     if (original?.loaded === false) return
+    if (mode === 'forward' && original?.partial) return setNotice({ text: original.partial })
     const existing = original && box.drafts.find((d) => d.mode === mode && d.originalId === original.id)
     const draft = existing ?? newDraft(box, mode, original)
     // Prefilled addresses and quoted text alone should not create a draft.
-    navigate({ writing: draft })
+    navigate({ writing: address ? { ...draft, to: address } : draft })
     setNotice(undefined)
   }
   function changeDraft(draft: Draft) {
@@ -371,7 +447,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
         if (removed >= 0) returnIndex.current = removed
       }
       setNotice({ text: '草稿已丢弃' })
-    } else setNotice({ text: '操作失败，草稿已保留，请重试。' })
+    }
   }
   function changeMessage(patch: Partial<Message>) {
     if (!message || busy) return
@@ -389,7 +465,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     const next = patchMessage(box, item.id, { [key]: !item[key] })
     if (
       item.id === selected &&
-      ((key === 'unread' && !item.unread) || !rowsFor(next, session).some((m) => m.id === item.id))
+      ((key === 'unread' && !item.unread) || !rowsFor(next, session, web.search.ids).some((m) => m.id === item.id))
     ) {
       navigate({ selected: undefined })
     }
@@ -410,6 +486,11 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   }
   async function moveRow(item: Message, to: Folder) {
     if (busy || item.folder === to) return
+    setMenu(undefined)
+    if (isCustom(to) && (!directory.has(to) || directory.get(to)?.readOnly)) {
+      if (item.folder !== 'trash' && item.folder !== 'junk') return
+      to = 'inbox'
+    }
     if (offline) return connect(box)
     const { folder, previousFolder } = item
     let movedId: string | null
@@ -422,8 +503,9 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     } finally { setMoving(false) }
     afterRemoval(item, movedId)
     setNotice({
-      text: folder === 'trash' ? '已恢复到「' + names[to] + '」' : to === 'archive' ? '已归档'
-        : to === 'trash' ? '已移至回收站' : '已取消归档，移回收件箱',
+      text: to === 'trash' ? '已移至回收站' : to === 'archive' ? '已归档'
+        : folder === 'archive' && to === 'inbox' ? '已取消归档，移回收件箱'
+        : (folder === 'trash' || folder === 'junk' ? '已恢复到「' : '已移至「') + folderName(box, to) + '」',
       undo: movedId ? { id: movedId, folder, previousFolder, reopen: selected === item.id } : undefined,
     })
   }
@@ -469,6 +551,30 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     if (!message) return
     const before = message.tags
     changeMessage({ tags: before.includes(tag) ? before.filter((t) => t !== tag) : [...before, tag] })
+  }
+  function openFolders() {
+    setMenu(undefined)
+    if (offline) return connect(box)
+    setFolderPanel(true)
+  }
+  async function applyFolder(action: FolderAction, from?: CustomFolderId, name?: string) {
+    const result = await web.manageFolder(action, from, name)
+    if (from) {
+      const change = { from, to: result.id }
+      navigate({
+        view: view === from ? result.id ?? 'inbox' : view,
+        searchScope: searchScope === from ? result.id : session.searchScope,
+        selected: selected && movedKey(selected, change),
+        writing: writing?.originalId ? { ...writing, originalId: movedKey(writing.originalId, change) } : writing,
+      })
+    }
+    setNotice({ text: action === 'create' ? '文件夹已新建' : action === 'delete' ? '文件夹已删除' : '文件夹已重命名' })
+    return result.id
+  }
+  function closeFolders(created?: CustomFolderId) {
+    setFolderPanel(false)
+    // Let the native dialog restore focus before revealing the new row.
+    if (created) folderGroup.current?.reveal(created)
   }
   function openTags() {
     setMenu(undefined)
@@ -622,7 +728,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   useListMotion(
     list,
     id + '/' + view,
-    unread + '/' + withFiles + '/' + query,
+    unread + '/' + withFiles + '/' + searchScope + '/' + query,
     rowIds,
     prefs.density + '/' + split,
   )
@@ -678,7 +784,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
       const strip = target.closest('.dock,.tools')
       if (strip && e.key.startsWith('Arrow')) {
         const items = [...strip.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(
-          (b) => b.offsetWidth,
+          (b) => b.offsetWidth && !b.closest('[inert]'),
         )
         const cursor = items.indexOf(target as HTMLButtonElement)
         const delta = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1
@@ -719,12 +825,43 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           step(n)
         }
       } else if (e.key === 'c') startDraft('new')
-      else if (message && e.key === 'r') startDraft('reply')
+      else if (message && e.key.toLowerCase() === 'r') startDraft(e.shiftKey ? 'replyAll' : 'reply')
       else if (message && e.key === 's') star()
     }
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
   })
+
+  function directoryGroups(popup: boolean) {
+    const item = (value: View) => popup ? undefined : 'ico nav-item' + (view === value ? ' active' : '')
+    return <>
+      {box.remote && <RailGroup disclosure={groups.folders} ref={popup ? undefined : folderGroup}
+        count={box.folders?.length ?? 0} current={isCustom(view)}
+        manage={<Icon label="管理文件夹" icon={FolderCog} onClick={openFolders} />}>
+        {box.folders?.map(f => (
+          <button type="button" key={f.id} data-folder={f.id} aria-pressed={view === f.id}
+            className={item(f.id)} onClick={() => folder(f.id)}>
+            <FolderIcon /><span dir="auto">{f.name}</span>
+            {!!count(f.id) && <small className={popup ? 'tally' : 'total'}>{count(f.id)}</small>}
+          </button>
+        ))}
+      </RailGroup>}
+      <RailGroup disclosure={groups.tags} ref={popup ? undefined : tagGroup}
+        count={box.tags.length} current={view.startsWith('tag:')}
+        manage={<Icon label="管理标签" icon={Plus} onClick={openTags} />}>
+        {box.tags.map(t => {
+          const category: View = `tag:${t.id}`
+          return (
+            <button type="button" key={t.id} data-folder={category} aria-pressed={view === category}
+              className={item(category)} onClick={() => folder(category)}>
+              <i className="dot" style={{ background: t.color }} />
+              <span dir="auto">{t.name}</span>
+            </button>
+          )
+        })}
+      </RailGroup>
+    </>
+  }
 
   return (
     <main
@@ -830,53 +967,34 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           <SquarePen />
           <span className="expanded">写邮件</span>
         </button>
-        {folderKeys.map((v) => {
-          const Glyph = folders[v]
-          const tally = count(v)
-          return (
-            <button
-              type="button"
-              key={v}
-              aria-label={names[v]}
-              data-tip={names[v]}
-              className={'ico nav-item nav-' + v + (view === v ? ' active' : '')}
-              aria-pressed={view === v}
-              onClick={() => folder(v)}
-            >
-              <Glyph />
-              <span className="expanded">{names[v]}</span>
-              {tally > 0 && (
-                <span className="expanded total" key={tally}>
-                  {tally}
-                </span>
-              )}
-            </button>
-          )
-        })}
-        <div className="tag-section expanded" inert={split}>
-          <div className="tag-title">
-            标签
-            <Icon label="管理标签" icon={Plus} onClick={openTags} />
-          </div>
-          <div className="nav-tags">
-            {box.tags.map((t) => {
-              const category: View = `tag:${t.id}`
-              return (
-                <button
-                  type="button"
-                  key={t.id}
-                  aria-pressed={view === category}
-                  className={'ico nav-item' + (view === category ? ' active' : '')}
-                  onClick={() => folder(category)}
-                >
-                  <i className="dot" style={{ background: t.color }} />
-                  <span>{t.name}</span>
-                </button>
-              )
-            })}
+        <div className="nav-tags" ref={rail}>
+          {folderKeys.map((v) => {
+            const Glyph = folders[v]
+            const tally = count(v)
+            return (
+              <button
+                type="button"
+                key={v}
+                aria-label={names[v]}
+                data-tip={names[v]}
+                className={'ico nav-item nav-' + v + (view === v ? ' active' : '')}
+                aria-pressed={view === v}
+                onClick={() => folder(v)}
+              >
+                <Glyph />
+                <span className="expanded">{names[v]}</span>
+                {tally > 0 && (
+                  <span className="expanded total" key={tally}>
+                    {tally}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+          <div key={id} className="tag-section expanded" inert={split}>
+            {directoryGroups(false)}
           </div>
         </div>
-        <div className="dock-space" />
         <div className="utilities">
           <Icon
             className="theme"
@@ -905,7 +1023,11 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
         <div className="heading">
           <h2>
             {query.trim() ? (
-              <span className="results-title">搜索结果</span>
+              view === 'drafts' ? <span className="results-title">搜索结果</span> :
+                <button className="current-folder" aria-expanded={menu?.type === 'scope'}
+                  aria-label={'搜索范围 · ' + scopeLabel} onClick={e => toggle('scope', e.currentTarget)}>
+                  <span key={searchScope}>{scopeLabel}</span><ChevronDown />
+                </button>
             ) : (
               <button
                 className="current-folder"
@@ -964,18 +1086,22 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
 
           <MailSearch
             key={id}
+            searchingRemote={web.search.busy}
+            scope={(spread || narrow) && view !== 'drafts' ? {
+              label: scopeLabel, expanded: menu?.type === 'scope', open: button => toggle('scope', button),
+            } : undefined}
             field={search}
             query={query}
             rows={rows}
             suggestion={suggestion}
             placeholder={
-              view === 'trash' || view === 'drafts'
-                ? '搜索' + viewTitle
+              view === 'drafts' || searchScope !== 'all'
+                ? '搜索' + (view === 'drafts' ? viewTitle : scopeLabel)
                 : unread
                   ? '搜索未读邮件'
                   : withFiles
                     ? '搜索带附件的邮件'
-                    : '搜索已同步邮件'
+                    : offline ? '搜索已同步邮件' : '搜索邮件'
             }
             change={changeSearch}
             clear={clearSearch}
@@ -1019,7 +1145,9 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
                   : <EmptyIcon size={26} strokeWidth={1.5} />}
               </div>
               <span role="status">{emptyText}</span>
-              {box.remote && view !== 'drafts' && !box.messages.length && (preparing || offline || web.error || web.syncing) ? (
+              {web.search.active && (web.search.busy || web.search.more || (web.search.error && !web.search.invalid)) ? (
+                <SearchMore search={web.search} reconnect={() => connect(box)} empty />
+              ) : box.remote && view !== 'drafts' && (pendingFolder || !box.messages.length) && (preparing || offline || web.error || web.syncing) ? (
                 !preparing && !web.syncing && <button className="empty-action" onClick={refresh}>
                   {offline ? '重新连接' : '重试'}
                 </button>
@@ -1033,7 +1161,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
                 >
                   查看全部 {outsideScope} 封匹配邮件
                 </button>
-              ) : box.remote && view !== 'drafts' && box.hasMore && (box.syncLimit ?? 0) < maxLimit ? (
+              ) : !web.search.active && box.remote && view !== 'drafts' && box.hasMore && (box.syncLimit ?? 0) < maxLimit ? (
                 <button className="empty-action" disabled={web.syncing} onClick={() => offline ? connect(box) : void web.sync(true)}>
                   {offline ? '重新连接' : web.syncing ? '同步中…' : '载入更早的邮件'}
                 </button>
@@ -1074,7 +1202,8 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
               commands={rowCommands}
             />
           ))}
-          {box.remote && view !== 'drafts' && !!rows.length && box.hasMore && (
+          {!!rows.length && <SearchMore search={web.search} reconnect={() => connect(box)} />}
+          {!web.search.active && box.remote && view !== 'drafts' && !!rows.length && box.hasMore && (
             <div className="mail-load">
               {(box.syncLimit ?? 0) < maxLimit ?
                 <button className="liquid-control" disabled={web.syncing} onClick={() => offline ? connect(box) : void web.sync(true)}>
@@ -1132,9 +1261,11 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
               scrollToReply={showReply}
               resume={box.drafts.some((draft) => draft.mode === 'reply' && draft.originalId === message.id)}
               forwarding={() => startDraft('forward')}
-              moreOpen={menu?.type === 'more'}
+              moreOpen={menu?.type === 'more' || menu?.type === 'move'}
               more={(button) => toggle('more', button)}
               reply={() => startDraft('reply')}
+              replyAll={() => startDraft('replyAll')}
+              onMailto={address => startDraft('new', address)}
             />
           ) : null}
         </DepartingPane>
@@ -1174,6 +1305,28 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
                 </button>
               ))}
             </>
+          ) : panel.type === 'move' || panel.type === 'scope' ? (
+            <>
+              {panel.type === 'move'
+                ? <button onClick={() => setMenu({ type: 'more', anchor: panel.anchor })}><ChevronLeft /><span>返回更多操作</span></button>
+                : <><h3>搜索范围</h3>
+                  <button aria-pressed={searchScope === 'all'} onClick={() => chooseScope('all')}>
+                    <Search /><span>全部邮件<small>不含垃圾邮件和回收站</small></span>{searchScope === 'all' && <Check />}
+                  </button></>}
+              {directories.map(dir => {
+                const move = panel.type === 'move'
+                if (move && (dir === message?.folder || dir === 'trash' || dir === 'junk' ||
+                    (dir === 'sent' && message?.email.toLowerCase() !== box.email.toLowerCase()) ||
+                    (isCustom(dir) && directory.get(dir)?.readOnly))) return null
+                const Glyph = isCustom(dir) ? FolderIcon : folders[dir]
+                return <button key={dir} aria-pressed={move ? undefined : searchScope === dir}
+                  onClick={() => move ? message && void moveRow(message, dir) : chooseScope(dir)}>
+                  <Glyph /><span dir="auto">{isCustom(dir) ? directory.get(dir)?.name : names[dir]}</span>
+                  {!move && searchScope === dir && <Check />}
+                </button>
+              })}
+              {panel.type === 'move' && <button onClick={openFolders}><FolderCog /><span>管理文件夹</span></button>}
+            </>
           ) : panel.type === 'folders' ? (
             <>
               {folderKeys.map((v) => {
@@ -1186,6 +1339,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
                   </button>
                 )
               })}
+              {directoryGroups(true)}
             </>
           ) : (
             message && (
@@ -1199,25 +1353,29 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
                   <Mail />
                   标为未读
                 </button>
+                {box.remote && !message.localSent && <>
+                  <button onClick={() => setMenu({ type: 'move', anchor: panel.anchor })}>
+                    <FolderInput /><span>移至文件夹</span>
+                  </button>
+                  {message.folder !== 'sent' && (message.folder === 'junk'
+                    ? <button onClick={() => moveRow(message, restoreFolder(box, message))}><Inbox /><span>不是垃圾邮件</span></button>
+                    : <button onClick={() => moveRow(message, 'junk')}><ShieldAlert /><span>移至垃圾邮件</span></button>)}
+                </>}
               </>
             )
           )}
-          {(panel.type === 'folders' || panel.type === 'more') && (
+          {panel.type === 'more' && (
             <>
-              {box.tags.length > 0 && <h3>{panel.type === 'folders' ? '标签' : '添加标签'}</h3>}
+              {box.tags.length > 0 && <h3>添加标签</h3>}
               {box.tags.map((t) => (
                 <button
                   key={t.id}
-                  onClick={() =>
-                    panel.type === 'folders' ? folder(('tag:' + t.id) as View) : toggleTag(t.id)
-                  }
-                  aria-pressed={
-                    panel.type === 'folders' ? view === 'tag:' + t.id : !!message?.tags.includes(t.id)
-                  }
+                  onClick={() => toggleTag(t.id)}
+                  aria-pressed={!!message?.tags.includes(t.id)}
                 >
                   <i className="dot" style={{ background: t.color }} />
                   <span>{t.name}</span>
-                  {panel.type === 'more' && message?.tags.includes(t.id) && <Check />}
+                  {message?.tags.includes(t.id) && <Check />}
                 </button>
               ))}
               <button onClick={openTags}>
@@ -1237,7 +1395,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           onConfirm={confirmPurge}
         >
           <bdi className="purge-subject">
-            {purging.subject.trim() || (removingDraft && (purging.to.trim() || purging.files[0]?.name)) || '（无主题）'}
+            {purging.subject.trim() || (removingDraft && (purging.to.trim() || purging.cc?.trim() || purging.bcc?.trim() || purging.files[0]?.name)) || '（无主题）'}
           </bdi>
           {removingDraft
             ? '草稿和附件将一并删除，无法恢复。'
@@ -1250,11 +1408,24 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           managed={!!runtime.login}
           beforeChange={async () => {
             try { await store.settle() }
-            catch { throw new Error('请先确认更改已保存，再修改密码。') }
+            catch { throw new Error('请先确认更改已保存，再继续操作。') }
+          }}
+          onRename={name => {
+            const active = store.get(id) ?? box
+            store.replace({ ...active, name, label: name, remote: active.remote && { ...active.remote, name } })
+          }}
+          onRemoved={() => {
+            sessionEvents?.postMessage({ account: id, removed: true })
+            setSettings(false)
+            setSessions(old => { const next = { ...old }; delete next[id]; return next })
+            setSendError(undefined)
+            setNotice({ text: '已移除 ' + box.email + ' 的 Aeris 资料' })
+            void store.remove(id)
           }}
           onRelogin={reason => {
             sessionEvents?.postMessage({ account: id })
-            void store.remove(id).then(() => onRelogin(boxes.filter(b => b.id !== id), reason))
+            if (store.protectDrafts()) onRelogin([], '此页面暂存了未保存的草稿，请用原邮箱和密码重新登录。')
+            else void store.remove(id).then(() => onRelogin(boxes.filter(b => b.id !== id), reason))
           }}
           night={night}
           account={box}
@@ -1285,6 +1456,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           onLogout={async () => {
             await store.settle()
             await request(null, 'logout')
+            clearProtectedDrafts()
             sessionEvents?.postMessage({ all: true })
             try { localStorage.removeItem('aeris-current-account') } catch { /* optional */ }
             window.location.replace('/')
@@ -1323,13 +1495,15 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           }}
         />
       ))}
+      {folderPanel && <FolderEditor box={box} close={closeFolders} apply={applyFolder} />}
       {tags && (
         <TagEditor
           box={box}
-          close={() =>
-            dismissDialog(root.current?.querySelector<HTMLDialogElement>('.tag-edit[open]') ?? null, () =>
-              setTags(false),
-            )
+          close={created =>
+            dismissDialog(root.current?.querySelector<HTMLDialogElement>('.tag-edit[open]') ?? null, () => {
+              setTags(false)
+              if (created) tagGroup.current?.reveal('tag:' + created)
+            })
           }
           apply={applyTags}
         />
@@ -1416,6 +1590,9 @@ if (preview) document.title = 'Aeris 邮箱 · 本地模拟'
 // Other tabs must re-check the authenticated session immediately on sign-out,
 // without passing credentials, mail content or addresses between tabs.
 const sessionEvents = typeof BroadcastChannel === 'function' ? new BroadcastChannel('aeris-session') : null
+sessionEvents?.addEventListener('message', event => {
+  if (event.data?.removed && event.data.account) clearProtectedDrafts(event.data.account)
+})
 const ticket = /^#aeris-oauth=([a-zA-Z0-9_-]+)$/.exec(window.location.hash)?.[1]
 if (ticket) history.replaceState(null, '', '/')
 window.addEventListener('pageshow', e => { if (e.persisted) window.location.reload() })

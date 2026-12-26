@@ -71,13 +71,24 @@ dig +short TXT _dmarc.example.com
 
 ### 在 Aeris 内修改密码
 
-自有域名用户在「设置 → 修改密码」输入当前邮箱主密码和两次新密码。整个流程留在 Aeris 内。管理员按以下方式配置。
+自有域名用户在「设置 → 账户与安全 → 修改密码」输入当前邮箱主密码和两次新密码。整个流程留在 Aeris 内。管理员按以下方式配置。
 
 - `domain.registration` 为 `mailcow` 时自动启用。只允许已有邮箱登录时，保持 `"registration": "closed"`，并在 `domain` 中加入 `"passwordChange": "mailcow"`。只改密无需配置管理员 API 密钥或邀请码。
 - 将 `domain.mailcow.origin` 指向管理员信任、Aeris 服务端可访问的 mailcow HTTPS 根地址，例如 `https://mail.example.com`。这里会接收用户本人输入的密码，必须确认指向正确的实例。之前用于跳转的 `passwordChangeUrl` 请移除。设置 `"passwordChange": "disabled"` 可以单独关闭。
 - 此适配器支持 mailcow 本地密码账户。Aeris 通过[用户登录流程](https://github.com/mailcow/mailcow-dockerized/blob/master/data/web/inc/triggers.user.inc.php#L127-L170)建立临时会话，核对邮箱和角色，将原密码和新密码提交给 [edit/self](https://github.com/mailcow/mailcow-dockerized/blob/master/data/web/json_api.php#L2135-L2142)，由服务器[校验原密码和密码策略](https://github.com/mailcow/mailcow-dockerized/blob/master/data/web/inc/functions.inc.php#L1061-L1123)。操作后会请求登出临时会话。无需把用户界面暴露给最终用户。
-- 该流程依赖 mailcow 自带的用户表单、默认 `MCSESSID` 和 CSRF 标记。额外的双因素挑战、强制设置、第三方单点登录或不兼容的页面会中止操作。Aeris 不会使用管理员权限重置密码。升级或自定义 mailcow 后，先用受控的本地测试账户验证改密、原密码失效和收发连接。
+- 该流程依赖 mailcow 自带的用户表单、默认 `MCSESSID` 和 CSRF 标记。额外的双因素挑战、强制设置、第三方单点登录或不兼容的页面会中止操作。这个改密流程不使用管理员密钥。升级或自定义 mailcow 后，先用受控的本地测试账户验证改密、原密码失效和收发连接。
 - 改密成功后，同一邮箱的其他 Aeris 会话会退出。当前会话会使用新密码重连 IMAP 和 SMTP。若收到成功回执但重连失败，请使用新密码重新登录。若提交后未收到明确回执，Aeris 会断开该邮箱的连接并提示确认，不会自动重试改密。其他邮件客户端需要各自更新凭据。
+
+### 自有邮箱密码找回
+
+自有域名的密码找回默认开启，省略 `domain.passwordRecovery` 等同于设为 `mailcow`。设为 `disabled` 可单独关闭，不影响登录、注册或已启用的站内改密。
+
+要使用自助找回，站长需配置 mailcow 地址和独立的恢复 API 密钥。缺少该密钥时，`npm run config:check` 会提示待配置。用户仍可正常登录，忘记密码时页面会提示联系管理员。
+
+1. 配置 `domain.mailcow.origin`。务必确认该域名、IMAP 和 mailcow 管理接口属于同一实例，且目标为本地邮箱。服务端会先通过上文的用户会话验证邮箱本人，遇到额外验证或不兼容页面时停止签发密钥。
+2. 将有权修改目标邮箱的 API 密钥填入 `AERIS_MAILCOW_RECOVERY_KEY` 或私有配置的 `domain.mailcow.recoveryKey`。非空环境变量优先。Aeris 不会自动使用开户密钥。请限制 API 来源和可访问的接口。此权限允许直接设置邮箱密码。启用前核对目标版本的 [mailcow 邮箱修改接口](https://github.com/mailcow/mailcow-dockerized/blob/master/data/web/api/openapi.yaml#L6724-L6775)。
+3. 重启后先用受控邮箱测试「设置 → 账户与安全 → 账户恢复」。验证当前密码后生成密钥，只显示一次，须与邮箱密码分开保管。找回时，用户在登录页填写邮箱、密钥和新密码。只有验证通过才会向上述接口提交一个同域邮箱的新密码。返回结果不确定时，密钥作废并断开该邮箱的会话，请先试用新密码，避免重复提交。
+4. 密钥最多有效 365 天。在 Aeris 换发、使用或修改密码后失效。上游直接改密、删除或回收邮箱不会通知 Aeris。重新分配同名邮箱前须先清理旧的 Aeris 资料与恢复凭据。未保存恢复密钥的用户需要联系管理员。
 
 ## 4. 可选的自助开户
 

@@ -83,6 +83,9 @@ export function useListMode(
     }
     const change = () => {
       pending.current = mailLayout(list)
+      // Enable rail geometry transitions before React changes data-spread.
+      // A viewport resize alone should never animate the folder row heights.
+      list.parentElement!.previousElementSibling!.setAttribute('data-rail-fold', '')
       setSplit(reading)
     }
     if (list.parentElement!.hasAttribute('data-folding')) return change()
@@ -164,8 +167,13 @@ export function useListLayout(
     const list = ref.current
     const before = pending.current
     pending.current = undefined
-    if (!before || !list || reduce() || matchMedia('(max-width:685px)').matches) return
+    if (!list) return
     const pile = list.parentElement!
+    const rail = pile.previousElementSibling!
+    if (!before || reduce() || matchMedia('(max-width:685px)').matches) {
+      rail.removeAttribute('data-rail-fold')
+      return
+    }
     const head = list.previousElementSibling!
     // Visibility transitions from search belong to the old column width.
     for (const item of head.children) {
@@ -178,7 +186,7 @@ export function useListLayout(
     const playing: Animation[] = []
     const flight = foldFlight(spread, before.momentum)
     const curve = { duration: flight.duration, easing: cssCurve(flight.curve) }
-    if (before.momentum) alignRail(pile.previousElementSibling!, flight)
+    if (before.momentum) alignRail(rail, flight)
     const shift = (x: number, y: number) => x + 'px ' + y + 'px'
     const move = (el: Element, x: number, y: number) => {
       const animation = el.animate([{ translate: shift(x, y) }, { translate: '0px 0px' }], curve)
@@ -274,6 +282,7 @@ export function useListLayout(
       }
       track.onfinish = null
       delete pile.dataset.folding
+      if (!pending.current) rail.removeAttribute('data-rail-fold')
       for (const animation of playing) animation.cancel()
       playing.length = 0
       window.removeEventListener('resize', finish)

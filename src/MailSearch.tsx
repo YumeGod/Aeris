@@ -1,12 +1,38 @@
 import { useRef, useState, type RefObject } from 'react'
-import { Search, X } from 'lucide-react'
+import { ChevronDown, FolderSearch, LoaderCircle, Search, X } from 'lucide-react'
 import { Icon } from './Controls'
 import type { Message, Draft } from './model'
+import type { useRemoteSearch } from './useRemoteSearch'
+import './mailStatus.css'
+
+export function SearchMore({ search, empty, reconnect }: {
+  search: ReturnType<typeof useRemoteSearch>
+  empty?: boolean
+  reconnect: () => void
+}) {
+  const { active, busy, error, invalid, more, loadMore, offline } = search
+  if (!active || (!busy && !error && !more)) return null
+  const action = !invalid && (!busy || more) && (
+    <button className={empty ? 'empty-action' : 'liquid-control'} disabled={busy} onClick={offline ? reconnect : loadMore}>
+      {offline ? '重新连接' : busy ? '正在搜索…' : error ? '重新搜索' : '载入更多搜索结果'}
+    </button>
+  )
+  if (empty) return action || null
+  return (
+    <div className="mail-load search-status">
+      {error && <span role="status">{error}</span>}
+      {busy && !more && <span role="status">正在搜索邮箱…</span>}
+      {action}
+    </div>
+  )
+}
 
 interface SearchProps {
   field: RefObject<HTMLInputElement | null>
   rows: (Message | Draft)[]
   query: string
+  searchingRemote: boolean
+  scope?: { label: string; expanded: boolean; open: (button: HTMLElement) => void }
   placeholder: string
   suggestion: number
   activate: () => void
@@ -22,6 +48,8 @@ export function MailSearch({
   field,
   rows,
   query,
+  searchingRemote,
+  scope,
   placeholder,
   suggestion,
   activate,
@@ -47,7 +75,13 @@ export function MailSearch({
           if (!(e.target as Element).closest('button,input')) field.current?.focus({ preventScroll: true })
         }}
       >
-        <Search aria-hidden />
+        {scope ? (
+          <button type="button" className="scope-picker" aria-label={'搜索范围 · ' + scope.label}
+            data-tip={scope.label} aria-expanded={scope.expanded} onClick={e => scope.open(e.currentTarget)}>
+            {searchingRemote ? <LoaderCircle className="search-spinner" aria-hidden /> : <FolderSearch aria-hidden />}
+            <ChevronDown aria-hidden />
+          </button>
+        ) : searchingRemote ? <LoaderCircle className="search-spinner" aria-hidden /> : <Search aria-hidden />}
         <input
           ref={field}
           type="text"
@@ -56,6 +90,7 @@ export function MailSearch({
           spellCheck={false}
           enterKeyHint="search"
           aria-label="搜索邮件"
+          aria-busy={searchingRemote}
           aria-controls="mail-results"
           aria-keyshortcuts="/ Meta+k Control+k"
           aria-describedby="search-help"

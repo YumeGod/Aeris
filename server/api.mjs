@@ -1,3 +1,5 @@
+import { address, domain, groupedRecipients } from './delivery.mjs'
+import { customFolder, validFolder } from './folders.mjs'
 import { randomBytes, createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import ipaddr from 'ipaddr.js'
@@ -10,9 +12,6 @@ const idle = 30 * 60 * 1000
 const sessionLife = 12 * 60 * 60 * 1000
 const field = (text, max) => typeof text === 'string' && text.length > 0 &&
   text.length <= max && !/[\0-\x1f\x7f]/.test(text)
-const domain = /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z](?:[a-z\d-]{0,61}[a-z\d])?$/i
-const address = (s) => field(s, 254) && /^[\w.!#$%&'*+/=?^_`{|}~-]+@[^@]+$/.test(s) &&
-  domain.test(s.split('@')[1]) && !/(^\.|\.\.|\.@)/.test(s)
 function error(publicMessage, status = 400, code = 'INVALID') {
   return Object.assign(new Error(publicMessage), { publicMessage, status, code })
 }
@@ -47,8 +46,9 @@ async function endpoints({ email, name, imapHost, smtpHost, imapPort, smtpPort }
 }
 
 function validatedDraft(draft) {
-  const { to, subject, body, inReplyTo, requestId, files } = draft ?? {}
-  assert(Array.isArray(to) && to.length > 0 && to.length <= 100 && to.every(address), '请检查收件人地址，每次最多发送给 100 人。')
+  const { subject, body, inReplyTo, requestId, files } = draft ?? {}
+  const groups = groupedRecipients(draft ?? {})
+  assert(groups, '请检查收件地址，密送请单独填写，合计最多 100 人。')
   assert(typeof subject === 'string' && (!subject || field(subject, 998)), '主题不能包含换行或超过 998 字符。')
   assert(typeof body === 'string' && Buffer.byteLength(body) <= 2 * 1024 ** 2, '正文超过 2 MB。')
   assert(field(requestId, 150) && /^[a-z0-9:-]+$/i.test(requestId))
@@ -64,7 +64,7 @@ function validatedDraft(draft) {
     assert(bytes <= 20 * 1024 ** 2, '附件总大小不能超过 20 MB。')
     return { name, base64, type: /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream' }
   })
-  return { to: [...new Set(to)], subject, body, requestId, inReplyTo, files: attachments }
+  return { ...groups, subject, body, requestId, inReplyTo, files: attachments }
 }
 
 async function parse(req, max) {
@@ -144,21 +144,47 @@ async function deliver(entry, data, vault, account) {
   return result
 }
 
-export function createMailApi({ connect = connectMailbox, resolve = lookup, hosted, provision, changeDomainPassword, oauth = createOAuth({ clients: hosted?.clients }) } = {}) {
+const privateActions = ['account/password', 'account/recovery-key', 'account/remove']
+const accountActions = [...privateActions, 'account/recover', 'account/devices', 'account/revoke', 'account/rename']
+
+// Keep coarse browser/OS labels only. A public device handle never grants access.
+function deviceLabel(ua = '') {
+  const browser = /Edg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox'
+    : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '浏览器'
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac/.test(ua) ? 'macOS'
+    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
+  return os ? browser + ' · ' + os : browser
+}
+
+export function createMailApi({ connect = connectMailbox, resolve = lookup, hosted, provision, changeDomainPassword, resetDomainPassword, verifyDomainOwner, oauth = createOAuth({ clients: hosted?.clients }) } = {}) {
   const secure = !!hosted?.origin
   const open = async (profile, auth) => connect({ ...await endpoints(profile, resolve), ...auth })
   const managed = hosted?.policy && createAccounts({
-    policy: hosted.policy, vault: hosted.vault, oauth, address, provision, changeDomainPassword, open,
+    policy: hosted.policy, vault: hosted.vault, oauth, address, provision, changeDomainPassword, resetDomainPassword, verifyDomainOwner, open,
   })
   const sessions = new Map()
-  function disconnectOthers(session, id) {
+  const sending = new Map()
+  function disconnectOthers(session, id, device = 'others') {
     for (const active of sessions.values()) {
       const prior = active.boxes.get(id)
-      if (active !== session && prior) {
+      if (active !== session && prior && (device === 'others' || device === prior.device)) {
         active.boxes.delete(id)
         void closed(prior)
       }
     }
+  }
+  function deviceList(id, entry) {
+    const devices = []
+    for (const session of sessions.values()) {
+      const box = session.boxes.get(id)
+      if (!box || box.closing) continue
+      devices.push({ id: box.device, current: box === entry, label: box.label,
+        createdAt: box.createdAt, lastActiveAt: box.last })
+    }
+    const { history, recovery } = managed.identity(entry.email)
+    return { devices: devices.sort((a,b) => Number(b.current) - Number(a.current) || b.lastActiveAt - a.lastActiveAt),
+      history: history ?? [], recovery: managed.recoveryAllowed(entry.email),
+      hasRecovery: recovery?.expires > Date.now(), oauthVerified: entry.oauthVerifiedUntil > Date.now() }
   }
   const attempts = new Map()
   let connecting = 0
@@ -212,7 +238,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       const ip = secure && req.headers['x-real-ip'] || req.socket.remoteAddress
       if (hosted) {
         allowRequest('all/' + ip, 360)
-        if (accountOp || ['account/password', 'connect', 'oauth/start', 'oauth/finish'].includes(op)) allowRequest('login/' + ip, 24)
+        if (accountOp || privateActions.includes(op) || ['account/recover', 'connect', 'oauth/start', 'oauth/finish'].includes(op)) allowRequest('login/' + ip, 24)
         if (op === 'account/create') allowRequest('create/' + ip, 5)
       }
       const callback = /^oauth\/(google|microsoft)\/callback(?:\?|$)/.exec(op)
@@ -226,7 +252,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
           req.headers['x-aeris'] !== '1' || req.headers['content-type']?.split(';')[0] !== 'application/json')
         throw error('请求来源不正确。', 403)
       if (managed && op === 'connect') throw error('请使用账号密码登录或绑定已有邮箱。', 403)
-      assert((managed && (accountOp || op === 'account/password')) || ['connect', 'status', 'disconnect', 'sync', 'read', 'mutate', 'send', 'oauth/start', 'oauth/finish', 'bootstrap', 'vault/read', 'vault/save', 'logout'].includes(op))
+      assert((managed && (accountOp || accountActions.includes(op))) || ['connect', 'status', 'disconnect', 'sync', 'folders', 'read', 'search', 'mutate', 'send', 'oauth/start', 'oauth/finish', 'bootstrap', 'vault/read', 'vault/save', 'logout'].includes(op))
       prune()
       const prefix = secure ? '__Host-aeris=' : 'aeris_' + port + '='
       const flowPrefix = secure ? '__Host-aeris-flow=' : 'aeris_flow_' + port + '='
@@ -254,7 +280,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       let id = data.account
       if (op === 'bootstrap') return reply(res, 200, {
         hosted: !!hosted,
-        ...(managed ? { login: loginOptions(hosted.policy) } : {}),
+        ...(managed ? { login: loginOptions(hosted.policy), vaultFileRefs: true } : {}),
         accounts: hosted && session ? [...session.boxes].map(([account, entry]) => ({ account, profile: entry.profile })) : [],
         providers: hosted?.providers ?? ['google', 'microsoft'], domains: hosted?.allow ?? null,
       })
@@ -269,6 +295,11 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
         const browser = randomBytes(32).toString('hex')
         const result = oauth.start(data, origin, port, browser)
         if (result.url) res.setHeader('Set-Cookie', flowPrefix + browser + ((secure || managed) ? attributes : attributes + 'oauth/') + '; Max-Age=720')
+        return reply(res, 200, result)
+      }
+      if (op === 'account/recover') {
+        const result = await managed.recover(data, addr => allowRequest('recover/' + addr, 6),
+          account => disconnectOthers(null, account))
         return reply(res, 200, result)
       }
       const authorizing = op === 'oauth/finish'
@@ -310,6 +341,21 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
             await mail.close()
             throw expired()
           }
+          const createdAt = Date.now()
+          const label = deviceLabel(req.headers['user-agent'])
+          if (managed) {
+            try {
+              const prior = managed.identity(addr)
+              const name = (!updated && op !== 'account/create' && op !== 'account/link' && prior.name) || profile.name
+              profile = { ...profile, name }
+              mail.setName?.(name)
+              const history = [{ createdAt, label }, ...(prior.history ?? [])].slice(0, 10)
+              managed.identity(addr, { name, history })
+            } catch (err) {
+              await mail.close().catch(() => {})
+              throw err
+            }
+          }
           if (!session) {
             const key = randomBytes(32).toString('hex')
             session = { created: Date.now(), boxes: new Map(), receipts: new Map(), pending: 1 }
@@ -322,7 +368,9 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
           session.receipts.set(key, sent)
           // Finish an in-flight submission before the replacement can retry it.
           const queue = old ? closed(old) : Promise.resolve()
-          session.boxes.set(id, { mail, profile, email: addr, queue, last: Date.now(), sent })
+          session.boxes.set(id, { mail, profile, email: addr, queue, last: createdAt, sent,
+            device: randomBytes(16).toString('hex'), createdAt, label,
+            oauthVerifiedUntil: authorizing && profile?.provider ? createdAt + 300_000 : 0 })
           attempts.delete(addr)
           return reply(res, 200, profile
             ? { account: id, profile }
@@ -342,21 +390,56 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       }
       if (!entry || data.email?.toLowerCase?.() !== entry.email) throw expired()
       entry.last = Date.now()
-      if (op === 'account/password') allowRequest('password/' + id, 6)
+      if (privateActions.includes(op)) allowRequest('password/' + id, 6)
       if (op === 'vault/read' || op === 'vault/save') {
         if (!hosted) throw error('未启用账户存储。', 404)
         return reply(res, 200, op === 'vault/read' ? hosted.vault.read(id) : writeVault(hosted.vault, id, data))
       }
+      if (hosted && op === 'folders') allowRequest('folders/' + id, 30)
+      if (hosted && op === 'search') allowRequest('search/' + id, 60)
       if (hosted && op === 'send') allowRequest('send/' + id, 15)
       const task = entry.queue.then(async () => {
         if (entry.closing) throw expired()
+        if (op === 'account/devices' || op === 'account/revoke') {
+          if (op === 'account/revoke') {
+            assert(data.device === 'others' || (field(data.device, 32) && /^[a-f0-9]{32}$/.test(data.device) && data.device !== entry.device))
+            disconnectOthers(session, id, data.device)
+          }
+          return deviceList(id, entry)
+        }
+        if (op === 'account/rename') {
+          assert(field(data.name, 128) && data.name.trim() && data.name.isWellFormed(), '请检查显示名称。')
+          const name = data.name.trim()
+          managed.identity(entry.email, { name })
+          for (const active of sessions.values()) {
+            const other = active.boxes.get(id)
+            if (!other) continue
+            other.profile = { ...other.profile, name }
+            other.mail.setName?.(name)
+          }
+          return { name }
+        }
+        if (op === 'account/remove' || op === 'account/recovery-key') {
+          const remove = op === 'account/remove'
+          const result = await managed.manage(entry, data, remove, () => {
+            if (res.destroyed || entry.closing || session.boxes.get(id) !== entry) throw expired()
+            if (remove && sending.has(id)) throw error('邮件正在发送，请稍后再移除。', 409, 'CONFLICT')
+          })
+          if (remove) {
+            disconnectOthers(null, id)
+            for (const active of sessions.values()) active.receipts.delete(id + '/' + entry.email)
+          }
+          return result
+        }
         if (op === 'account/password') {
           const previous = cookie(prefix)
           const key = randomBytes(32).toString('hex')
           const active = () => !res.destroyed && sessions.get(previous) === session &&
             session.boxes.get(id) === entry && !entry.closing
           try {
-            await managed.changePassword(entry.email, data, () => { if (!active()) throw expired() })
+            await managed.changePassword(entry.email, data, () => { if (!active()) throw expired() },
+              () => entry.oauthVerifiedUntil > Date.now())
+            entry.oauthVerifiedUntil = 0
           } catch (err) {
             // A lost response after submitting a remote change is not safe to retry.
             if (err.code === 'PASSWORD_UNKNOWN') disconnectOthers(null, id)
@@ -389,16 +472,36 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
         }
         if (op === 'sync') {
           assert(Number.isInteger(data.limit) && data.limit >= 1 && data.limit <= 500)
-          return entry.mail.sync(data.limit)
+          assert(data.focus === undefined || customFolder(data.focus))
+          return data.focus ? entry.mail.sync(data.limit, data.focus) : entry.mail.sync(data.limit)
         }
-        if (op === 'send') return deliver(entry, data.draft, hosted?.vault, id)
+        if (op === 'folders') {
+          const { action, id, name } = data
+          assert(['list', 'create', 'rename', 'delete'].includes(action))
+          assert(action === 'rename' || action === 'delete' ? customFolder(id) : id === undefined)
+          assert(action === 'rename' || action === 'create' ? field(name, 255) : name === undefined)
+          return entry.mail.folders(action, id, name)
+        }
+        if (op === 'search') {
+          assert(data.scope === undefined || data.scope === 'all' || validFolder(data.scope))
+          return entry.mail.search(data.query, data.trash, data.cursor, () => res.destroyed || entry.closing, data.scope)
+        }
+        if (op === 'send') {
+          sending.set(id, (sending.get(id) ?? 0) + 1)
+          try { return await deliver(entry, data.draft, hosted?.vault, id) }
+          finally {
+            const remaining = sending.get(id) - 1
+            if (remaining) sending.set(id, remaining)
+            else sending.delete(id)
+          }
+        }
         assert(validMessageId(data.id))
         if (op === 'read') return entry.mail.read(data.id)
         const patch = data.patch ?? {}
         const keys = Object.keys(patch)
         assert(keys.length === 1 && (['unread', 'starred'].includes(keys[0]) && typeof patch[keys[0]] === 'boolean' ||
           keys[0] === 'purge' && patch.purge === true && data.id.startsWith('trash:') ||
-          keys[0] === 'folder' && ['inbox', 'sent', 'trash', 'archive'].includes(patch.folder)))
+          keys[0] === 'folder' && validFolder(patch.folder)))
         return entry.mail.mutate(data.id, patch)
       })
       entry.queue = task.then(() => {}, () => {})

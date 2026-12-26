@@ -1,5 +1,5 @@
 import { defaultPreferences, restorePreferences } from './model.ts'
-import type { Draft, LegacyPreferences, Message, Preferences, Tag } from './model.ts'
+import type { Contact, Draft, LegacyPreferences, Message, Preferences, Tag } from './model.ts'
 import { decodeFile, encodeFile, type Envelope } from './remote.ts'
 import { localId } from './mail.ts'
 
@@ -7,6 +7,7 @@ type StoredFile = Envelope['files'][number]
 type StoredDraft = Omit<Draft, 'files'> & Pick<Envelope, 'files'>
 export type Label = Pick<Message, 'id' | 'tags' | 'previousFolder'>
 export type VaultData = {
+  contacts?: Contact[]
   prefs: Omit<Preferences, 'wallpaper'> & { wallpaper?: StoredFile }
   drafts: StoredDraft[]
   labels: Label[]
@@ -83,7 +84,8 @@ function sameDraft(a?: StoredDraft, b?: StoredDraft) {
   return a === b || (a.id === b.id && a.mode === b.mode && a.originalId === b.originalId &&
     a.inReplyTo === b.inReplyTo && a.threadId === b.threadId && a.to === b.to &&
     (a.cc || '') === (b.cc || '') && (a.bcc || '') === (b.bcc || '') && a.subject === b.subject &&
-    a.body === b.body && a.files.length === b.files.length && a.files.every((file, i) => sameFile(file, b.files[i])))
+    a.body === b.body && (a.html || '') === (b.html || '') &&
+    a.files.length === b.files.length && a.files.every((file, i) => sameFile(file, b.files[i])))
 }
 const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map(item => [item.id, item]))
 
@@ -155,6 +157,24 @@ function mergeLabels(base: Label[], mine: Label[], theirs: Label[], valid: Set<s
   return labels
 }
 
+function mergeContacts(base: Contact[] = [], mine: Contact[] = [], theirs: Contact[] = []) {
+  const old = byId(base), result = byId(theirs)
+  for (const contact of mine) {
+    const prior = old.get(contact.id), other = result.get(contact.id)
+    if (!prior) result.set(contact.id, contact)
+    else if (other) result.set(contact.id, {
+      id: contact.id,
+      name: contact.name === prior.name ? other.name : contact.name,
+      email: contact.email === prior.email ? other.email : contact.email,
+      note: contact.note === prior.note ? other.note : contact.note,
+    })
+    old.delete(contact.id)
+  }
+  for (const id of old.keys()) result.delete(id)
+  // Simultaneous additions of one address should still give a single suggestion.
+  return [...new Map([...result.values()].map(c => [c.email.toLowerCase(), c])).values()]
+}
+
 export function mergeData(base: VaultData, mine: VaultData, theirs: VaultData, editor?: string) {
   const { drafts, conflict } = mergeDrafts(base.drafts, mine.drafts, theirs.drafts, editor)
   const prefs = { ...theirs.prefs }
@@ -164,13 +184,15 @@ export function mergeData(base: VaultData, mine: VaultData, theirs: VaultData, e
   }
   const tags = mergeTags(base.tags, mine.tags, theirs.tags)
   const labels = mergeLabels(base.labels, mine.labels, theirs.labels, new Set(tags.map(tag => tag.id)))
-  return { data: { drafts, prefs, tags, labels }, conflict }
+  const data: VaultData = { drafts, prefs, tags, labels }
+  if (mine.contacts || theirs.contacts) data.contacts = mergeContacts(base.contacts, mine.contacts, theirs.contacts)
+  return { data, conflict }
 }
 
 // Size the JSON envelope, not just the raw files. Base64 grows by exactly
 // four characters per group of three bytes. No file I/O on the render path.
 export function snapshotBytes(account: string, email: string, version: number, data: {
-  prefs: Preferences | VaultData['prefs']; drafts: (Draft | StoredDraft)[]; labels: Label[]; tags: Tag[]
+  prefs: Preferences | VaultData['prefs']; drafts: (Draft | StoredDraft)[]; labels: Label[]; tags: Tag[]; contacts?: Contact[]
 }) {
   let extra = 0
   function count(file: File | StoredFile) {

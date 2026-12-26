@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { prepareHtml } from '../server/html.mjs'
 import { readMime, summary } from '../server/mime.mjs'
 import { serveApp } from '../server/start.mjs'
-import { imageSource, linkAction } from '../src/messageFrame.ts'
+import { imageSource, linkAction, readerSource } from '../src/messageFrame.ts'
 
 test('formatted mail preserves text, simple styles, tables and inert links without active content', () => {
   const { html, hasRemoteImages } = prepareHtml([
@@ -29,7 +29,19 @@ test('formatted mail preserves text, simple styles, tables and inert links witho
   assert.doesNotMatch(html, /unsafe|onclick|onerror|script|target=|href=|src=|srcset| id=|position|bcc=|file:|data-(?:remote|file)|<(?:form|button|input|iframe|svg|style|meta|base)/i)
 })
 
-test('only HTTPS image metadata survives and opt-in cannot unlock other protocols', () => {
+test('reading defaults to HTML and loads remote media only for eligible messages', () => {
+  const mail = { html: '<p>正文</p>', folder: 'inbox', hasRemoteImages: true }
+  const local = '/mail-body.html'
+  assert.equal(readerSource(mail, {}), local + '?images=1')
+  assert.equal(readerSource(mail, { readingFormat: 'html', externalImages: true }), local + '?images=1')
+  assert.equal(readerSource(mail, { externalImages: false }), local)
+  assert.equal(readerSource({ ...mail, folder: 'junk' }, { externalImages: true }), local)
+  assert.equal(readerSource({ ...mail, hasRemoteImages: undefined }, {}), local)
+  assert.equal(readerSource({ ...mail, html: undefined }, {}), undefined)
+  assert.equal(readerSource(mail, { readingFormat: 'plain', externalImages: true }), undefined)
+})
+
+test('only HTTPS image metadata survives and enabling images cannot unlock other protocols', () => {
   const source = [
     '<img src="https://images.example.test/a" alt="茶">',
     '<img src="http://images.example.test/insecure">',

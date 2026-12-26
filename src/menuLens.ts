@@ -58,16 +58,16 @@ export function menuLens(host: HTMLElement) {
   const dialog = host.matches('dialog')
   const form = dialog || host.matches('.login-page')
   const actions = `:is(${dialog ? dialogActions : loginActions}):not(:disabled, [inert] *)`
-  const formats = host.matches('.html-formats')
-  const scope = formats || host.matches('.scope')
+  const toolbar = host.matches('.am-format,.batch-options')
+  const scope = toolbar || host.matches('.scope')
   const routing = host.matches('.routing')
   const messages = host.matches('.list')
   const select = host.matches('.pop-select')
   const folders = host.matches('.pop-folders')
   const popover = select || host.matches('.pop-folders,.pop-filter,.pop-accounts,.pop-more,.pop-scope,.pop-move')
-  const selectable = select ? 'button[role=option]' : 'button[aria-pressed]'
+  const selectable = toolbar ? 'button:enabled' : select ? 'button[role=option]' : 'button[aria-pressed]'
   const multi = host.matches('.pop-more')
-  const hover = form ? actions + ':is(:hover,:active)' : 'button:is(:hover,:active)'
+  const hover = form ? actions + ':is(:hover,:active)' : 'button:enabled:is(:hover,:active)'
   const focus = form ? actions + ':is(:focus-visible,:has(:focus-visible))' : 'button:focus-visible'
   let list: HTMLElement = host
   let group: Element | null = null
@@ -94,6 +94,11 @@ export function menuLens(host: HTMLElement) {
   }
 
   function selection(node: Element | null) {
+    if (toolbar) {
+      // More than one mark may be active. Only merge with a neighbour.
+      if (!node) return null
+      return [node.previousElementSibling, node.nextElementSibling].find(el => el?.matches(pressed)) ?? null
+    }
     if (scope) return host.querySelector(pressed)
     if (routing) return host.querySelector('.routing-line[data-state=copied] .routing-value')
     // The selection is always the first child. Looking for a *visible*
@@ -214,7 +219,7 @@ export function menuLens(host: HTMLElement) {
     const across = scope || !!group
     const area = list.getBoundingClientRect()
     const offset = list.scrollTop
-    const inner = (routing || formats ? host.closest('.reading') : clip)?.getBoundingClientRect()
+    const inner = (routing ? host.closest('.reading') : clip)?.getBoundingClientRect()
     const box = node && measure(node, area, offset)
     let selected = selection(node) ?? (!node && !routing && !messages && choice?.button.isConnected ? choice.button : null)
     const pinned = messages && selected ? measure(selected, area, offset) : undefined
@@ -272,7 +277,7 @@ export function menuLens(host: HTMLElement) {
       lens = handoff.lens
       resumed = !!handoff.resumed
     } else outgoing = receding = undefined
-    wake = free && (routing || popover || form) ? dropWake(wake, lens, target, switched, dt) : undefined
+    wake = free && (routing || popover || form || toolbar) ? dropWake(wake, lens, target, switched, dt) : undefined
     if (node) previousNode = node
     const remnant = wake && { x: wake.x, y: wake.y, rx: wake.width, ry: wake.height,
       radius: Math.min(wake.radius, wake.width, wake.height) }

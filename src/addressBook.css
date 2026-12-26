@@ -1,0 +1,128 @@
+/* Keep one glass surface in place when the directory gives way to its editor.
+   The shared settings pages, radio strip and label rows supply the motion. */
+.mail .tag-edit.address-book {
+  width: min(478px, calc(100vw - 24px));
+  --contact-height: clamp(184px, 33dvh, 260px);
+}
+.address-book .aeris-panel-head p,
+.address-book .contact-summary > *,
+.address-book .contact-count {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.address-book .contact-tools {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+.address-book .label-field > svg {
+  flex: none;
+  color: var(--sub);
+  transition: color var(--quick);
+}
+.address-book .label-field:focus-within > svg {
+  color: var(--focus);
+}
+.address-book .label-field .ico {
+  margin-right: -10px;
+}
+.address-book .label-field .ico svg {
+  width: 16px;
+  height: 16px;
+}
+.address-book .pref-sections {
+  margin: 12px 0 8px;
+}
+.address-book .label-list,
+.address-book .contact-empty {
+  height: var(--contact-height);
+  max-height: none;
+  margin: 0;
+}
+.mail .address-book .label-edit {
+  padding: 9px 8px;
+  gap: 10px;
+}
+.mail .address-book .label-edit .face {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  font-size: 15px;
+}
+.address-book .contact-summary {
+  flex: 1;
+  color: var(--title);
+  font-weight: 530;
+  line-height: 1.5;
+}
+.address-book .contact-summary small {
+  margin: 0;
+  font-weight: 400;
+}
+.mail .address-book .label-list .ico:is(:hover, :focus-visible) svg {
+  color: var(--focus);
+  transform: translateY(-1px);
+}
+.address-book .contact-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--sub);
+}
+.address-book .contact-count {
+  margin-top: 8px;
+  text-align: center;
+  color: var(--sub);
+  font-size: 12px;
+}
+.address-book .pref-pages > .contact-editor {
+  align-self: center;
+}
+.address-book .pref-pages > .contact-editor[inert] {
+  translate: 10px 0;
+}
+.mail .contact-editor form > .face {
+  justify-self: center;
+  width: 58px;
+  height: 58px;
+  margin-bottom: 10px;
+  font-size: 24px;
+}
+.address-book .contact-editor .label-error {
+  min-height: 18px;
+  margin-inline: 8px;
+  font-size: 13px;
+}
+.address-book .contact-editor .aeris-panel-actions {
+  margin: 0;
+}
+.mail .contact-editor .aeris-panel-actions .ico {
+  min-width: 40px;
+  padding: 0;
+  margin-right: auto;
+}
+.mail .contact-editor .ico svg {
+  width: 17px;
+  height: 17px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .address-book :is(h2, .contact-empty, .label-field .ico) {
+    animation: panel-reveal var(--smooth) var(--ease-out);
+  }
+}
+@media (max-width: 370px) {
+  .address-book .aeris-panel-actions button {
+    padding-inline: 10px;
+    min-width: 60px;
+  }
+  .address-book .pref-choices svg { display: block; }
+}
+@media (max-height: 480px) {
+  .mail .tag-edit.address-book { --contact-height: 124px; }
+  .mail .contact-editor form > .face { display: none; }
+}

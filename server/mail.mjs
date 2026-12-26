@@ -81,10 +81,11 @@ async function loadFolder(client, path, folder, owner, limit, optional) {
     throw err
   }
   if (!box || !validNumber(box.uidValidity)) throw stale()
-  if (!box.exists) return { messages: [], hasMore: false }
+  const cursor = validNumber(box.uidNext) ? String(box.uidValidity) + ':' + box.uidNext : undefined
+  if (!box.exists) return { messages: [], hasMore: false, cursor }
   const start = Math.max(1, box.exists - limit + 1)
   const rows = await client.fetchAll(`${start}:${box.exists}`, details)
-  return { messages: await summaries(client, box, folder, owner, rows), hasMore: start > 1 }
+  return { messages: await summaries(client, box, folder, owner, rows), hasMore: start > 1, cursor }
 }
 
 async function summaries(client, box, folder, owner, rows, cancelled) {
@@ -338,13 +339,20 @@ export async function connectMailbox(config) {
         if (action !== 'list') directory = undefined
       }
     },
+    async inboxStatus() {
+      return run(async (client, index) => {
+        const status = await client.status(index.paths.inbox, { uidValidity: true, uidNext: true })
+        if (!validNumber(status.uidValidity) || !validNumber(status.uidNext)) return {}
+        return { inboxCursor: String(status.uidValidity) + ':' + status.uidNext }
+      }, true)
+    },
     async sync(limit, focus) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new MailError('LIMIT', '同步数量无效。')
       directory = undefined
       return run(async (client, index) => {
         const { chosen, skipped } = syncFolders(index, focus)
         const messages = []
-        let hasMore = false
+        let hasMore = false, inboxCursor
         for (const [folder, path] of Object.entries(index.paths)) {
           if (customFolder(folder) && !chosen.has(folder)) continue
           const result = await loadFolder(client, path, folder, email, limit, customFolder(folder) && folder !== focus)
@@ -352,11 +360,12 @@ export async function connectMailbox(config) {
             skipped.push(folder)
             continue
           }
+          if (folder === 'inbox') inboxCursor = result.cursor
           messages.push(...result.messages)
           hasMore ||= result.hasMore
         }
         return { messages: messages.sort((a, b) => b.date - a.date), hasMore,
-          ...(index.folders.length && { folders: index.folders }), ...(skipped.length && { skippedFolders: skipped }) }
+          ...(inboxCursor && { inboxCursor }), ...(index.folders.length && { folders: index.folders }), ...(skipped.length && { skippedFolders: skipped }) }
       }, true)
     },
     async search(query, trash, cursor, cancelled, filter) {

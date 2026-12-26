@@ -27,6 +27,8 @@ import {
 import { Attachments, MailDialog } from './Attachments'
 import { SenderFace } from './Controls'
 import { ComposeHeader, DraftStatus } from './ComposeHeader'
+import { useRichLetter } from './RichLetter'
+import { inlineImage } from './richText'
 import { dismissDialog } from './dialog'
 import { moveMarker, useWritingFocus } from './surfaces'
 import { useDeparture, useDisclosure } from './transitions'
@@ -120,6 +122,18 @@ function Recipients({
   )
   const visible = useDeparture(menuState, ownerId, popupExitMs)
   const close = () => setMode('closed')
+
+  // The address book can append recipients without remounting the draft.
+  // Keep a partially typed address in its editable slot, and leave local
+  // edits alone so an input-method composition is never reset mid-word.
+  useLayoutEffect(() => {
+    if (entryValue(entry) === value) return
+    original.current = null
+    restore.current = null
+    setEntry(beginEntry(value))
+    setActive(null)
+    close()
+  }, [value])
 
   function apply(next: RecipientEntry, focus?: 'select' | 'focus') {
     if (busy) return
@@ -464,8 +478,8 @@ export function Composer({
 }: ComposerProps) {
   const recipients = { to: useRecipient(), cc: useRecipient(), bcc: useRecipient() }
   const contacts = useMemo(
-    () => addressBook(account.messages, account.email),
-    [account.messages, account.email],
+    () => addressBook(account.messages, account.email, account.contacts),
+    [account.messages, account.email, account.contacts],
   )
   const known = useMemo(
     () => new Map(contacts.map((person) => [person.email.toLowerCase(), person])),
@@ -478,7 +492,6 @@ export function Composer({
   const copyFields = useDisclosure(expanded)
   const focusCopy = useRef(false)
   const subject = useRef<HTMLInputElement>(null)
-  const body = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   useWritingFocus(scroller)
@@ -495,17 +508,19 @@ export function Composer({
   const [sending, setSending] = useState(false)
   const [submissionError, setSubmissionError] = useState('')
   const busy = pending || sending
+  const letter = useRichLetter(draft, busy, account.prefs.signature, edit, files => addFiles(files, false, true))
+  const { body } = letter
   // Recalculate on attachment changes and large pastes, never on every
   // keystroke. The save path checks the exact encoded size again.
   const usage = useMemo(
     () => runtime.hosted ? vaultUsage(account, draft) : undefined,
-    [account.id, account.drafts.length, account.prefs.wallpaper, draft.files, draft.body.length >> 14],
+    [account.id, account.drafts.length, account.prefs.wallpaper, draft.files, draft.body.length >> 14, (draft.html?.length ?? 0) >> 14],
   )
   const outOfSpace = usage && usage.bytes > usage.limit
   const warning = usage && usage.bytes >= usage.limit * 0.8
     ? outOfSpace ? '草稿和壁纸等资料已超出 36 MiB，无法保存，请移除部分附件。'
       : '账户资料已用 ' + (usage.bytes / 1024 ** 2).toFixed(1) + ' / 36 MiB，建议清理不再需要的草稿。'
-    : ''
+    : letter.plainFallback ? '格式内容过长，当前将以纯文本保存和发送，图片仍保留为附件。' : ''
   const feedback = useMemo(() => {
     const text = !sending && (sendError || submissionError || warning)
     return text ? { text, warning: !outOfSpace && text === warning } : undefined
@@ -513,6 +528,10 @@ export function Composer({
   const visibleFeedback = useDeparture(feedback, account.id)
 
   useLayoutEffect(() => watchDraft(account.id, draft.id), [account.id, draft.id])
+
+  useLayoutEffect(() => {
+    if (error) setError(deliveryError(draft))
+  }, [draft.to, draft.cc, draft.bcc])
 
   useLayoutEffect(() => {
     // Leave the software keyboard closed on small screens until the user taps a field.
@@ -562,19 +581,19 @@ export function Composer({
         busy={busy}
         error={error?.field === field ? errorId : undefined}
         onInvalid={(message) => setError({ field, message })}
-        onChange={(value) => {
-          const change = { [field]: value }
-          if (error) setError(deliveryError({ ...draft, ...change }))
-          edit(change)
-        }}
+        onChange={(value) => edit({ [field]: value })}
       >
         {children}
       </Recipients>
     )
   }
 
-  function addFiles(files: FileList, reveal = true) {
+  function addFiles(files: FileList, reveal = true, inline = false) {
     if (!files.length || busy) return
+    if (inline && (files.length !== 1 || !inlineImage(files[0]))) {
+      setSubmissionError('正文图片支持 PNG、JPEG、GIF 或 WebP。')
+      return
+    }
     const next = [...draft.files, ...files]
     if (next.length > 100 || next.reduce((sum, file) => sum + file.size, 0) > 20 * 1024 ** 2) {
       setSubmissionError('未添加这批文件。每封邮件最多可添加 100 个附件，总大小不超过 20 MB。')
@@ -588,7 +607,8 @@ export function Composer({
         return
       }
     }
-    edit({ files: next })
+    if (inline) letter.insertImage(next)
+    else edit({ files: next })
     setFileNotice(`已添加 ${files.length} 个附件，共 ${next.length} 个。`)
     if (!reveal) return
     requestAnimationFrame(() => {
@@ -603,7 +623,7 @@ export function Composer({
   function removeFile(index: number) {
     const next = draft.files.filter((_, i) => i !== index)
     setFileNotice(`已移除 ${draft.files[index].name}，还剩 ${next.length} 个附件。`)
-    edit({ files: next })
+    letter.save(next)
   }
 
   async function send() {
@@ -701,7 +721,7 @@ export function Composer({
         // Keep the insertion point visible when pasting into the middle of a
         // long letter. The attachment count still updates next to the picker.
         const area = scroller.current
-        const atEnd = e.target === body.current && body.current?.selectionEnd === draft.body.length
+        const atEnd = e.target === body.current
         addFiles(
           e.clipboardData.files,
           atEnd && !!area && area.scrollHeight - area.clientHeight - area.scrollTop < 24,
@@ -793,19 +813,7 @@ export function Composer({
             className="am-letter"
             style={{ fontSize: `max(var(--am-min-size, 0px), ${account.prefs.fontSize}px)` }}
           >
-            <textarea
-              ref={body}
-              aria-label="正文"
-              name="body"
-              placeholder="写下正文…"
-              readOnly={busy}
-              value={draft.body}
-              onChange={(e) => edit({ body: e.target.value })}
-            />
-            {/* Match soft wraps and keep a line for the caret after a final newline. */}
-            <div className="am-measure" aria-hidden="true">
-              <div>{draft.body + '\u200b'}</div>
-            </div>
+            {letter.editor}
           </div>
         </div>
         <Attachments files={draft.files} disabled={busy} onRemove={removeFile} />
@@ -839,6 +847,8 @@ export function Composer({
             </small>
           )}
         </button>
+        {letter.toggle}
+        {letter.toolbar}
         <span role="status" className="am-sr">
           {fileNotice}
         </span>

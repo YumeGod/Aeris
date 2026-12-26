@@ -327,3 +327,35 @@ test('预览 HTTP 操作串联文件夹、正文检索、HTML、垃圾邮件、�
   await run('vault/save', { version: 0, data })
   assert.deepEqual((await run('vault/read')).data, data)
 })
+
+test('预览可给自己模拟发送富文本和内嵌图片，新邮件只提醒一次，密送字段仅自己已发送可见', async t => {
+  const { post } = await preview(t)
+  const session = await post('account/login', credentials)
+  const account = reference(session)
+  const run = async (op, params, status) => (await post(op, { ...account, ...params }, session.cookie, status)).body
+  const before = await run('sync', { limit: 50 })
+  assert.equal((await run('inbox-status')).inboxCursor, before.inboxCursor)
+  const draft = { subject: '第三次校样', to: [account.email], bcc: ['secret@example.test'],
+    body: '正文', html: '<strong>正文</strong><img src="cid:aeris-0@inline"><script>alert(1)</script>',
+    files: [{ name: 'p.png', base64: 'aGk=', type: 'image/png' }], requestId: 'rich:1' }
+  await run('send', { draft: { ...draft, html: {} } }, 400)
+  await run('send', { draft: { ...draft, html: 'x'.repeat(1000001) } }, 400)
+  const result = await run('send', { draft })
+  assert.match(result.html, /<strong>正文<\/strong>/)
+  assert.match(result.html, /data-file="0"/)
+  assert.doesNotMatch(result.html, /script|alert|cid:/)
+  assert.deepEqual(await run('send', { draft }), result)
+  await run('send', { draft: { ...draft, html: '<i>正文</i>' } }, 400)
+  const status = await run('inbox-status')
+  assert.notEqual(status.inboxCursor, before.inboxCursor)
+  const after = await run('sync', { limit: 50 })
+  assert.equal(status.inboxCursor, after.inboxCursor)
+  const copies = after.messages.filter(m => m.subject === draft.subject)
+  assert.equal(copies.length, 2)
+  assert.equal(copies.find(m => m.folder === 'sent').bcc, draft.bcc[0])
+  const self = copies.find(m => m.folder === 'inbox')
+  assert.equal(self.unread, true)
+  const read = await run('read', { id: self.id })
+  assert.equal(read.bcc, undefined)
+  assert.equal(read.html, result.html)
+})

@@ -144,3 +144,42 @@
     }
   }
 }
+
+/* Leave the row's original hitbox and hover lens intact. A small wash is
+   enough for persistent selection, with the check in the avatar itself. */
+.mail .pile .list .row[data-batch-checked=true] {
+  background-color: color-mix(in srgb, var(--accent) 11%, transparent);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--border) 40%, transparent);
+}
+.mail .row[data-batch-checked] .face::after {
+  content: '';
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='white' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round' d='M5 12.5l4.4 4.4L19 7.3'/%3E%3C/svg%3E") center/66% no-repeat,
+    radial-gradient(ellipse at 22% 5%, #96bff7, #4478d5 61%, #365eb9);
+  box-shadow: inset 0 1px 1px #fffc, inset 0 -1px 2px #1539844d, 0 3px 7px #24478026;
+  transition: opacity var(--quick), scale var(--smooth) var(--spring);
+  scale: .64;
+  opacity: 0;
+}
+.mail .row[data-batch-checked=true] .face::after {
+  scale: 1;
+  opacity: 1;
+}
+@media (forced-colors: active) {
+  .mail .row[data-batch-checked=true] .face::after {
+    content: '✓';
+    display: grid;
+    place-items: center;
+    color: HighlightText;
+    background: Highlight;
+  }
+}
+
+/* Preserve the timestamp's column and spacing while the regular shortcuts
+   are hidden. Their hover/focus rules would otherwise fade the time out. */
+.mail .pile[data-batch] .list .row[data-batch-checked] .open-message time {
+  opacity: 1;
+  transform: none;
+}
+.mail .pile[data-batch] .list .row .row-actions {
+  opacity: 0;
+}

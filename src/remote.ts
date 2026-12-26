@@ -12,9 +12,9 @@ export class MailError extends Error {
   }
 }
 export type Envelope = Omit<Message, 'files'> & { files: { name: string; type: string; base64: string }[] }
-export type Snapshot = Pick<Mailbox, 'folders' | 'skippedFolders'> & { messages: Envelope[]; hasMore: boolean }
+export type Snapshot = Pick<Mailbox, 'folders' | 'skippedFolders'> & { messages: Envelope[]; hasMore: boolean; inboxCursor?: string }
 export type SearchPage = { messages: Envelope[]; cursor?: Record<string, number> }
-export type Delivery = { internetId: string; rejected: string[]; warning?: string }
+export type Delivery = { html?: string; internetId: string; rejected: string[]; warning?: string }
 
 // Only discard the cached message after the server confirms this exact
 // operation. Legacy servers may return a successful move with a null id.
@@ -62,6 +62,7 @@ export function remoteAccount(config: MailProfile, previous?: Mailbox, account?:
     id: previous?.id ?? account ?? 'mail-' + localId(), label: name, name, email,
     remote: { email, name, imapHost, imapPort, smtpHost, smtpPort, ...(config.provider ? { provider: config.provider } : {}),
       ...(passwordMode !== undefined && { passwordMode }) },
+    contacts: previous?.contacts,
     prefs: previous?.prefs ?? { ...defaultPreferences }, tags: previous?.tags ?? [],
     folders: previous?.folders, skippedFolders: previous?.skippedFolders,
     messages: previous?.messages ?? [], drafts: previous?.drafts ?? [],
@@ -161,7 +162,7 @@ export async function encodeDraft(draft: Draft) {
   if (error) throw new MailError(error.message)
   const files = await Promise.all(draft.files.map(encodeFile))
   const { to, cc, bcc } = deliveryGroups(draft)
-  return { to, ...(cc.length && { cc }), ...(bcc.length && { bcc }), subject: draft.subject.trim(), body: draft.body, files,
+  return { to, ...(cc.length && { cc }), ...(bcc.length && { bcc }), subject: draft.subject.trim(), body: draft.body, ...(draft.html && { html: draft.html }), files,
     requestId: draft.id + ':' + draft.date, inReplyTo: draft.inReplyTo }
 }
 
@@ -171,6 +172,7 @@ export function recordDelivery(box: Mailbox, draft: Draft, result: Delivery): Ma
   const [sent] = next.messages
   sent.localSent = true
   sent.loaded = true
+  if (result.html) sent.html = result.html
   sent.internetId = result.internetId
   sent.threadId = draft.threadId || result.internetId
   if (retry.to || retry.cc || retry.bcc) {

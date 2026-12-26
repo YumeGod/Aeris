@@ -147,6 +147,8 @@ interface Props {
   suggested: boolean
   today: string
   commands: RowCommands
+  batchSelected?: boolean
+  onBatchSelect?: (id: string, range: boolean) => void
 }
 export const MailRow = memo(function MailRow({
   item,
@@ -158,6 +160,8 @@ export const MailRow = memo(function MailRow({
   index,
   suggested,
   commands,
+  batchSelected,
+  onBatchSelect,
 }: Props) {
   const { onFetchFiles, onToggle, onMove, onRemove } = commands
   const onOpen = () => commands.onOpen(item)
@@ -168,6 +172,7 @@ export const MailRow = memo(function MailRow({
   // Only the expanded row listens for dismissal, never the whole mailbox.
   useEffect(() => {
     if (!actionsOpen) return
+    if (batchSelected !== undefined) return setActionsOpen(false)
     const events = new AbortController()
     const options = { signal: events.signal, capture: true }
     const close = () => setActionsOpen(false)
@@ -187,8 +192,9 @@ export const MailRow = memo(function MailRow({
       trigger.current?.focus({ preventScroll: true })
     }, options)
     return () => events.abort()
-  }, [actionsOpen])
+  }, [actionsOpen, batchSelected])
   const draft = 'mode' in item
+  const choosing = batchSelected !== undefined && !draft
   const outgoing = draft || item.email.toLowerCase() === email.toLowerCase()
   const recipients = item.to || item.cc || item.bcc || ''
   const name = outgoing ? recipients || '未填写收件人' : item.from || item.email || '未知发件人'
@@ -220,11 +226,17 @@ export const MailRow = memo(function MailRow({
       className={'row' + (unread ? ' unread' : '')}
       data-record={item.id}
       data-actions-open={actionsOpen || undefined}
+      data-batch-checked={batchSelected}
       data-starred={starred || undefined}
       data-suggested={suggested}
       aria-current={current}
     >
-      <button className="open-message" id={'result-' + index} aria-current={current} onClick={onOpen}>
+      <button className="open-message" id={'result-' + index} aria-current={current} aria-pressed={batchSelected}
+        onClick={e => {
+          if (!draft && onBatchSelect && (choosing || e.ctrlKey || e.metaKey || e.shiftKey))
+            onBatchSelect(item.id, e.shiftKey)
+          else onOpen()
+        }}>
         {!draft && <Star className="row-star" size={14} aria-hidden />}
         <SenderFace name={name} email={address} />
         <span className="copy">
@@ -248,7 +260,9 @@ export const MailRow = memo(function MailRow({
           </span>
         )}
       </button>
-      {!draft && hasFiles && item.partial ? (
+      {choosing ? (
+        hasFiles && <span className="row-file row-file-pending" aria-hidden><Paperclip /></span>
+      ) : !draft && hasFiles && item.partial ? (
         <button type="button" className="row-file" aria-label="附件仅可在原邮箱下载，查看说明"
           data-tip="附件仅可在原邮箱下载" onClick={() => void onFetchFiles(item)}>
           <FileWarning aria-hidden />
@@ -263,6 +277,7 @@ export const MailRow = memo(function MailRow({
       ) : null}
       <button
         ref={trigger}
+        hidden={choosing}
         type="button"
         className="row-action-toggle"
         aria-label={title + '快捷操作'}
@@ -274,6 +289,7 @@ export const MailRow = memo(function MailRow({
       </button>
       <span
         ref={actions}
+        hidden={choosing}
         id={'row-actions-' + index}
         className="row-actions"
         role="group"

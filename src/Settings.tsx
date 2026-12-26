@@ -22,7 +22,8 @@ import {
   X,
 } from 'lucide-react'
 import { Icon } from './Controls'
-import { AccountSettings, type AccountConfirmation } from './AccountSettings'
+import { desktopAvailable } from './incoming'
+import { AccountSettings, Row, type AccountConfirmation } from './AccountSettings'
 import { vaultUsage } from './persistence'
 import { dismissDialog, useDialog } from './dialog'
 import { defaultPreferences, type Mailbox, type Preferences } from './model'
@@ -158,6 +159,83 @@ function Choice<T extends string>({
       </div>
     </div>
   )
+}
+
+type Alerts = NonNullable<Preferences['notifications']>
+const alertNames = { off: '关闭', inbox: '站内', desktop: '桌面' }
+
+function MailPreferences({ prefs, disabled, apply }: {
+  prefs: Preferences; disabled: boolean; apply: (patch: Partial<Preferences>) => void
+}) {
+  type Section = 'signature' | 'alerts' | 'reading'
+  const format = prefs.readingFormat ?? 'html'
+  const imageHint = useId()
+  const [section, setSection] = useState<Section>()
+  const [waiting, setWaiting] = useState(false)
+  const [error, setError] = useState('')
+  const mode = prefs.notifications ?? 'inbox'
+  const current = mode === 'desktop' && !desktopAvailable() ? 'inbox' : mode
+  const controls = { section, disabled, toggle: (key: Section) => setSection(section === key ? undefined : key) }
+  const active = useRef(false)
+  useEffect(() => {
+    active.current = true
+    return () => { active.current = false }
+  }, [])
+  async function select(value: Alerts) {
+    setError('')
+    if (value === 'desktop' && !desktopAvailable()) {
+      if (typeof Notification === 'undefined' || !window.isSecureContext)
+        return setError('当前浏览器或连接不支持桌面通知。')
+      setWaiting(true)
+      try {
+        const permission = await Notification.requestPermission()
+        if (!active.current) return
+        if (permission !== 'granted') return setError(permission === 'denied'
+          ? '请在浏览器的网站权限中允许通知，再选择桌面。' : '未获得通知权限，已保留原设置。')
+      } catch { return setError('此设备暂时无法开启桌面通知。') }
+      finally { setWaiting(false) }
+    }
+    apply({ notifications: value })
+  }
+  return <>
+    <Row controls={controls} name="reading" label="邮件阅读" detail={format === 'plain' ? '纯文本' : 'HTML'}>
+      <Choice<'html' | 'plain'> label="正文格式" value={format} disabled={disabled}
+        choices={[['html', 'HTML'], ['plain', '纯文本']]} onSelect={readingFormat => apply({ readingFormat })} />
+      <button type="button" className="pref-line pref-weather" role="switch" aria-describedby={imageHint}
+        aria-checked={format === 'html' && prefs.externalImages !== false}
+        disabled={disabled || format === 'plain'} onClick={() => apply({ externalImages: prefs.externalImages === false })}>
+        <span>自动显示外部图片</span><span className="pref-toggle" aria-hidden />
+      </button>
+      <p id={imageHint} className="pref-reading-hint">
+        <span aria-hidden={format === 'plain'}>开启后，图片来源可能获知你的 IP 地址和打开时间。垃圾邮件不加载外部图片。</span>
+        <span aria-hidden={format !== 'plain'}>纯文本模式不加载图片，仍可查看邮件附件。</span>
+      </p>
+    </Row>
+    <Row controls={controls} name="signature" label="邮件签名" detail={prefs.signature?.trim() ? '已启用' : '未设置'}>
+      <label className="credential pref-signature-field">
+        <textarea aria-label="签名内容" placeholder="姓名、职务或联系方式" rows={3} maxLength={2000}
+          disabled={disabled} value={prefs.signature ?? ''} dir="auto"
+          onChange={event => apply({ signature: event.target.value })} />
+      </label>
+      <button type="button" className="pref-line pref-weather" role="switch" aria-checked={!!prefs.signatureReplies}
+        disabled={disabled} onClick={() => apply({ signatureReplies: !prefs.signatureReplies })}>
+        <span>回复和转发也添加签名</span><span className="pref-toggle" aria-hidden />
+      </button>
+      <p>自动添加到新邮件末尾。清空签名即可停用，已有草稿保持原样。</p>
+    </Row>
+    <Row controls={controls} name="alerts" label="新邮件通知" detail={alertNames[current]}>
+      <Choice<Alerts> label="提醒方式" value={current} onSelect={select} disabled={disabled || waiting}
+        choices={[['off', '关闭'], ['inbox', '站内'], ['desktop', '桌面']]} />
+      <p>{waiting ? '请在浏览器中确认通知权限。' : current === 'off' ? '关闭提醒后仍会定期同步邮件。'
+        : current === 'desktop' ? '页面在后台时发送桌面通知。关闭页面后停止提醒。'
+        : mode === 'desktop' ? '本机尚未允许桌面通知，暂用站内提醒。' : '浏览当前邮箱时，新邮件提醒会出现在页面底部。'}</p>
+      {error && <p role="alert" className="pref-error">{error}</p>}
+      <button type="button" className="pref-line pref-weather" role="switch" aria-checked={!!prefs.notificationPreview}
+        disabled={disabled || current === 'off'} onClick={() => apply({ notificationPreview: !prefs.notificationPreview })}>
+        <span>显示发件人和主题</span><span className="pref-toggle" aria-hidden />
+      </button>
+    </Row>
+  </>
 }
 
 const glassSettings = [
@@ -441,6 +519,7 @@ export function Settings({
             {canEditConnection && <button type="button" className="pref-link pref-edit-connection" disabled={!!pending} onClick={onConnect}>
               修改邮箱连接 <span>IMAP / SMTP</span>
             </button>}
+            <MailPreferences prefs={prefs} disabled={!!pending} apply={apply} />
             {managed && (connected || pending === 'account') && <AccountSettings
               account={account} active={section === 'account'} disabled={!!pending}
               onRelogin={onRelogin} beforeChange={beforeChange}
@@ -615,7 +694,7 @@ export function Settings({
                   request.current++
                   setWallError('')
                   setRestored(true)
-                  onChange({ ...defaultPreferences })
+                  onChange({ ...prefs, ...defaultPreferences, wallpaper: undefined })
                 }}
               >
                 {restored ? (

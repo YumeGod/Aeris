@@ -12,7 +12,7 @@ const types = { html:'text/html; charset=utf-8', css:'text/css', js:'text/javasc
 const csp = "default-src 'self'; img-src 'self' blob: data:; font-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // Only the empty, script-free message shell can be framed. Its default
-// policy also blocks external images until the reader opts in for one mail.
+// policy also blocks remote images unless the account's reading settings allow them.
 const messageCsp = "sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; img-src blob: data:"
 
 export function serveApp(api = createMailApi(), hosted, assets = dist) {

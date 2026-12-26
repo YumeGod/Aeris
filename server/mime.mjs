@@ -2,7 +2,7 @@ import { groupedRecipients } from './delivery.mjs'
 import { randomUUID } from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import MailComposer from 'nodemailer/lib/mail-composer'
-import { prepareHtml } from './html.mjs'
+import { outgoingHtml, prepareHtml } from './html.mjs'
 
 export const maxBytes = 30 * 1024 * 1024
 
@@ -160,13 +160,15 @@ export async function composeMime({ name, email }, draft) {
   const { to, cc = [], bcc = [] } = groups
   let size = Buffer.byteLength(body)
   checkSize(size)
+  const { html, parts } = outgoingHtml(draft.html, files)
   const attachments = files.map(({ name, type, base64 }, index) => {
     if (typeof base64 !== 'string') throw new MailError('INVALID_DRAFT', '附件数据无效。')
     size += base64.length
     checkSize(size)
     const content = Buffer.from(base64, 'base64')
     if (content.toString('base64') !== base64) throw new MailError('INVALID_DRAFT', '附件数据无效。')
-    return { filename: fileName(name, `附件 ${index + 1}`), contentType: fileType(type), content }
+    return { filename: fileName(name, `附件 ${index + 1}`), contentType: fileType(type), content,
+      ...(parts?.[index].cid && { cid: parts[index].cid, contentDisposition: 'inline' }) }
   })
   const reply = messageId(inReplyTo)
   const internetId = `<${randomUUID()}@${email.split('@').at(-1)}>`
@@ -178,7 +180,7 @@ export async function composeMime({ name, email }, draft) {
     to: to.map(address => ({ address })),
     cc: cc.map(address => ({ address })),
     subject: clean(subject),
-    text: body,
+    text: body, html,
     attachments,
     inReplyTo: reply,
     references: reply,

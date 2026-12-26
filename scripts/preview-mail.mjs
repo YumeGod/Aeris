@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { groupedRecipients } from '../server/delivery.mjs'
-import { prepareHtml } from '../server/html.mjs'
+import { outgoingHtml, prepareHtml } from '../server/html.mjs'
 import { MailError } from '../server/mime.mjs'
 import { searchPage, searchScope } from '../server/search.mjs'
 import { folderId, folderIndex, manageFolders, syncFolders, systemFolders } from '../server/folders.mjs'
@@ -96,7 +96,7 @@ function seed(add, custom) {
     subject: '第一批样书到了',
     html: `<h2>《潮汐来信》</h2>
       <p>白封面和蓝封面各收到三本，放在你桌上了。蓝色那本晒过太阳后颜色会浅一点，建议带去书店，在窗边再看一次。</p>
-      <img src="https://images.example.test/covers.jpg" alt="两款封面在自然光下的对比">
+      <img style="border-radius:12px" src="https://images.example.test/covers.jpg" alt="两款封面在自然光下的对比">
       <p>印厂等我们<strong>明天下午</strong>回话。你下午有空吗？</p>
       <p><a href="https://studio.example.test/tide/proofs">查看校样记录</a></p>`,
     body: '白封面和蓝封面各收到三本，放在你桌上了。蓝色那本晒过太阳后颜色会浅一点，建议带去书店，在窗边再看一次。\n\n印厂等我们明天下午回话。',
@@ -154,7 +154,13 @@ function seed(add, custom) {
 function mailbox(owner, validity) {
   const messages = new Map()
   let uid = 0
-  const nextId = (folder) => folder + ':' + validity + ':' + ++uid
+  let inboxNext = 1
+  const inboxStatus = () => ({ inboxCursor: validity + ':' + inboxNext })
+  const nextId = (folder) => {
+    uid++
+    if (folder === 'inbox') inboxNext = uid + 1
+    return folder + ':' + validity + ':' + uid
+  }
 
   function add({
     folder = 'inbox',
@@ -232,7 +238,7 @@ function mailbox(owner, validity) {
     },
   }
   seed(add, folderId(owner.email, sampleFolder))
-  return { messages, add, nextId, directory }
+  return { messages, add, nextId, directory, inboxStatus }
 }
 
 // Each preview process owns its own mail. A closed connection releases only
@@ -243,7 +249,7 @@ export function createPreviewMail() {
   return async function connect({ email, name }) {
     const key = email.trim().toLowerCase()
     if (!accounts.has(key)) accounts.set(key, mailbox({ email: key, name }, validity++))
-    const { messages, add, nextId, directory } = accounts.get(key)
+    const { messages, add, nextId, directory, inboxStatus } = accounts.get(key)
     const index = () => folderIndex(directory, key)
     let closed = false
     function active() {
@@ -290,6 +296,10 @@ export function createPreviewMail() {
         }
         return { messages: rows.sort((a, b) => b.date - a.date), cursor: Object.keys(next).length ? next : undefined }
       },
+      async inboxStatus() {
+        active()
+        return inboxStatus()
+      },
       async sync(limit, focus) {
         active()
         if (!Number.isInteger(limit) || limit < 1 || limit > 500)
@@ -307,12 +317,12 @@ export function createPreviewMail() {
           counts.set(item.folder, count + 1)
           rows.push(summary(item))
         }
-        return { messages: rows.sort((a, b) => b.date - a.date), hasMore, folders: current.folders,
+        return { messages: rows.sort((a, b) => b.date - a.date), hasMore, ...inboxStatus(), folders: current.folders,
           ...(skipped.length && { skippedFolders: skipped }) }
       },
       async read(id) {
         const { html, ...item } = visible(message(id))
-        if (html) Object.assign(item, prepareHtml(html))
+        if (html) Object.assign(item, prepareHtml(html, outgoingHtml(html, item.files).parts))
         return structuredClone(item)
       },
       async mutate(id, patch) {
@@ -342,19 +352,22 @@ export function createPreviewMail() {
         const { to, cc = [], bcc = [] } = recipients
         const { subject, body, files = [], inReplyTo } = draft
         const parent = inReplyTo && [...messages.values()].find((item) => item.internetId === inReplyTo)
-        const internetId = add({
-          folder: 'sent',
+        const { html } = outgoingHtml(draft.html, files)
+        const copy = {
+          html,
           date: Date.now(),
           from: name,
           email: key,
           to: to.join(', '),
           cc: cc.join(', ') || undefined,
-          bcc: bcc.join(', ') || undefined,
           subject,
           body,
           threadId: parent?.threadId || inReplyTo,
           files: files.map(({ name, type, base64 }) => ({ name, type, base64 })),
-        })
+        }
+        const internetId = add({ ...copy, folder: 'sent', bcc: bcc.join(', ') || undefined })
+        if ([...to, ...cc, ...bcc].some(address => address.toLowerCase() === key))
+          add({ ...copy, folder: 'inbox', unread: true })
         return { internetId, rejected: [], warning: '预览邮件已存入「已发送」，未实际投递。' }
       },
       async close() {

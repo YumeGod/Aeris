@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { createRoot } from 'react-dom/client'
 import {
   Archive,
+  BookUser,
   ChevronLeft,
   Folder as FolderIcon,
   FolderCog,
@@ -38,6 +39,10 @@ import { createGlass } from './glass'
 import { Composer } from './Composer'
 import { PanelConfirmation, Settings } from './Settings'
 import { Connect } from './Connect'
+import { arrivalText } from './incoming'
+import { AddressBook } from './AddressBook'
+import { divider, emailAddress } from './recipients'
+import { BatchBar, BatchToggle, useBatch } from './Batch'
 import { useWebmail, errorText } from './useWebmail'
 import { maxLimit, request } from './remote'
 import { Reader } from './Reader'
@@ -133,6 +138,7 @@ interface Notice {
   text: string
   undo?: { id: string; folder: Folder; previousFolder?: Message['previousFolder']; reopen: boolean }
   resumeId?: string
+  incoming?: string[]
 }
 function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   initial: Mailbox[]
@@ -156,6 +162,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   const [systemDark, setSystemDark] = useState(dark.matches)
   const night = prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark)
   const [menu, setMenu] = useState<Menu>()
+  const [book, setBook] = useState<{ initial?: { name: string; email: string } }>()
   const [settings, setSettings] = useState(false)
   const [folderPanel, setFolderPanel] = useState(false)
   const [tags, setTags] = useState(false)
@@ -165,7 +172,10 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   const [purging, setPurging] = useState<Message | Draft>()
   const removingDraft = purging && 'mode' in purging
   const [discarding, setDiscarding] = useState(false)
-  const web = useWebmail(store, text => setNotice({ text }), session)
+  const [arrivals, setArrivals] = useState<{ account: string; ids: string[] }>()
+  const web = useWebmail(store, text => setNotice({ text }), session, ids => {
+    setArrivals(previous => ({ account: id, ids: previous?.account === id ? [...previous.ids, ...ids] : ids }))
+  })
   const busy = store.busy || web.sending || moving || discarding
   const offline = web.connected === false || store.expired
   const canEditConnection = !!runtime.login?.allowImap && !box.remote?.provider &&
@@ -261,6 +271,16 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     [view === 'drafts' ? box.drafts : box.messages, view, query, searchScope, unread, withFiles,
       (unread || message?.searchOnly) && selected, web.search.ids])
   const rowIds = useMemo(() => rows.map(item => item.id).join('/'), [rows])
+  const batch = useBatch({
+    box, rows, listKey, list, web, edit,
+    disabled: busy || offline || !!writing || view === 'drafts',
+    onEnter: () => {
+      setMenu(undefined)
+      if (message) navigate({ selected: undefined })
+      setSuggestion(-1)
+    },
+    onBusy: setMoving, notify: text => setNotice({ text }),
+  })
   const rowCommands = useRowCommands({
     onOpen: open,
     onFetchFiles: async item => {
@@ -385,7 +405,8 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
       if (writing?.id === item.id) {
         // Editing the current row should return to the mounted editor and preserve its caret.
         const field = deliveryError(writing)?.field ?? (!writing.subject.trim() ? 'subject' : 'body')
-        root.current?.querySelector<HTMLElement>(`.am-compose [name="${field}"]`)?.focus()
+        root.current?.querySelector<HTMLElement>(field === 'body' ? '.am-compose .am-body'
+          : `.am-compose [name="${field}"]`)?.focus()
         return
       }
       navigate({ selected: undefined, writing: item, searching: !!query })
@@ -648,9 +669,29 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     dark.addEventListener('change', change)
     return () => dark.removeEventListener('change', change)
   }, [])
+  // Finish the previous action (especially Undo) before showing new mail.
+  // Keep only IDs until display so a later privacy change takes effect.
+  const pauseAlerts = !!(notice || busy || failed || book || settings || folderPanel || tags || connection || purging)
+  useEffect(() => {
+    if (!arrivals) return
+    if (arrivals.account !== id || prefs.notifications === 'off') return setArrivals(undefined)
+    if (pauseAlerts) return
+    const show = () => {
+      if (document.hidden) return
+      const pending = new Set(arrivals.ids)
+      const rows = box.messages.filter(m => pending.has(m.id) && m.folder === 'inbox' && m.unread)
+      const text = arrivalText(prefs, rows)
+      if (text) setNotice({ text, incoming: rows.map(m => m.id) })
+      setArrivals(undefined)
+    }
+    if (!document.hidden) return show()
+    document.addEventListener('visibilitychange', show)
+    return () => document.removeEventListener('visibilitychange', show)
+  }, [arrivals, id, pauseAlerts, prefs, box.messages])
+
   // Only hold an actionable notice while it is being used. Its replacement
   // (for example "已撤销移动") always starts with a fresh two seconds.
-  const holdToast = !!(notice?.undo || notice?.resumeId) && (hoveredToast === notice || focusedToast === notice)
+  const holdToast = !!(notice?.undo || notice?.resumeId || notice?.incoming) && (hoveredToast === notice || focusedToast === notice)
   useEffect(() => {
     if (!notice || holdToast) return
     const timer = setTimeout(() => setNotice(current => current === notice ? undefined : current), 2000)
@@ -763,7 +804,8 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
         e.defaultPrevented
       )
         return
-      const field = (e.target as HTMLElement)?.matches('input,textarea,[contenteditable]')
+      if (batch.active) return
+      const field = (e.target as HTMLElement)?.closest('input,textarea,[contenteditable]')
       if (e.key === 'Escape') {
         if (searching && e.target === search.current) exitSearch()
         else if (spread) back()
@@ -923,7 +965,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           !menu &&
           e.touches.length === 1 &&
           p.clientX < 56 &&
-          !(e.target as Element).closest('textarea,input,button') &&
+          !(e.target as Element).closest('textarea,input,button,[contenteditable]') &&
           !document.querySelector('dialog[open]')
             ? { x: p.clientX, y: p.clientY }
             : null
@@ -1005,6 +1047,8 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
             icon={night ? Sun : Moon}
             onClick={() => edit({ ...box, prefs: { ...prefs, theme: night ? 'light' : 'dark' } })}
           />
+          <Icon label="通讯录" icon={BookUser} className="contacts-button" aria-haspopup="dialog"
+            onClick={() => { setMenu(undefined); setBook({}) }} />
           <Icon label="设置" icon={Settings2} className="preferences" onClick={() => setSettings(true)} />
         </div>
         <button
@@ -1022,7 +1066,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           <ChevronsUpDown className="expanded" />
         </button>
       </nav>
-      <section className="pile base" aria-label="邮件列表" inert={busy || single}>
+      <section className="pile base" aria-label="邮件列表" data-batch={batch.active || undefined} inert={single || (busy && !batch.running)}>
         <div className="heading">
           <h2>
             {query.trim() ? (
@@ -1057,6 +1101,9 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
               <ConnectionIcon key={syncLabel} aria-hidden />
               {offline && <span>重新连接</span>}
             </button>
+          </div>
+          {view !== 'drafts' && <BatchToggle batch={batch} />}
+          <div className="actions">
             {view !== 'drafts' && (
               <div className="scope" role="group" aria-label="筛选邮件" data-scope={selectedScope}>
                 {scopeKeys.map((key) => (
@@ -1122,9 +1169,11 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
               else requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.front .back')?.focus({ preventScroll: true }))
             }}
           />
+          <BatchBar batch={batch} />
         </div>
         <div
           className="list"
+          inert={batch.running}
           id="mail-results"
           ref={list}
           onPointerMove={(e) => {
@@ -1192,6 +1241,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           )}
           {rows.map((item, i) => (
             <MailRow
+              {...batch.row(item)}
               key={id + '/' + item.id}
               item={item}
               view={view}
@@ -1356,6 +1406,15 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
                   <Mail />
                   标为未读
                 </button>
+                {emailAddress.test(message.email) && message.email.toLowerCase() !== box.email.toLowerCase() && (
+                  <button onClick={() => {
+                    setMenu(undefined)
+                    setBook({ initial: { name: message.from, email: message.email } })
+                  }}>
+                    <BookUser /><span>{box.contacts?.some(c => c.email.toLowerCase() === message.email.toLowerCase())
+                      ? '编辑联系人' : '添加到通讯录'}</span>
+                  </button>
+                )}
                 {box.remote && !message.localSent && <>
                   <button onClick={() => setMenu({ type: 'move', anchor: panel.anchor })}>
                     <FolderInput /><span>移至文件夹</span>
@@ -1405,6 +1464,21 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
             : <>这封邮件及其附件将从 <bdi>{box.email}</bdi> 的回收站中永久删除。此操作无法撤销。</>}
         </PanelConfirmation>
       )}
+      {book && <AddressBook key={id} box={box} selecting={!!writing} initial={book.initial}
+        onClose={() => setBook(undefined)}
+        onChange={contacts => edit({ ...box, contacts })}
+        onWrite={email => {
+          setBook(undefined)
+          if (!writing) {
+            if (batch.active) batch.exit()
+            return startDraft('new', email)
+          }
+          const included = [writing.to, writing.cc, writing.bcc].some(group =>
+            group?.split(divider).some(value => value.trim().toLowerCase() === email.toLowerCase()))
+          if (included) return setNotice({ text: '此联系人已在收件人中' })
+          changeDraft({ ...writing, to: [writing.to.trim(), email].filter(Boolean).join(', '), date: Date.now() })
+        }}
+      />}
       {settings && (
         <Settings
           key={box.id}
@@ -1532,8 +1606,18 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
             onFocus={() => setFocusedToast(toast)}
             onBlur={() => setFocusedToast(undefined)}
           >
-            <CheckCircle2 size={16} aria-hidden />
+            {toast.incoming ? <Mail size={16} aria-hidden /> : <CheckCircle2 size={16} aria-hidden />}
             <span>{toast.text}</span>
+            {toast.incoming && !writing && !batch.active && (
+              <button disabled={busy} onClick={() => {
+                const item = toast.incoming?.length === 1
+                  ? box.messages.find(m => m.id === toast.incoming![0] && m.folder === 'inbox') : undefined
+                setNotice(undefined)
+                navigate({ ...start, view: 'inbox', searchScope: undefined, selected: item?.id })
+                if (item?.loaded === false && !offline) void web.read(item)
+                else if (item?.unread && !offline) void web.flag(item, 'unread', false)
+              }}>查看</button>
+            )}
             {toast.resumeId && (
               <button
                 onClick={() => {

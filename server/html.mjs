@@ -36,6 +36,37 @@ function webUrl(input, image = false) {
       !parsed.username && !parsed.password) return parsed.href
 }
 
+// The editor only sends an optional, constrained alternative to the text body.
+// Never let a supplied URL cause a network or filesystem read during delivery.
+export function outgoingHtml(input, files = []) {
+  if (typeof input !== 'string' || !input || input.length > 1_000_000) return {}
+  const inline = new Set()
+  const html = sanitizeHtml(input, {
+    allowedTags: ['div','p','br','strong','b','em','i','u','s','ul','ol','li','blockquote','a','img'],
+    allowedAttributes: { a: ['href'], img: ['src', 'alt'] },
+    allowedSchemesByTag: { a: ['http','https'], img: ['cid'] },
+    allowProtocolRelative: false, nestingLimit: 50,
+    nonTextTags: ['head','script','style','iframe','object','template','svg','math','noscript','textarea'],
+    transformTags: {
+      a(tagName, attrs) {
+        const href = webUrl(attrs.href)
+        return { tagName, attribs: href && /^https?:\/\//.test(href) ? { href } : {} }
+      },
+      img(tagName, attrs) {
+        const match = /^cid:aeris-(0|[1-9]\d?)@inline$/.exec(attrs.src || '')
+        const index = match ? Number(match[1]) : -1
+        if (!/^image\/(?:png|jpeg|gif|webp)$/i.test(files[index]?.type)) return { tagName, attribs: {} }
+        inline.add(index)
+        return { tagName, attribs: { src: attrs.src, alt: (attrs.alt || '').slice(0, 500) } }
+      },
+    },
+    exclusiveFilter: frame => frame.tag === 'img' && !frame.attribs.src,
+  }).trim()
+  return { html: html || undefined, parts: files.map((f, i) => ({
+    contentType: f.type, ...(inline.has(i) && { cid: 'aeris-' + i + '@inline' }),
+  })) }
+}
+
 // Output contains no active URLs. Keep just the information needed to restore
 // links as user actions, and to associate a CID with this message's own File.
 export function prepareHtml(source, attachments = []) {

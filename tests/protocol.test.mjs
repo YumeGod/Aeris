@@ -470,3 +470,18 @@ test('duplicate Sent copies are skipped, failed APPEND warns and SMTP timeouts r
   state.smtp.sendMail = fail('EENVELOPE')
   await assert.rejects(mail.send(draft), { code: 'REJECTED' })
 })
+
+test('空收件箱可建立提醒基线，后续 STATUS 不下载邮件、切换文件夹或改动标记', async t => {
+  const state = fixture(t)
+  state.imap.mailboxOpen = async path => ({ exists: 0, uidValidity: path === 'INBOX' ? 23n : 31n, uidNext: 8 })
+  state.imap.status = async (path, fields) => {
+    assert.equal(path, 'INBOX')
+    assert.deepEqual(fields, { uidValidity: true, uidNext: true })
+    return { uidValidity: 23n, uidNext: 9 }
+  }
+  const mail = await state.open()
+  assert.equal((await mail.sync(50)).inboxCursor, '23:8')
+  state.connections[0].mailboxOpen = () => assert.fail('unexpected SELECT')
+  assert.deepEqual(await mail.inboxStatus(), { inboxCursor: '23:9' })
+  assert.deepEqual(state.flags, [])
+})

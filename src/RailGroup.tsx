@@ -2,33 +2,10 @@ import { useId, useImperativeHandle, useLayoutEffect, useRef, useSyncExternalSto
 import { ChevronRight } from 'lucide-react'
 import { revealNewFolder } from './listLayout'
 import { moveGroup } from './railMotion'
+import { railDisclosure } from './railDisclosure'
 
+export { railDisclosure }
 export type RailGroupHandle = { reveal: (value: string) => void }
-
-// The rail and its compact menu share a preference, not their scroll positions.
-export function railDisclosure(account: string, group: 'folders' | 'tags') {
-  const key = 'aeris-rail:' + account + ':' + group
-  let open = true
-  try { open = localStorage.getItem(key) !== 'closed' } catch { /* Optional preference. */ }
-  const listeners = new Set<() => void>()
-  return {
-    title: group === 'folders' ? '文件夹' : '标签',
-    read: () => open,
-    subscribe(update: () => void) {
-      listeners.add(update)
-      return () => { listeners.delete(update) }
-    },
-    change(next: boolean) {
-      if (open === next) return
-      open = next
-      try {
-        if (next) localStorage.removeItem(key)
-        else localStorage.setItem(key, 'closed')
-      } catch { /* A blocked storage API must not disable the controls. */ }
-      for (const notify of listeners) notify()
-    },
-  }
-}
 
 export function RailGroup({ disclosure, count, current, manage, children, ref }: {
   disclosure: ReturnType<typeof railDisclosure>
@@ -59,11 +36,11 @@ export function RailGroup({ disclosure, count, current, manage, children, ref }:
       // The compact menu closes to open its editor. Reveal the new entry
       // next time it opens, without scrolling a hidden desktop rail.
       if (!el.offsetWidth || el.parentElement?.closest('[inert]')) {
-        change(true)
+        disclosure.reveal()
         return
       }
       requested.current = value
-      if (!read()) change(true)
+      if (!read()) disclosure.reveal()
       else if (!run.current) settled()
     },
   }))

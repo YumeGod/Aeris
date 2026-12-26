@@ -1,0 +1,106 @@
+/* The toolbar borrows the existing heading's footprint and lens, so neither
+   the list nor the current scroll anchor moves when selection begins. */
+.mail .heading .batch-toggle {
+  flex: none;
+  transition: color var(--quick), opacity var(--quick), scale var(--smooth) var(--spring),
+    visibility 0s, translate var(--smooth) var(--ease-out);
+}
+/* In a compact header the two buttons after selection (search and filter)
+   fade out. Slide the same trigger to the free end of the search field. */
+.mail[data-searching=true] .heading .batch-toggle {
+  translate: var(--batch-search-shift, 0);
+}
+.mail .heading .batch-button:is(:hover, :focus-visible, [aria-pressed=true]):enabled {
+  color: var(--focus);
+}
+.mail .heading .batch-button:disabled {
+  opacity: .42;
+  cursor: default;
+}
+.mail .heading .batch-button:enabled:active { scale: .982; }
+.mail .pile[data-batch] .heading > :is(h2, .actions, .search-lane, .batch-toggle) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: 0s, 0s, var(--quick);
+}
+.mail .heading .batch-bar {
+  position: absolute;
+  inset: 0 12px;
+  --batch-gap: clamp(3px, .7cqw, 14px);
+  color: var(--title);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mail .batch-options,
+.mail .batch-progress {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--batch-gap);
+  transition: opacity var(--quick) var(--ease-out);
+}
+.mail .batch-options[data-waiting=true] { opacity: 0; }
+.mail .batch-bar[data-leaving=true] {
+  pointer-events: none;
+  opacity: 0;
+}
+.mail .batch-bar .batch-button {
+  width: 42px;
+  height: 42px;
+}
+.mail .batch-bar .batch-count,
+.mail .batch-bar .batch-progress span {
+  flex: auto;
+  font-weight: 560;
+}
+.mail .batch-bar .batch-progress {
+  padding-inline-start: 10px;
+  animation: tool-in var(--quick) var(--ease-out);
+}
+.mail .batch-bar .batch-stop {
+  width: auto;
+  padding-inline: 14px;
+  font-size: 14px;
+}
+.mail .batch-bar .batch-close { margin-left: 12px; }
+.mail .batch-bar .batch-trash:enabled:is(:hover, :focus-visible) { color: #ae2e4f; }
+.mail[data-night=true] .batch-bar .batch-trash:enabled:is(:hover, :focus-visible) { color: #ffc6cf; }
+
+@container (min-width:686px) and (max-width:795px) {
+  .mail[data-spread=no] .pile .heading:has(.batch-toggle) {
+    gap: 6px;
+    padding-inline: 6px;
+  }
+  .mail[data-spread=no] .heading:has(.batch-toggle) .actions { gap: 5px; }
+  .mail[data-spread=no] .heading:has(.batch-toggle) .search-lane { width: 162px; }
+}
+.mail[data-spread=yes] .pile .heading:has(.batch-toggle) {
+  column-gap: 0;
+  --batch-search-shift: 200%;
+}
+.mail[data-spread=yes] .heading:has(.batch-toggle) .search-lane { right: 38px; }
+@container (max-width:685px) {
+  .mail .pile .heading:has(.batch-toggle) {
+    column-gap: 0;
+    --batch-search-shift: 200%;
+  }
+  .mail .heading:has(.batch-toggle) .search-lane { right: 46px; }
+  .mail .heading .batch-bar { inset-inline: 0; --batch-gap: 0; }
+  .mail .heading .batch-bar .batch-close { margin-left: 0; }
+  .mail .heading .batch-bar .batch-stop { min-width: 62px; }
+  .mail .heading .batch-bar .batch-count { text-align: center; min-width: 32px; }
+}
+@container (max-width:462px) {
+  .mail .heading .batch-count span { display: none; }
+  .mail .heading .batch-bar .batch-button { width: min(11cqw, 42px); }
+}
+@container (max-width:385px) {
+  .mail .pile .heading:has(.batch-toggle) { padding-inline: 4px; }
+  .mail .pile .heading:has(.batch-toggle) .ico { width: 10.1cqw; }
+  .mail .heading .batch-button svg { width: 18px; height: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mail .heading .batch-button:enabled:active { scale: 1; }
+}

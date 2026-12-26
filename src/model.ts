@@ -23,7 +23,19 @@ export interface MailFolder {
   hasChildren?: boolean
 }
 export type View = Folder | 'drafts' | 'starred' | `tag:${string}`
+export interface Contact {
+  id: string
+  name: string
+  email: string
+  note?: string
+}
 export interface Preferences {
+  signature?: string
+  signatureReplies?: boolean
+  notifications?: 'off' | 'inbox' | 'desktop'
+  notificationPreview?: boolean
+  readingFormat?: 'html' | 'plain'
+  externalImages?: boolean
   theme: Theme
   fontSize: number // pixels, 14 to 22
   density: 'comfortable' | 'compact'
@@ -97,6 +109,7 @@ export interface Message {
   files: File[]
 }
 export interface Draft {
+  html?: string
   inReplyTo?: string
   id: string
   mode: 'new' | 'reply' | 'replyAll' | 'forward'
@@ -116,6 +129,7 @@ export interface Tag {
   color: string
 }
 export interface Mailbox {
+  contacts?: Contact[]
   folders?: MailFolder[]
   skippedFolders?: string[]
   remote?: MailProfile

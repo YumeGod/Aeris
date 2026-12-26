@@ -351,7 +351,7 @@ function Letter({ msg, box, onMailto, ...state }: { msg: Message; box: Mailbox; 
         <>
           <div className="copytext">
             {msg.partial && <small role="status" className="remote-empty remote-preview">{msg.partial}</small>}
-            {msg.html ? <HtmlMessage key={msg.id} message={msg} onMailto={onMailto} /> : msg.body.trim() ? (
+            {msg.html ? <HtmlMessage key={msg.id} message={msg} prefs={box.prefs} onMailto={onMailto} /> : msg.body.trim() ? (
               <p dir="auto" className="remote-body">
                 {msg.body}
               </p>

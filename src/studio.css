@@ -13,7 +13,7 @@
 .mail .bottom .move {
   border-radius: 22px;
 }
-.mail.optical .heading :is(.mail-connection,.filter-icon,.search-icon,.cancel-search),
+.mail.optical .heading :is(.mail-connection,.batch-button,.filter-icon,.search-icon,.cancel-search),
 .mail.optical .heading .find .erase:hover,
 .mail.optical .list .row button.row-file:is(:hover, :focus-visible),
 .mail.optical .row .row-actions .ico:hover,
@@ -36,6 +36,9 @@
 .mail .nav-tags {
   /* The phone dock uses the same buttons in a single horizontal row. */
   display: contents;
+}
+@container (max-width:425px) {
+  .mail .dock .theme { display: none; }
 }
 @container (max-width:685px) {
   .mail .dock :is(.nav-junk, .nav-trash, .nav-sent, .nav-drafts) {
@@ -555,12 +558,12 @@
       inset 0 1px 1px #fff7,
       0 0 0 1px #ffffff61;
   }
-  /* The two utility buttons round the corner without changing flex direction. */
+  /* The utility buttons round the corner without changing flex direction. */
   .mail .utilities {
     position: relative;
     display: block;
     flex: none;
-    height: calc(2 * var(--btn) + var(--dock-gap));
+    height: calc(3 * var(--btn) + 2 * var(--dock-gap));
     transition:
       height var(--fold),
       margin var(--fold);
@@ -580,6 +583,9 @@
       scale var(--smooth) var(--spring);
   }
   .mail .dock .utilities .theme {
+    bottom: calc(2 * (var(--btn) + var(--dock-gap)));
+  }
+  .mail .dock .utilities .contacts-button {
     bottom: calc(var(--btn) + var(--dock-gap));
   }
   .mail[data-spread='no'] .utilities {
@@ -593,6 +599,9 @@
     height: 37px;
   }
   .mail[data-spread='no'] .utilities .preferences {
+    left: 88px;
+  }
+  .mail[data-spread='no'] .utilities .contacts-button {
     left: 46px;
   }
   .mail .dock .account {
@@ -715,7 +724,7 @@
   .mail .pile:not([data-folding]) .row :is(.tease, .row-tag) {
     transition: opacity var(--fold-lead) ease-in-out;
   }
-  .mail[data-arranging] .pile:not([data-folding]) .heading :is(.actions, .search-lane),
+  .mail[data-arranging] .pile:not([data-folding]) .heading :is(.actions, .search-lane, .batch-toggle),
   .mail[data-arranging] .pile:not([data-folding]) .list .row :is(.row-file, .row-tag, .row-actions, .row-action-toggle, .tease, .row-star, time),
   .mail[data-arranging] .pile .list .row .open-message::after {
     opacity: 0;

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="416" viewBox="0 0 960 416">
+  <defs>
+    <linearGradient id="desk" x2=".9" y2=".7">
+      <stop stop-color="#e1e6e8"/><stop offset="1" stop-color="#9fb3c3"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".23" y2="1">
+      <stop stop-color="#9bbad1"/><stop offset="1" stop-color="#3a5c7e"/>
+    </linearGradient>
+    <linearGradient id="spine">
+      <stop stop-opacity=".16"/><stop offset=".48" stop-color="#fff" stop-opacity=".24"/>
+      <stop offset=".84" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity=".1"/>
+    </linearGradient>
+    <filter id="shadow" x="-.3" y="-.2" width="1.7" height="1.6">
+      <feDropShadow dy="14" dx="8" stdDeviation="10" flood-color="#304563" flood-opacity=".36"/>
+    </filter>
+    <g id="title" font-family="serif" fill="currentColor">
+      <text x="36" y="64" font-size="25" letter-spacing="7">潮汐来信</text>
+      <text x="37" y="86" font-size="8" letter-spacing="2">LETTERS FROM THE TIDE</text>
+      <circle cx="159" cy="143" r="24" opacity=".64"/>
+      <path d="M0 186 Q75 146 138 183 T215 173 V289 H0Z" opacity=".32"/>
+      <path d="M0 212 Q79 242 138 207 T215 200 V289 H0Z" opacity=".48"/>
+      <path d="M0 244 Q66 210 131 241 T215 235 V289 H0Z" opacity=".6"/>
+      <rect width="12" height="289" fill="url(#spine)"/>
+    </g>
+  </defs>
+  <rect width="960" height="416" fill="url(#desk)"/>
+  <path d="M165 0H393L126 416H0V275ZM435 0H753L486 416H168Z" fill="#fff" opacity=".26"/>
+  <g transform="translate(209 67) rotate(-6)" filter="url(#shadow)">
+    <rect width="215" height="296" rx="4" fill="#d3cfc7"/><rect width="215" height="289" rx="2" fill="#fcf9ef"/>
+    <use href="#title" color="#395877"/>
+  </g>
+  <g transform="translate(526 42) rotate(6)" filter="url(#shadow)">
+    <rect width="215" height="296" rx="4" fill="#d3d7dc"/><rect width="215" height="289" rx="2" fill="url(#blue)"/>
+    <use href="#title" color="#f2f5ef"/>
+  </g>
+</svg>

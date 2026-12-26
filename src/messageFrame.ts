@@ -1,7 +1,17 @@
-import type { Message } from './model'
+import type { Message, Preferences } from './model'
+
+export const readerWithImages = '/mail-body.html?images=1'
+
+// No document at all in plain mode. Restrict the shell's CSP to embedded
+// media unless this particular message can actually display remote images.
+export function readerSource(message: Pick<Message, 'html' | 'folder' | 'hasRemoteImages'>,
+  prefs: Pick<Preferences, 'readingFormat' | 'externalImages'>) {
+  if (!message.html || prefs.readingFormat === 'plain') return
+  const external = message.hasRemoteImages && message.folder !== 'junk' && prefs.externalImages !== false
+  return external ? readerWithImages : '/mail-body.html'
+}
 
 export type MailAction =
-  | { type: 'images' }
   | { type: 'link'; url: URL }
   | { type: 'write'; address: string }
 
@@ -42,13 +52,16 @@ export function imageSource(
 export function mountBody(
   frame: HTMLIFrameElement, body: HTMLElement, html: string, files: Message['files'],
   external: boolean, request: (intent: MailAction) => void,
+  previewImages?: Readonly<Record<string, string>>,
 ) {
   const doc = body.ownerDocument
   const template = doc.createElement('template')
   template.innerHTML = html
   const objects = new Map<File, string>()
   for (const img of template.content.querySelectorAll('img')) {
-    const source = imageSource(img.dataset, files, external, objects)
+    const resolved = imageSource(img.dataset, files, external, objects)
+    // The disposable demo never contacts a third-party image host.
+    const source = previewImages && resolved?.startsWith('https:') ? previewImages[resolved] : resolved
     const placeholder = (failed = false) => {
       if (!img.alt) img.remove()
       else {

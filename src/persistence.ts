@@ -73,7 +73,7 @@ export function vaultUsage(box: Mailbox, draft?: Draft) {
   const revision = revisions.get(box.id)
   const drafts = draft ? [draft, ...box.drafts.filter(d => d.id !== draft.id)] : box.drafts
   const bytes = snapshotBytes(box.id, box.email, revision?.version ?? 0, {
-    drafts, prefs: box.prefs, tags: box.tags, labels: [...(revision?.labels.values() ?? [])],
+    drafts, prefs: box.prefs, contacts: box.contacts, tags: box.tags, labels: [...(revision?.labels.values() ?? [])],
   })
   return { bytes, limit: vaultLimit }
 }
@@ -82,7 +82,7 @@ function hydrate(box: Mailbox, data: VaultData, labels: Map<string, Label>): Mai
   const { wallpaper, ...prefs } = data.prefs
   return {
     ...box, prefs: { ...prefs, wallpaper: wallpaper && restoreFile(wallpaper) },
-    tags: data.tags, drafts: data.drafts.map(restoreDraft),
+    contacts: data.contacts, tags: data.tags, drafts: data.drafts.map(restoreDraft),
     messages: box.messages.map(m => {
       const label = labels.get(m.id)
       return { ...m, tags: label?.tags ?? [], previousFolder: label?.previousFolder }
@@ -184,6 +184,8 @@ export function consumeSave(box: Mailbox, current = box) {
 }
 
 function checkCapacity(box: Mailbox, version: number, data: Parameters<typeof snapshotBytes>[3]) {
+  if ((data.contacts?.length ?? 0) > 1000)
+    throw new MailError('通讯录最多保存 1000 位联系人。', 'TOO_LARGE')
   if (data.drafts.length > 500)
     throw new MailError('草稿箱最多保存 500 封，请先清理不再需要的草稿。', 'TOO_LARGE')
   if (snapshotBytes(box.id, box.email, version, data) > vaultLimit)
@@ -237,7 +239,7 @@ async function write(revision: Revision, box: Mailbox, explicit: boolean) {
   const prior = revision.previous
   const labels = new Map(revision.labels)
   const retired = new Set(revision.retired)
-  let changed = prior.tags !== box.tags || prior.drafts !== box.drafts || prior.prefs !== box.prefs
+  let changed = prior.contacts !== box.contacts || prior.tags !== box.tags || prior.drafts !== box.drafts || prior.prefs !== box.prefs
   for (const message of box.messages) {
     // A queued save can still refer to the snapshot before the operation.
     retired.delete(message.id)
@@ -261,10 +263,10 @@ async function write(revision: Revision, box: Mailbox, explicit: boolean) {
   if (changed) {
     const rows = [...labels.values()].slice(-10000)
     // Reject over-budget files before reading a single byte from disk.
-    checkCapacity(box, revision.version, { tags: box.tags, labels: rows, prefs: box.prefs, drafts: box.drafts })
+    checkCapacity(box, revision.version, { contacts: box.contacts, tags: box.tags, labels: rows, prefs: box.prefs, drafts: box.drafts })
     const { wallpaper, ...prefs } = box.prefs
     const data: VaultData = {
-      tags: box.tags, labels: rows,
+      contacts: box.contacts, tags: box.tags, labels: rows,
       prefs: { ...prefs, wallpaper: wallpaper && await storeFile(wallpaper) },
       drafts: await Promise.all(box.drafts.map(storeDraft)),
     }

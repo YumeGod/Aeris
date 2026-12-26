@@ -3,6 +3,7 @@ import { customFolder, validFolder } from './folders.mjs'
 import { randomBytes, createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import ipaddr from 'ipaddr.js'
+import { outgoingHtml, prepareHtml } from './html.mjs'
 import { connectMailbox, validMessageId } from './mail.mjs'
 import { createOAuth } from './oauth.mjs'
 import { createAccounts, loginOptions } from './accounts.mjs'
@@ -46,11 +47,12 @@ async function endpoints({ email, name, imapHost, smtpHost, imapPort, smtpPort }
 }
 
 function validatedDraft(draft) {
-  const { subject, body, inReplyTo, requestId, files } = draft ?? {}
+  const { subject, body, html, inReplyTo, requestId, files } = draft ?? {}
   const groups = groupedRecipients(draft ?? {})
   assert(groups, '请检查收件地址，密送请单独填写，合计最多 100 人。')
   assert(typeof subject === 'string' && (!subject || field(subject, 998)), '主题不能包含换行或超过 998 字符。')
   assert(typeof body === 'string' && Buffer.byteLength(body) <= 2 * 1024 ** 2, '正文超过 2 MB。')
+  assert(html === undefined || typeof html === 'string' && html.length <= 1_000_000, '富文本过长，请缩短后重试。')
   assert(field(requestId, 150) && /^[a-z0-9:-]+$/i.test(requestId))
   assert(inReplyTo === undefined || field(inReplyTo, 998) && /^<[^<>\s]+>$/.test(inReplyTo))
   assert(Array.isArray(files) && files.length <= 100, '每封邮件最多可添加 100 个附件。')
@@ -64,7 +66,7 @@ function validatedDraft(draft) {
     assert(bytes <= 20 * 1024 ** 2, '附件总大小不能超过 20 MB。')
     return { name, base64, type: /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream' }
   })
-  return { ...groups, subject, body, requestId, inReplyTo, files: attachments }
+  return { ...groups, subject, body, ...(html && { html }), requestId, inReplyTo, files: attachments }
 }
 
 async function parse(req, max) {
@@ -252,7 +254,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
           req.headers['x-aeris'] !== '1' || req.headers['content-type']?.split(';')[0] !== 'application/json')
         throw error('请求来源不正确。', 403)
       if (managed && op === 'connect') throw error('请使用账号密码登录或绑定已有邮箱。', 403)
-      assert((managed && (accountOp || accountActions.includes(op))) || ['connect', 'status', 'disconnect', 'sync', 'folders', 'read', 'search', 'mutate', 'send', 'oauth/start', 'oauth/finish', 'bootstrap', 'vault/read', 'vault/save', 'logout'].includes(op))
+      assert((managed && (accountOp || accountActions.includes(op))) || ['connect', 'status', 'disconnect', 'sync', 'inbox-status', 'folders', 'read', 'search', 'mutate', 'send', 'oauth/start', 'oauth/finish', 'bootstrap', 'vault/read', 'vault/save', 'logout'].includes(op))
       prune()
       const prefix = secure ? '__Host-aeris=' : 'aeris_' + port + '='
       const flowPrefix = secure ? '__Host-aeris-flow=' : 'aeris_flow_' + port + '='
@@ -389,7 +391,9 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
         return reply(res, 200, { connected: false })
       }
       if (!entry || data.email?.toLowerCase?.() !== entry.email) throw expired()
-      entry.last = Date.now()
+      // A background notification check must not keep an idle session alive.
+      if (op !== 'inbox-status') entry.last = Date.now()
+      if (hosted && op === 'inbox-status') allowRequest('inbox-status/' + id, 30)
       if (privateActions.includes(op)) allowRequest('password/' + id, 6)
       if (op === 'vault/read' || op === 'vault/save') {
         if (!hosted) throw error('未启用账户存储。', 404)
@@ -470,6 +474,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
           res.setHeader('Set-Cookie', prefix + key + attributes)
           return { changed: true }
         }
+        if (op === 'inbox-status') return entry.mail.inboxStatus()
         if (op === 'sync') {
           assert(Number.isInteger(data.limit) && data.limit >= 1 && data.limit <= 500)
           assert(data.focus === undefined || customFolder(data.focus))
@@ -488,7 +493,18 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
         }
         if (op === 'send') {
           sending.set(id, (sending.get(id) ?? 0) + 1)
-          try { return await deliver(entry, data.draft, hosted?.vault, id) }
+          try {
+            const result = await deliver(entry, data.draft, hosted?.vault, id)
+            // Keep the formatted copy out of the idempotency log. Rendering the
+            // local Sent row must never turn SMTP success into a retry.
+            if (data.draft.html) {
+              try {
+                const { html, parts } = outgoingHtml(data.draft.html, data.draft.files)
+                return { ...result, ...prepareHtml(html, parts) }
+              } catch { /* The text alternative is still available. */ }
+            }
+            return result
+          }
           finally {
             const remaining = sending.get(id) - 1
             if (remaining) sending.set(id, remaining)

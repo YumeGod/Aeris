@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { address } from './delivery.mjs'
 import { validClient } from './oauth.mjs'
 import { restoreVaultFiles } from './vault-files.mjs'
 
@@ -54,6 +55,9 @@ const percent = z.number().min(0).max(100)
 const preferences = z.strictObject({
   theme: z.enum(['light','dark','system']), background: z.enum(['glow','aurora','mist','dusk','plain','wallpaper']),
   fontSize: z.number().min(12).max(24), density: z.enum(['comfortable','compact']), rain: z.boolean(),
+  signature: z.string().max(2000).optional(), signatureReplies: z.boolean().optional(),
+  readingFormat: z.enum(['html','plain']).optional(), externalImages: z.boolean().optional(),
+  notifications: z.enum(['off','inbox','desktop']).optional(), notificationPreview: z.boolean().optional(),
   transparency: percent, blur: percent, wallpaper: file.optional(),
 })
 const schema = z.strictObject({
@@ -61,13 +65,18 @@ const schema = z.strictObject({
     preferences.extend({ glassVersion: z.undefined().optional() }),
     preferences.extend({ glassVersion: z.literal(2), waveStrength: percent, highlightStrength: percent }),
   ]),
+  contacts: z.array(z.strictObject({
+    id, name: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/),
+    email: z.string().refine(address), note: z.string().max(200).regex(/^[^\x00-\x1f\x7f]*$/).optional(),
+  })).max(1000).refine(rows => new Set(rows.map(c => c.id)).size === rows.length &&
+    new Set(rows.map(c => c.email.toLowerCase())).size === rows.length).optional(),
   tags: z.array(z.strictObject({ id, name: z.string().max(100), color: z.string().regex(/^#[a-f\d]{6}$/i) })).max(300),
   labels: z.array(z.strictObject({ id, tags: z.array(id).max(300), previousFolder: z.union([z.enum(['inbox','sent','archive','junk']), z.string().regex(/^custom-[a-f0-9]{24}$/)]).optional() })).max(10000),
   drafts: z.array(z.strictObject({
     id, mode: z.enum(['reply','replyAll','new','forward']), threadId: z.string().max(1500).optional(),
     inReplyTo: z.string().max(1000).optional(), originalId: id.optional(),
     to: z.string().max(50000), cc: z.string().max(50000).optional(), bcc: z.string().max(50000).optional(),
-    subject: z.string().max(4096), body: z.string().max(2 * 1024 ** 2),
+    html: z.string().max(1_000_000).optional(), subject: z.string().max(4096), body: z.string().max(2 * 1024 ** 2),
     files: z.array(file).max(100), date: z.number().int().nonnegative(),
   })).max(500),
 })

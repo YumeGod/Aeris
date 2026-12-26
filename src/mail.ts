@@ -108,8 +108,13 @@ export function patchMessage(box: Mailbox, id: string, patch: Partial<Message>):
 
 export function moveTo(box: Mailbox, m: Message, folder: Folder): Mailbox {
   if (m.folder === folder) return box
+  return { ...box, messages: box.messages.map(row => row.id === m.id ? movedMessage(row, folder) : row) }
+}
+
+export function movedMessage(m: Message, folder: Folder): Message {
+  if (m.folder === folder) return m
   const previousFolder = (folder === 'trash' || folder === 'junk') && m.folder !== 'trash' ? m.folder : undefined
-  return patchMessage(box, m.id, { folder, previousFolder, ...(m.bcc && folder !== 'sent' && { bcc: undefined }) })
+  return { ...m, folder, previousFolder, ...(m.bcc && folder !== 'sent' && { bcc: undefined }) }
 }
 
 // A separately saved draft belongs to the user, even if its source is gone.
@@ -128,6 +133,7 @@ export function newDraft(box: Mailbox, mode: Draft['mode'], original?: Message):
   let subject = original?.subject ?? ''
   if (reply && !/^(回复|Re)[:：]/i.test(subject)) subject = '回复：' + subject
   if (forward) subject = '转发：' + subject
+  const signature = (mode === 'new' || box.prefs?.signatureReplies) && box.prefs?.signature?.trim()
   const body = forward
     ? [
         '',
@@ -146,7 +152,7 @@ export function newDraft(box: Mailbox, mode: Draft['mode'], original?: Message):
     date: Date.now(),
     ...(mode === 'replyAll' && original ? replyAllRecipients(original, box.email) : { to }),
     subject,
-    body,
+    body: signature ? '\n\n' + signature + body : body,
     files: forward ? [...forward.files] : [],
     originalId: original?.id,
     ...(reply && reply.internetId ? { inReplyTo: reply.internetId } : {}),

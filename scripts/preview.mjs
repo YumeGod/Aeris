@@ -95,7 +95,11 @@ export async function buildPreview(directory) {
   await build({
     root: fileURLToPath(new URL('../', import.meta.url)),
     configFile: false, envFile: false, logLevel: 'error',
-    define: { 'import.meta.env.AERIS_LOCAL_PREVIEW': JSON.stringify(sample) },
+    define: { 'import.meta.env.AERIS_LOCAL_PREVIEW': JSON.stringify({
+      ...sample,
+      images: { 'https://images.example.test/covers.jpg': 'data:image/svg+xml;base64,' +
+        readFileSync(new URL('./preview-covers.svg', import.meta.url)).toString('base64') },
+    }) },
     build: { outDir: join(directory, 'dist'), emptyOutDir: false },
   })
 }

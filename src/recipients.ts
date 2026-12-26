@@ -30,8 +30,14 @@ export interface Contact {
 
 // Outgoing mail often has only an address. Prefer the display name and portrait
 // from incoming mail, while keeping the most recent conversation first.
-export function addressBook(messages: Mailbox['messages'], owner: string) {
+export function addressBook(messages: Mailbox['messages'], owner: string, saved: Mailbox['contacts'] = []) {
   const contacts = new Map<string, Contact>()
+  // Explicit entries take priority, including a deliberately saved self-address.
+  // Do not pass private notes or contact IDs to the recipient picker.
+  for (const { email, name } of saved) {
+    const key = email.toLowerCase()
+    if (emailAddress.test(email) && !contacts.has(key)) contacts.set(key, { email, name, avatar: -1 })
+  }
   function add(email: string, name = '', avatar = -1) {
     const key = email.toLowerCase()
     if (key === owner.toLowerCase() || !emailAddress.test(email)) return

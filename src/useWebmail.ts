@@ -1,3 +1,4 @@
+import { arrivalText, desktopAvailable, incomingMail, showDesktop } from './incoming'
 import { changedFolders, type FolderAction, type FolderResult } from './folderChanges'
 import { useEffect, useRef, useState } from 'react'
 import { isCustom, moveTo, patchMessage, withoutMessage, type Session } from './mail'
@@ -19,7 +20,8 @@ type State = {
 }
 export const errorText = (error: unknown) => error instanceof Error ? error.message : '连接失败，请稍后重试。'
 
-export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: string) => void, session: Session) {
+export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: string) => void, session: Session,
+  arrival: (ids: string[]) => void) {
   const { box, edit, get } = store
   const { id } = box
   const [states, setStates] = useState<Record<string, State>>({})
@@ -30,6 +32,8 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
   const state = states[id] ?? {}
   const queues = useRef(new Map<string, Promise<unknown>>())
   const syncing = useRef(new Set<string>())
+  const cursors = useRef(new Map<string, string>())
+  const desktop = useRef<Notification | undefined>(undefined)
   const lastRead = useRef(new Map<string, string>())
   function update(account: string, changes: State) {
     setStates(old => ({ ...old, [account]: { ...old[account], ...changes } }))
@@ -81,12 +85,28 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
           throw error
         })
         const latest = get(id)
+        let announced = false
         if (latest) {
           const next = mergeSnapshot(latest, snapshot, limit, active.current === id ? hits.current : undefined)
           edit(applyLabels(next, latest))
+          const previous = cursors.current.get(id)
+          if (snapshot.inboxCursor) cursors.current.set(id, snapshot.inboxCursor)
+          else cursors.current.delete(id)
+          if (active.current === id && snapshot.inboxCursor) {
+            const incoming = incomingMail(previous, latest, snapshot)
+            const text = arrivalText(latest.prefs, incoming)
+            if (text) {
+              if (latest.prefs.notifications === 'desktop' && document.hidden) {
+                desktop.current?.close()
+                desktop.current = showDesktop(text, id, snapshot.inboxCursor)
+              }
+              if (!desktop.current || !document.hidden) arrival(incoming.map(m => m.id))
+              announced = true
+            }
+          }
         }
         update(id, { connected: true, error: undefined })
-        if (!silent && active.current === id) notify(more ? '已载入更早的邮件' : '邮件已同步')
+        if (!announced && !silent && active.current === id) notify(more ? '已载入更早的邮件' : '邮件已同步')
       })
     } catch (e) {
       update(id, { error: errorText(e) })
@@ -121,10 +141,43 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
     }
   }, [id])
 
+  // STATUS returns only UIDVALIDITY and UIDNEXT. No repeated full-folder
+  // reads when idle, no second check while a mail operation is in flight.
+  const mode = box.prefs.notifications ?? 'inbox'
+  useEffect(() => {
+    if (!state.connected || store.expired || mode === 'off') return
+    const controller = new AbortController()
+    let checking = false
+    async function poll() {
+      if (checking || !navigator.onLine || sendLock.current || queues.current.has(id) ||
+          (document.hidden && (mode !== 'desktop' || !desktopAvailable()))) return
+      const cursor = cursors.current.get(id)
+      if (!cursor) return
+      checking = true
+      try {
+        const status = await request<Pick<Snapshot, 'inboxCursor'>>(box, 'inbox-status', {}, controller.signal)
+        if (!controller.signal.aborted && active.current === id && cursor === cursors.current.get(id) &&
+            status.inboxCursor && cursor !== status.inboxCursor) void sync(false, true)
+      } catch (error) {
+        // The existing full refresh handles temporary connection errors.
+        if (!controller.signal.aborted && error instanceof MailError && error.code === 'DISCONNECTED')
+          update(id, { connected: false })
+      } finally { checking = false }
+    }
+    const timer = window.setInterval(poll, 20_000)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      desktop.current?.close()
+      desktop.current = undefined
+    }
+  }, [id, mode, store.expired, state.connected])
+
   async function disconnect() {
     await enqueue(async current => {
       await store.settle()
       await request(current, 'disconnect')
+      cursors.current.delete(id)
       if (!runtime.hosted) update(id, { connected: false, error: undefined })
     })
   }
@@ -133,7 +186,7 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
     await store.remove(id)
     lastRead.current.delete(id)
   }
-  async function flag(item: Message, key: 'starred' | 'unread', value: boolean) {
+  async function flag(item: Message, key: 'starred' | 'unread', value: boolean, silent = false) {
     const local = item.localSent
     const apply = () => {
       const latest = get(id)
@@ -145,7 +198,13 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
         await request(current, 'mutate', { id: item.id, patch: { [key]: value } })
         apply()
       })
-    } catch (e) { report(e) }
+    } catch (e) {
+      if (silent) {
+        if (e instanceof MailError && e.code === 'DISCONNECTED') update(id, { connected: false })
+        throw e
+      }
+      report(e)
+    }
   }
   // Both the reader and the list's attachment preview use IMAP PEEK. Only the
   // reader follows it with a Seen update, after readable text has arrived.

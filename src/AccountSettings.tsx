@@ -54,9 +54,9 @@ async function exportAccount(account: Mailbox) {
   window.setTimeout(() => URL.revokeObjectURL(link.href), 30_000)
 }
 
-type Controls = { section?: Section; disabled: boolean; toggle: (section: Section) => void }
-function Row({ controls, name, label, detail, children }: {
-  controls: Controls; name: Section; label: string; detail?: ReactNode; children: ReactNode
+type Controls<T extends string = Section> = { section?: T; disabled: boolean; toggle: (section: T) => void }
+export function Row<T extends string>({ controls, name, label, detail, children }: {
+  controls: Controls<T>; name: T; label: string; detail?: ReactNode; children: ReactNode
 }) {
   const id = useId()
   const open = controls.section === name
@@ -335,7 +335,7 @@ export function AccountSettings({
     if (section !== 'data' || !removing) return
     confirm({
       title: removal + '？',
-      detail: <>将从所有设备退出 <bdi>{account.email}</bdi>，永久删除此账户在 Aeris 的草稿、附件、标签、设置和登录资料。原邮箱和其中的邮件将保留。</>,
+      detail: <>将从所有设备退出 <bdi>{account.email}</bdi>，永久删除此账户在 Aeris 的草稿、附件、通讯录、标签、设置和登录资料。原邮箱和其中的邮件将保留。</>,
       action: '确认移除',
       run: () => void run('remove', async () => {
         await beforeChange()
@@ -412,7 +412,7 @@ export function AccountSettings({
         <Verify account={account} disabled={disabled} onSubmit={remove} onCancel={() => { setRemoving(false); setError('') }}
           onInput={() => setError('')} button={removal} destructive busy={pending === 'remove'}/>
       </> : <>
-        <p>导出的 JSON 包含本站保存的草稿、附件、标签和外观设置，不含邮箱密码。文件未加密，请妥善保管。</p>
+        <p>导出的 JSON 包含本站保存的草稿、附件、通讯录、标签和个人设置，不含邮箱密码。文件未加密，请妥善保管。</p>
         <div className="aeris-panel-actions" aria-live="polite">
           <button type="button" ref={startRemoval} disabled={disabled} className="panel-danger" onClick={() => { setRemoving(true); setError('') }}>{removal}</button>
           <button type="button" disabled={disabled} className="panel-primary" onClick={() => void run('export', async () => {

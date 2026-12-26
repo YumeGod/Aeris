@@ -13,9 +13,9 @@ import fs from './glass.frag?raw'
 import './glass.css'
 
 const detailTargets = [
-  '.am-token', '.am-chip:not(.am-leaving)', '.remote-fetch-failed button', '.html-images',
+  '.am-token', '.am-chip:not(.am-leaving)', '.remote-fetch-failed button',
   '.am-choose', '.address', '.am-token button:last-child', '.am-remove',
-  '.am-head .am-back', '.am-actions button', '.header .back', '.tools button', '.bottom button',
+  '.am-head .am-back', '.am-actions button:not(.am-format button)', '.header .back', '.tools button', '.bottom button',
 ].join(',')
 
 // The field and the hit area stay still. Only their refracted image
@@ -904,7 +904,8 @@ export function createGlass(mail) {
         writingLens = editor ? editorLens(editor) : undefined
         fieldContact.reset()
       }
-      const scope = single ? null : heading.querySelector('.scope')
+      const batching = heading.parentElement.hasAttribute('data-batch')
+      const scope = single ? null : heading.querySelector(batching ? '.batch-options:not([inert])' : '.scope')
       const visible = scope?.offsetWidth ? scope : null
       if (scopeStrip !== visible) {
         scopeStrip = visible
@@ -913,21 +914,19 @@ export function createGlass(mail) {
       const drops = scopeLens?.step(rect, dt, !live, !!blocked)
       refreshed.drops(drops, visible ? Number(getComputedStyle(visible.parentElement).opacity) : 0)
       if (drops?.moving) until = Math.max(until, t + 1)
-      // The active message (including older letters in a thread) borrows
-      // the address disclosure's foreground drops for its format switch.
-      const routing = (open || panelOpacity) && !editor
-        ? (hit ?? byKey)?.closest('.reading .html-formats') ??
-          parts.front.querySelector('.reading .envelope-wrap[aria-hidden=false] .routing') ??
-          parts.front.querySelector('.reading .html-formats') : null
+      const routing = editor ? parts.front.querySelector('.am-format-drawer:not([inert]) .am-format')
+        : (open || panelOpacity)
+          ? parts.front.querySelector('.reading .envelope-wrap[aria-hidden=false] .routing') : null
       if (routing !== routingGroup) {
         routingGroup = routing
         routingLens = routing ? menuLens(routing) : undefined
       }
-      // A reading pane and a composer never share the foreground pass.
-      const frontDrops = writingLens
-        ? writingLens.step(rect, dt, !live, !!blocked, fieldContact.releaseRate)
-        : routingLens?.step(rect, dt, !live, !!blocked)
-      const activeEditor = !!writingLens && live && !blocked
+      // The format strip borrows the foreground pass only while the
+      // pointer is there. Continue integrating the field underneath it.
+      const toolDrops = routingLens?.step(rect, dt, !live, !!blocked)
+      const writingDrops = writingLens?.step(rect, dt, !live, !!blocked, fieldContact.releaseRate)
+      const frontDrops = toolDrops || writingDrops
+      const activeEditor = !!writingLens && !toolDrops && live && !blocked
       if (!activeEditor) fieldContact.reset()
       const fieldMotion = activeEditor ? fieldContact.step(frontDrops, point, dt) : undefined
       sendFlow(U.fieldFlow, U.fieldPhase, fieldMotion?.flow, activeEditor)
@@ -940,12 +939,12 @@ export function createGlass(mail) {
       // Scope light probes to this small subtree, never to every message.
       const footer = !single && list.lastElementChild?.matches('.empty,.mail-load') ? list.lastElementChild : null
       const action = footer?.querySelector('button')
-      const hot = single || blocked ? null : heading.querySelector(':is(.mail-connection,.filter-icon,.search-icon,.cancel-search,.scope-picker,.erase):enabled:is(:hover,:focus-visible,[aria-expanded=true])')
+      const hot = single || blocked || batching ? null : heading.querySelector(':is(.mail-connection,.batch-button,.filter-icon,.search-icon,.cancel-search,.scope-picker,.erase):enabled:is(:hover,:focus-visible,[aria-expanded=true])')
       if (hot !== headerButton && hot) {
         headerButton = hot
         headerFocus = 0
       }
-      headerFocus = !single && headerButton?.isConnected ? focusAmount(headerFocus, !!hot, step) : 0
+      headerFocus = !batching && !single && headerButton?.isConnected ? focusAmount(headerFocus, !!hot, step) : 0
       if (!headerFocus) headerButton = null
       const alpha = (el) => (el ? Number(getComputedStyle(el).opacity) : 0)
       const detail = {

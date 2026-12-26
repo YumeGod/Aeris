@@ -557,17 +557,8 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   border-radius: var(--field-radius);
-
-  transition:
-    opacity var(--quick),
-    transform var(--quick) var(--ease-out);
   touch-action: pan-y;
   text-shadow: none;
-}
-.am-contacts[aria-hidden='true'] {
-  opacity: 0;
-  transform: translateY(-3px);
-  pointer-events: none;
 }
 .am-contacts li {
   display: flex;
@@ -621,16 +612,6 @@
 @media (pointer: coarse) {
   .am-contacts li > svg {
     display: none;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  /* An interrupted dismissal can reverse the transition from the exact
-     current position, without restarting a keyframe at zero opacity. */
-  @starting-style {
-    .am-contacts {
-      opacity: 0;
-      transform: translateY(-3px);
-    }
   }
 }
 .am-sr {

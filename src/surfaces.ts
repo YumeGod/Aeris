@@ -1,6 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react'
 import { motion } from './motion'
 import { formControls } from './controlOptics'
+import { bindButtonPress } from './buttonPress'
 
 // Only HTML controls. A shader already provides the moving light on GPU lenses.
 const smallGlass = [
@@ -148,27 +149,7 @@ export function useReflections(root: RefObject<HTMLElement | null>) {
     host.addEventListener('pointerover', pick, options)
     host.addEventListener('focusin', pick, options)
 
-    // A very fast click (or Enter on a focused button) can finish between
-    // two painted frames. Give it the same release as a long pointer press.
-    const running = new WeakMap<HTMLElement, Animation>()
-    host.addEventListener(
-      'click',
-      (e) => {
-        if (quiet.matches || !(e.target instanceof Element)) return
-        const item = e.target.closest<HTMLElement>('button:enabled,a[download],[role=option]')
-        if (!item || !item.animate || item.matches('[aria-disabled=true], [inert] *')) return
-        const size = item.offsetWidth
-        if (!size) return
-        running.get(item)?.cancel()
-        const from = 1 - Math.min(0.085, 4 / size)
-        const animation = item.animate([{ scale: String(from) }, { scale: '1' }], {
-          duration: motion.smooth,
-          easing: motion.spring,
-        })
-        running.set(item, animation)
-      },
-      options,
-    )
+    bindButtonPress(host, quiet, events.signal)
     return () => {
       events.abort()
       cancelAnimationFrame(frame)

@@ -49,10 +49,11 @@ export function afterglow(ms: number, amplitude = 1) {
 }
 
 // One rhythm for CSS, the list layout animations and Web Animations API.
-const foldCurve = [.34, .04, .18, 1] as const
+export const foldCurve = [.34, .04, .18, 1] as const
 export const releaseCurve = [.22, 1, .36, 1] as const
 export const cssCurve = (points: readonly number[]) => 'cubic-bezier(' + points.join(',') + ')'
 export const motion = {
+  press: 85,
   quick: 160,
   smooth: 320,
   glide: 500,
@@ -64,6 +65,7 @@ export const motion = {
   exit: 'cubic-bezier(.4,0,.6,1)',
 } as const
 export const motionStyle = {
+  '--press': motion.press + 'ms',
   '--quick': motion.quick + 'ms',
   '--smooth': motion.smooth + 'ms',
   '--glide': motion.glide + 'ms',
@@ -107,12 +109,6 @@ export function sampleFlight(flight: Flight, elapsed: number) {
     position: from + (to - from) * at(t, y1, y2),
     velocity: (to - from) / duration * tangent(y1, y2) / tangent(x1, x2),
   }
-}
-
-export function foldFlight(open: boolean, current?: ReturnType<typeof sampleFlight>): Flight {
-  const to = +open
-  if (!current) return { from: 1 - to, to, duration: motion.fold, curve: foldCurve }
-  return turnFlight(to, current, motion.fold)
 }
 
 export function turnFlight(to: number, current: ReturnType<typeof sampleFlight>, fullDuration: number): Flight {

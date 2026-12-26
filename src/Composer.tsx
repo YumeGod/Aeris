@@ -29,7 +29,8 @@ import { SenderFace } from './Controls'
 import { ComposeHeader, DraftStatus } from './ComposeHeader'
 import { dismissDialog } from './dialog'
 import { moveMarker, useWritingFocus } from './surfaces'
-import { useDeparture } from './transitions'
+import { useDeparture, useDisclosure } from './transitions'
+import { popupExitMs, usePopupMotion } from './usePopupMotion'
 import './composer.css'
 
 interface ComposerProps {
@@ -117,7 +118,7 @@ function Recipients({
     () => open ? { matches, current, byKey: active?.byKey } : undefined,
     [open, matches, current, active?.byKey],
   )
-  const visible = useDeparture(menuState, ownerId)
+  const visible = useDeparture(menuState, ownerId, popupExitMs)
   const close = () => setMode('closed')
 
   function apply(next: RecipientEntry, focus?: 'select' | 'focus') {
@@ -222,6 +223,7 @@ function Recipients({
     else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight)
       list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight
   }, [open, current, matches, active])
+  usePopupMotion(menu, open, 'contacts')
 
   return (
     <div
@@ -385,6 +387,7 @@ function Recipients({
           role="listbox"
           aria-label={(field === 'to' ? '' : label) + '联系人建议'}
           data-navigating={visible.byKey || undefined}
+          data-leaving={!open}
           inert={!open}
           aria-hidden={!open}
           onPointerDown={(e) => e.preventDefault()}
@@ -472,6 +475,7 @@ export function Composer({
   const copyId = useId()
   const [expanded, setExpanded] = useState(Boolean(draft.cc || draft.bcc))
   const copyCount = groups.cc.length + groups.bcc.length
+  const copyFields = useDisclosure(expanded)
   const focusCopy = useRef(false)
   const subject = useRef<HTMLInputElement>(null)
   const body = useRef<HTMLTextAreaElement>(null)
@@ -750,6 +754,7 @@ export function Composer({
           )}
           <div
             className="am-copy-fields"
+            ref={copyFields}
             id={copyId}
             inert={!expanded}
             aria-hidden={!expanded}

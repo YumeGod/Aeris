@@ -1,10 +1,10 @@
-import { motion, tangentCurve, turnFlight, type Flight } from './motion.ts'
+import { inertia, sampleInertia, type Momentum } from './inertia.ts'
+import { motion } from './motion.ts'
 
 // One reversible coordinate drives the text, the space it occupies and the
 // moving pair on the field's existing glass layer. 1 = a hand-typed address.
-export function suffixFlight(manual: boolean, current?: { position: number; velocity: number }): Flight {
-  if (current) return turnFlight(+manual, current, motion.glide)
-  return { from: +!manual, to: +manual, duration: motion.glide, curve: [.3, 0, .59, 1] }
+export function suffixFlight(manual: boolean, travel: number, current?: Momentum) {
+  return inertia(manual, { duration: motion.glide, travel, curve: [.3, 0, .59, 1] }, current)
 }
 
 function smooth(start: number, end: number, p: number) {
@@ -14,13 +14,22 @@ function smooth(start: number, end: number, p: number) {
 
 // Width is in CSS pixels. On a second choice, carry the velocity of the
 // exposed left edge, while the chevron stays anchored to the right.
-export function suffixWidth(from: number, to: number, velocity = 0): Flight {
-  const delta = to - from
-  const duration = motion.glide
-  const curve = Math.abs(delta) > 1 && velocity
-    ? tangentCurve(velocity * duration / delta, Math.min(.52, 9 / Math.abs(delta)))
-    : [.29, 0, .28, 1] as const
-  return { from, to, curve, duration }
+export function suffixWidth(from: number, to: number, velocity = 0) {
+  const delta = from - to
+  const moving = Math.abs(delta) > 1 && velocity !== 0
+  // Leave a few pixels beyond the current edge for a reversal. Equal
+  // widths still cross-fade their names without dividing by the distance.
+  const travel = Math.abs(delta) + (moving && delta * velocity > 0 ? 8 : 0)
+  const span = Math.sign(delta) * travel
+  const start = moving ? delta / span : 1
+  const current = moving ? { position: start, velocity: velocity / span } : undefined
+  const flight = inertia(false, { duration: motion.glide, travel, curve: [.29, 0, .28, 1] }, current)
+  return { flight, start, span, to }
+}
+
+export function sampleSuffixWidth(path: ReturnType<typeof suffixWidth>, elapsed: number) {
+  const { position, velocity } = sampleInertia(path.flight, elapsed)
+  return { position: path.to + path.span * position, velocity: path.span * velocity || 0 }
 }
 
 // A small leading bead draws out the shoulder of the changing address.

@@ -1,3 +1,4 @@
+import { useDisclosure } from './transitions'
 import {
   useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type FormEvent, type KeyboardEvent, type ReactNode,
@@ -59,6 +60,7 @@ function Row({ controls, name, label, detail, children }: {
 }) {
   const id = useId()
   const open = controls.section === name
+  const disclosure = useDisclosure(open)
   const trigger = useRef<HTMLButtonElement>(null)
   const previous = useRef(open)
   useLayoutEffect(() => {
@@ -80,7 +82,7 @@ function Row({ controls, name, label, detail, children }: {
       {label}
       <span aria-live="polite"><bdi id={id + 'detail'}>{detail}</bdi><ChevronDown aria-hidden/></span>
     </button>
-    <div id={id} className="pref-password pref-advanced" inert={!open} aria-hidden={!open} onKeyDown={cancel}>
+    <div ref={disclosure} id={id} className="pref-password pref-advanced" inert={!open} aria-hidden={!open} onKeyDown={cancel}>
       <div className="pref-advanced-inner">
         <div className="pref-password-content">{children}</div>
       </div>
@@ -156,6 +158,7 @@ function Devices({ access, disabled, loading, refresh, revoke }: {
 }) {
   const id = useId()
   const [history, setHistory] = useState(false)
+  const logins = useDisclosure(history)
   const others = access?.devices.filter(device => !device.current) ?? []
   return <>
     {access && <ul className="pref-device-list">
@@ -183,7 +186,7 @@ function Devices({ access, disabled, loading, refresh, revoke }: {
     {!!access?.history?.length && <div>
       <button type="button" className="pref-expand" aria-expanded={history} aria-controls={id}
         onClick={() => setHistory(!history)}>最近登录记录<ChevronDown aria-hidden/></button>
-      <div className="pref-advanced" id={id} inert={!history} aria-hidden={!history}>
+      <div ref={logins} className="pref-advanced" id={id} inert={!history} aria-hidden={!history}>
         <div className="pref-advanced-inner">
           <ul className="pref-device-list pref-logins">
             {access.history.map((item, index) => <li key={index}>

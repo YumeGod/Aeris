@@ -330,7 +330,6 @@
 .mail .pref-weather {
   border-radius: 9px;
 }
-.mail .pref-expand:active,
 .mail .pref-weather:active {
   scale: 1;
 }
@@ -485,9 +484,6 @@
   grid-template-rows: 1fr;
   opacity: 1;
   transition-duration: var(--smooth), var(--smooth);
-}
-.pref-expand[aria-expanded='true'] + .pref-advanced .pref-advanced-inner {
-  animation: panel-reveal var(--smooth) var(--ease-out);
 }
 .pref-advanced-inner {
   min-height: 0;

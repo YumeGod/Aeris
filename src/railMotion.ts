@@ -1,4 +1,4 @@
-import { cssCurve, sampleFlight, turnFlight, type Flight } from './motion.ts'
+import { inertia, playInertia, sampleInertia, type Inertia } from './inertia.ts'
 
 export interface GroupLayout {
   full: number
@@ -39,42 +39,13 @@ export function groupOffset(height: number, { slack, travel, closed, opened }: T
 }
 
 type Track = ReturnType<typeof groupTravel>
-type GroupFlight = { coast?: Flight; move: Flight; duration: number }
 
-export function sampleGroup({ coast, move }: GroupFlight, elapsed: number) {
-  if (coast && elapsed < coast.duration) return sampleFlight(coast, elapsed)
-  return sampleFlight(move, elapsed - (coast?.duration ?? 0))
+export const sampleGroup = sampleInertia
+export function groupFlight(opening: boolean, track: Track, previous?: Inertia, elapsed = 0) {
+  return inertia(opening, track, previous && sampleInertia(previous, elapsed))
 }
 
-export function groupFlight(opening: boolean, { duration, travel }: Track, previous?: GroupFlight, elapsed = 0): GroupFlight {
-  const to = +opening
-  const curve = [.33, 0, .24, 1] as const
-  if (!previous) return { move: { from: 1 - to, to, duration, curve }, duration }
-  const current = sampleGroup(previous, elapsed)
-  const { position: from, velocity } = current
-  // A second tap during braking can already point along the momentum.
-  if (velocity * (to - from) >= 0 || from <= 0 || from >= 1) {
-    const move = turnFlight(to, current, duration)
-    return { move, duration: move.duration }
-  }
-
-  // Let the moving edge run out for a few frames before returning. The
-  // first handle preserves the incoming speed, even close to a boundary.
-  const speed = Math.abs(velocity)
-  const room = velocity > 0 ? 1 - from : from
-  const ms = Math.min(76, 38 + speed * travel * 45, 1.4 * room / speed)
-  const distance = Math.min(speed * ms * .36, 16 / travel)
-  const peak = from + Math.sign(velocity) * distance
-  const coast: Flight = {
-    from, to: peak, duration: ms,
-    curve: [.78 * distance / (speed * ms), .78, .58, 1],
-  }
-  const move = turnFlight(to, { position: peak, velocity: 0 }, duration)
-  move.curve = curve
-  return { coast, move, duration: ms + move.duration }
-}
-
-type Run = { flight: GroupFlight; track: Track; animation: Animation; release: () => void }
+type Run = { flight: Inertia; track: Track; animation: Animation; release: () => void }
 
 function measureTrack(panel: HTMLElement, list: HTMLElement, opening: boolean) {
   const group = panel.parentElement!
@@ -109,7 +80,7 @@ export function moveGroup(panel: HTMLElement, opening: boolean, done: () => void
   const track = previous?.track ?? measureTrack(panel, list, opening)
   const { travel, closed, opened } = track
   const flight = groupFlight(opening, track, previous?.flight, Number(previous?.animation.currentTime ?? 0))
-  const { coast, move, duration } = flight
+  const { move } = flight
   previous?.release()
   if (travel <= 0 || Math.abs(move.to - move.from) < .0001) {
     settle()
@@ -119,20 +90,9 @@ export function moveGroup(panel: HTMLElement, opening: boolean, done: () => void
   // Height, the trailing heading, and scroll compensation all follow one
   // reversible clock. Retain normal document flow, even during the fold.
   group.dataset.flowing = ''
-  const start = document.timeline.currentTime
-  function play(element: Element, frame: (progress: number) => Keyframe) {
-    const frames = [
-      { ...frame(move.from), offset: coast ? coast.duration / duration : 0, easing: cssCurve(move.curve) },
-      { ...frame(move.to), offset: 1 },
-    ]
-    if (coast) frames.unshift({ ...frame(coast.from), offset: 0, easing: cssCurve(coast.curve) })
-    const effect = element.animate(frames, { duration, fill: 'both' })
-    if (start !== null) effect.startTime = start
-    return effect
-  }
-  const animation = play(panel, t => ({ height: travel * t + 'px', opacity: t }))
-  const arrow = play(group.querySelector('.rail-toggle svg')!, t => ({ rotate: t * 90 + 'deg' }))
-  const count = play(group.querySelector('.rail-toggle small')!, t => ({
+  const animation = playInertia(panel, flight, t => ({ height: travel * t + 'px', opacity: t }))
+  const arrow = playInertia(group.querySelector('.rail-toggle svg')!, flight, t => ({ rotate: t * 90 + 'deg' }))
+  const count = playInertia(group.querySelector('.rail-toggle small')!, flight, t => ({
     opacity: .8 * (1 - t), translate: -4 * t + 'px ' + 3 * t + 'px',
   }))
   let observer = Math.abs(opened - closed) > .5 ? new ResizeObserver(([entry]) => {

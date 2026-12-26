@@ -1,38 +1,59 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { attachmentShift, fieldDrift, timing, afterglow, foldFlight, sampleFlight, motion, releaseCurve, turnFlight } from '../src/motion.ts'
+import { attachmentShift, fieldDrift, timing, afterglow, sampleFlight, motion, releaseCurve, turnFlight } from '../src/motion.ts'
+import { foldFlight, inertiaEase, sampleInertia } from '../src/inertia.ts'
 
 test('开信和返回途中反向，先沿原方向减速，再停在目标布局', () => {
   for (const open of [true, false]) {
-    const outward = foldFlight(open)
-    const atTurn = sampleFlight(outward, 174)
-    const back = foldFlight(!open, atTurn)
-    const first = sampleFlight(back, 0)
+    const outward = foldFlight(open, 240)
+    const atTurn = sampleInertia(outward, 174)
+    const back = foldFlight(!open, 240, atTurn)
+    const first = sampleInertia(back, 0)
     assert.equal(first.position, atTurn.position)
     assert.ok(Math.abs(first.velocity - atTurn.velocity) < 1e-9)
-    const coast = sampleFlight(back, 18)
+    const coast = sampleInertia(back, 18)
     assert.ok((coast.position - atTurn.position) * atTurn.velocity > 0)
     assert.ok(Math.abs(coast.velocity) < Math.abs(atTurn.velocity))
-    assert.ok(sampleFlight(back, back.duration / 2).velocity * atTurn.velocity < 0)
-    assert.deepEqual(sampleFlight(back, back.duration), { position: +!open, velocity: 0 })
+    assert.ok(sampleInertia(back, back.duration / 2).velocity * atTurn.velocity < 0)
+    assert.deepEqual(sampleInertia(back, back.duration), { position: +!open, velocity: 0 })
     assert.ok(back.duration < motion.fold)
   }
 })
 
 test('减速时再次折返，连续接住每次转向且不越过左右边界', () => {
   for (const hz of [30, 60, 90, 120, 144]) {
-    let flight = foldFlight(true)
+    let flight = foldFlight(true, 240)
     for (const step of [170, 1000 / hz, 1000 / hz, 97, 15, 266, 28, 34, 12, 16]) {
-      const current = sampleFlight(flight, step)
-      flight = foldFlight(!flight.to, current)
-      const incoming = sampleFlight(flight, 0)
+      const current = sampleInertia(flight, step)
+      flight = foldFlight(!flight.move.to, 240, current)
+      const incoming = sampleInertia(flight, 0)
       assert.ok(Math.abs(incoming.velocity - current.velocity) < 1e-8)
       assert.equal(incoming.position, current.position)
       for (let ms = 0; ms <= flight.duration; ms += 1000 / hz) {
-        const { position } = sampleFlight(flight, ms)
+        const { position } = sampleInertia(flight, ms)
         assert.ok(position >= 0 && position <= 1)
       }
     }
+  }
+})
+
+test('侧栏与列表的 CSS 曲线沿用同一段惯性，反向前先向原方向移动', () => {
+  for (const open of [true, false]) {
+    const before = sampleInertia(foldFlight(open, 240), 156)
+    const back = foldFlight(!open, 240, before)
+    const css = inertiaEase(back)
+    assert.ok(css.startsWith('linear(0,'))
+    const points = css.slice(7, -1).split(',').slice(1).map(stop => stop.slice(0, -1).split(' ').map(Number))
+    assert.ok(points[0][0] < 0)
+    let last = 0
+    for (const [progress, time] of points) {
+      assert.ok(time > last)
+      const displayed = before.position + progress * (back.move.to - before.position)
+      const target = sampleInertia(back, time * back.duration / 100).position
+      assert.ok(Math.abs(displayed - target) < .00001)
+      last = time
+    }
+    assert.deepEqual(points.at(-1), [1, 100])
   }
 })
 

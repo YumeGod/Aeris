@@ -217,7 +217,7 @@
 }
 .mail .ico:not(:disabled):active,
 .mail button:active {
-  transition-duration: 85ms;
+  transition-duration: var(--press);
 }
 .mail :where(button, a[download]) {
   transition:
@@ -245,14 +245,6 @@
 .mail .rain {
   mask-image: linear-gradient(to right, #000, #0003 13% 87%, #000);
 }
-.mail .am-contacts {
-  transition:
-    opacity var(--quick),
-    transform var(--quick) var(--ease-out),
-    --shine-x var(--smooth) var(--ease-out),
-    --shine-y var(--glide) var(--ease-out);
-}
-
 /* The menu cursor follows either the pointer or keyboard selection.
    The current folder keeps its tint after the cursor slides away. */
 .mail :is(.popover, .am-contacts)::before {

@@ -1,3 +1,4 @@
+import { useDisclosure } from './transitions'
 import {
   useEffect,
   useId,
@@ -250,11 +251,11 @@ export function Settings({
   const panel = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const imageButton = useRef<HTMLButtonElement>(null)
-  const advanced = useRef<HTMLDivElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const [section, setSection] = useState<'account' | 'appearance'>('account')
   const [accountConfirmation, setAccountConfirmation] = useState<AccountConfirmation>()
   const [expanded, setExpanded] = useState(false)
+  const advanced = useDisclosure(expanded)
   const [confirming, setConfirming] = useState(false)
   const [pending, setPending] = useState<'disconnect' | 'remove' | 'account'>()
   const [failure, setFailure] = useState<{ action: 'disconnect' | 'remove'; message: string }>()

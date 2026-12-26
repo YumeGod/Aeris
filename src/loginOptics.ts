@@ -517,6 +517,8 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   const observer = new ResizeObserver(refresh)
   const mutations = new MutationObserver(records => {
     if (background !== (mail.dataset.background ?? defaultBackground)) loadSky()
+    // A Web Animations reversal has no CSS transitionstart event.
+    if (overlay && records.some(r => r.attributeName === 'data-closing' || r.attributeName === 'data-leaving')) animated = true
     if (folders && records.some(r => r.attributeName === 'data-flowing' || r.type === 'childList')) {
       folding = !!host.querySelector('.rail-group[data-flowing]')
       if (!folding) foldSize = undefined
@@ -537,7 +539,8 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   })
   mutations.observe(host, { subtree: true, childList: true, attributes: true,
     attributeFilter: ['data-night', 'data-opening', 'data-flow', 'class', 'style', 'hidden', 'inert', 'aria-hidden', 'data-resize-by',
-      'aria-selected', 'aria-pressed', 'data-active', 'data-navigating', ...(folders ? ['data-flowing'] : [])] })
+      'aria-selected', 'aria-pressed', 'data-active', 'data-navigating', ...(folders ? ['data-flowing'] : []),
+      ...(overlay ? ['data-closing', 'data-leaving'] : [])] })
   if (overlay) mutations.observe(mail, { attributeFilter: ['data-night', 'style', 'data-background'] })
   for (const name of ['animationstart', 'transitionrun', 'transitionstart']) {
     host.addEventListener(name, () => { animated = true; refresh() }, { signal })

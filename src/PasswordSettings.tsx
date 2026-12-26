@@ -1,3 +1,4 @@
+import { useDisclosure } from './transitions'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, LoaderCircle } from 'lucide-react'
 import { PasswordEye } from './PasswordEye'
@@ -28,6 +29,7 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
   onChanged: () => void
 }) {
   const id = useId()
+  const disclosure = useDisclosure(open)
   const trigger = useRef<HTMLButtonElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const [visible, setVisible] = useState<Field>()
@@ -125,7 +127,7 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
         <ChevronDown aria-hidden/>
       </span>
     </button>
-    <div id={id} className="pref-password pref-advanced" inert={!open} aria-hidden={!open} onKeyDown={cancel}>
+    <div ref={disclosure} id={id} className="pref-password pref-advanced" inert={!open} aria-hidden={!open} onKeyDown={cancel}>
       <div className="pref-advanced-inner">
         {account.remote?.passwordMode === 'unavailable' ? (
           <p className="pref-password-content">管理员尚未启用此邮箱的密码修改功能。</p>

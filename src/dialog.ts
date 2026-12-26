@@ -1,28 +1,62 @@
 import { useLayoutEffect, type RefObject } from 'react'
+import { inertia, playInertia, sampleInertia, type Inertia } from './inertia.ts'
+import { motion } from './motion.ts'
 
-const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+// A confirmation can open inside a settings or attachment dialog. Only
+// sample and cancel this surface's own motion, never its parent or children.
+const active = new WeakMap<HTMLDialogElement, { animation: Animation; flight: Inertia; release: () => void }>()
+
+function moveDialog(dialog: HTMLDialogElement, opening: boolean, action?: () => void) {
+  const previous = active.get(dialog)
+  const current = previous && sampleInertia(previous.flight, Number(previous.animation.currentTime ?? 0))
+  previous?.release()
+  const quiet = window.matchMedia('(prefers-reduced-motion: reduce)')
+  // Escape can arrive before showModal has produced its first visible frame.
+  if (!dialog.animate || quiet.matches || (!opening && current && current.position < .01)) return action?.()
+
+  const flight = inertia(opening, { duration: opening ? motion.smooth : motion.quick + 40, travel: 28 }, current)
+  // Leave transform to the account form as it changes steps inside the dialog.
+  const animation = playInertia(dialog, flight, t => ({
+    translate: '0 ' + 14 * (1 - t) + 'px',
+    scale: String(.965 + .035 * t),
+    opacity: t,
+  }))
+  function release() {
+    active.delete(dialog)
+    quiet.removeEventListener('change', finish)
+    animation.onfinish = animation.oncancel = null
+    animation.cancel()
+  }
+  function finish() {
+    if (active.get(dialog)?.animation !== animation) return
+    release()
+    if (dialog.isConnected && dialog.open) action?.()
+  }
+  active.set(dialog, { animation, flight, release })
+  animation.onfinish = animation.oncancel = finish
+  quiet.addEventListener('change', finish)
+}
 
 /** Keep focus in the native modal until its short exit finishes. */
 export function dismissDialog(dialog: HTMLDialogElement | null, action: () => void) {
   if (dialog?.dataset.closing) return
-  if (!dialog?.open || reduced() || !dialog.getAnimations) return action()
+  if (!dialog?.open) return action()
   dialog.dataset.closing = 'true'
-  // The native transition may be shorter than --quick on an early reversal.
-  // Wait only for opacity, never for a spinner or the remaining entrance.
-  const fade = dialog.getAnimations().find(a => 'transitionProperty' in a && a.transitionProperty === 'opacity')
-  const finish = () => {
-    if (dialog.isConnected && dialog.open) action()
+  moveDialog(dialog, false, action)
+}
+
+export function presentDialog(dialog: HTMLDialogElement) {
+  delete dialog.dataset.closing
+  dialog.showModal()
+  moveDialog(dialog, true)
+  return () => {
+    active.get(dialog)?.release()
+    dialog.close()
   }
-  if (!fade) return finish()
-  void fade.finished.then(finish, finish)
 }
 
 export function useDialog(ref: RefObject<HTMLDialogElement | null>, enabled = true) {
   useLayoutEffect(() => {
-    if (!enabled) return
-    const dialog = ref.current!
-    delete dialog.dataset.closing
-    dialog.showModal()
-    return () => dialog.close()
+    if (enabled) return presentDialog(ref.current!)
   }, [ref, enabled])
 }

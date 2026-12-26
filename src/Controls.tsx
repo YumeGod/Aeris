@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { Mailbox } from './model'
+import { usePopupMotion } from './usePopupMotion'
 
 export function Icon({
   icon: Glyph,
@@ -151,6 +152,7 @@ export function Popover({
       document.removeEventListener('keydown', keys, true)
     }
   }, [menu, exiting])
+  usePopupMotion(panel, !exiting, 'menu', menu.anchor)
   return (
     <div
       ref={panel}

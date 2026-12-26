@@ -1,4 +1,5 @@
-import { cssCurve, foldFlight, motion, releaseCurve, sampleFlight, tangentCurve, turnFlight, type Flight } from './motion'
+import { cssCurve, motion, releaseCurve, sampleFlight, tangentCurve, type Flight } from './motion'
+import { foldFlight, inertia, inertiaEase, sampleInertia, type Inertia, type Momentum } from './inertia'
 import { foldWindow, revealRow, seam, subjectPath, visibleRows } from './listLayout'
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
@@ -7,7 +8,7 @@ const ease = motion.ease
 
 // A departing menu is inert immediately. It can finish fading, but never
 // follow a user into a different account.
-export function useDeparture<T>(value: T | undefined, account: string) {
+export function useDeparture<T>(value: T | undefined, account: string, exitMs: number = motion.quick) {
   const [last, remember] = useState({ value, account })
   useLayoutEffect(() => {
     if (value || account !== last.account || reduce()) {
@@ -15,9 +16,9 @@ export function useDeparture<T>(value: T | undefined, account: string) {
       return
     }
     if (!last.value) return
-    const id = setTimeout(() => remember({ value: undefined, account }), motion.quick)
+    const id = setTimeout(() => remember({ value: undefined, account }), exitMs)
     return () => clearTimeout(id)
-  }, [value, account])
+  }, [value, account, exitMs])
   return value ?? (last.account === account ? last.value : undefined)
 }
 
@@ -57,9 +58,13 @@ function mailLayout(list: HTMLElement) {
     viewport,
     rows,
     title: title.getBoundingClientRect(),
-    width: list.parentElement!.getBoundingClientRect().width,
+    box: list.parentElement!.getBoundingClientRect(),
   }
 }
+
+// Only the visible rows have reveal animations. Interrupt those from their
+// actual alpha without querying the entire mailbox or moving the text.
+const captions = new WeakMap<HTMLElement, Element[]>()
 
 // Route and focus the reader immediately. Keep the outgoing column geometry
 // just long enough to let its captions dissolve before reflowing the list.
@@ -88,72 +93,134 @@ export function useListMode(
       list.parentElement!.previousElementSibling!.setAttribute('data-rail-fold', '')
       setSplit(reading)
     }
-    if (list.parentElement!.hasAttribute('data-folding')) return change()
+    // Early turns can change layout immediately. Later in the fold the
+    // timestamps and filter controls have started to appear again.
+    const controls = captions.get(list)
+    if (controls) {
+      const visible = controls.map(el => ({ el, opacity: Number(getComputedStyle(el).opacity) }))
+        .filter(({ opacity }) => opacity > .04)
+      if (!visible.length) return change()
+      const duration = 76 * Math.sqrt(Math.max(...visible.map(item => item.opacity)))
+      const fades = visible.map(({ el, opacity }) =>
+        el.animate([{ opacity }, { opacity: 0 }], { duration, easing: 'ease-in-out', fill: 'both' }))
+      fades[0].onfinish = change
+      return () => {
+        fades[0].onfinish = null
+        const resume = !pending.current && list.isConnected && !switched && !reduce()
+        const progress = fades[0].effect?.getComputedTiming().progress ?? 1
+        for (const [i, fade] of fades.entries()) {
+          fade.cancel()
+          if (resume) {
+            const { el, opacity } = visible[i]
+            el.animate([{ opacity: opacity * (1 - progress) }, {}], { duration: motion.foldLead, easing: ease })
+          }
+        }
+      }
+    }
     const timer = window.setTimeout(change, motion.foldLead)
     return () => window.clearTimeout(timer)
   }, [reading, split, narrow, id, ref])
-  return { split, pending }
+  // In single-column mode the list and reader crossfade in the same render.
+  return { split: narrow ? reading : split, pending }
 }
 
-type FoldSnapshot = ReturnType<typeof mailLayout> & { momentum?: ReturnType<typeof sampleFlight> }
+type FoldRange = { travel: number; minWidth: string; maxWidth: string }
+type FoldSnapshot = ReturnType<typeof mailLayout> & { momentum?: Momentum; range?: FoldRange }
+type Timing = { duration: number; easing: string }
 
-function redirect(animation: Animation, flight: Flight) {
+function timing(flight: Inertia): Timing {
+  const easing = inertiaEase(flight)
+  return { duration: flight.duration, easing: CSS.supports('animation-timing-function', easing)
+    ? easing : cssCurve(flight.move.curve) }
+}
+
+function synchronize(animation: Animation) {
+  if (document.timeline.currentTime !== null) animation.startTime = document.timeline.currentTime
+}
+
+function redirect(animation: Animation, curve: Timing, delay = 0) {
   if (!(animation.effect instanceof KeyframeEffect)) return
   const effect = animation.effect
-  // Browsers can store the transition's ease on its first keyframe.
-  // Apply the new curve once, to the entire effect.
+  // Some browsers keep the CSS ease on the first keyframe.
   const frames = effect.getKeyframes()
   if (frames.some(frame => frame.easing !== 'linear')) {
     for (const frame of frames) frame.easing = 'linear'
     effect.setKeyframes(frames)
   }
-  effect.updateTiming({ delay: 0, duration: flight.duration, easing: cssCurve(flight.curve) })
-  animation.currentTime = 0
+  effect.updateTiming({ delay, ...curve })
+  synchronize(animation)
 }
 
-// Let CSS determine real endpoints (including swipes and auto-sized content).
-// A replacement transition already starts at the current value. Supply its
-// missing tangent only when the previous transition is still in flight.
-export function useReversal(ref: RefObject<HTMLElement | null>, open: boolean, property: string) {
-  const active = useRef<{ start: number; flight: Flight }>(undefined)
+type Route = { start: number; flight: Inertia; node: Element }
+
+// Preserve CSS endpoints, native transitionend events and swipe offsets.
+// A reversal starts at the current value, without replaying the entry delay.
+export function useReversal(ref: RefObject<HTMLElement | null>, open: boolean, property: 'transform' | 'grid-template-rows') {
+  const routes = useRef(new Map<string | Element, Route>())
   useLayoutEffect(() => {
-    const last = active.current
-    active.current = undefined
     const node = ref.current
+    const previous = routes.current
+    routes.current = new Map()
     if (!node || reduce()) return
     const transitions = node.getAnimations()
-    const track = transitions.find(a => 'transitionProperty' in a && a.transitionProperty === property)
-    if (!track?.effect) return
     const now = Number(document.timeline.currentTime)
-    const elapsed = last ? now - last.start : 0
-    if (last && elapsed > 0 && elapsed < last.flight.duration && last.flight.to !== +open) {
-      const flight = turnFlight(+open, sampleFlight(last.flight, elapsed), motion.smooth)
-      redirect(track, flight)
-      active.current = { start: now, flight }
-      // Reopening a still-visible pane should not pause at half opacity.
-      if (open && elapsed < motion.quick) {
-        for (const a of transitions) {
-          if ('transitionProperty' in a && a.transitionProperty === 'opacity') a.effect?.updateTiming({ delay: 0 })
-        }
+    const grid = property === 'grid-template-rows'
+    const retime = (property: string, duration: number, travel: number, layer: Element = node, target = open) => {
+      const key = layer === node ? property : layer
+      const tracks = layer === node ? transitions : layer.getAnimations()
+      const track = tracks.find(a => 'transitionProperty' in a && a.transitionProperty === property)
+      if (!track?.effect) return
+      const last = previous.get(key)
+      const elapsed = last ? now - last.start : 0
+      const interrupted = last && last.node === layer && last.flight.move.to !== +target &&
+        elapsed >= 0 && elapsed < last.flight.duration
+      const current = interrupted ? sampleInertia(last.flight, elapsed) : undefined
+      const delay = current ? 0 : track.effect.getTiming().delay ?? 0
+      const flight = inertia(target, { duration, travel }, current)
+      const curve = timing(flight)
+      redirect(track, curve, delay)
+      routes.current.set(key, { start: now + delay, flight, node: layer })
+      if (!target && property !== 'transform') {
+        const hide = tracks.find(a => 'transitionProperty' in a && a.transitionProperty === 'visibility')
+        if (hide) redirect(hide, { duration: 0, easing: 'linear' }, curve.duration + delay)
       }
-    } else {
-      const { delay, duration } = track.effect.getTiming()
-      active.current = {
-        start: now + (delay ?? 0),
-        flight: { from: +!open, to: +open, duration: Number(duration), curve: releaseCurve },
+      return curve
+    }
+
+    if (!grid) {
+      const phone = matchMedia('(max-width:685px)').matches
+      retime('transform', open && !phone ? motion.glide : motion.smooth, phone ? 84 : 18)
+      retime('opacity', open ? motion.smooth : motion.quick, phone ? 84 : 18)
+      if (phone) {
+        for (const layer of node.parentElement!.querySelectorAll(':scope > .pile, :scope > .dock'))
+          retime('opacity', open ? motion.quick : motion.smooth, 84, layer, !open)
       }
+      return
+    }
+    const curve = retime(property, motion.smooth, node.firstElementChild?.scrollHeight || 100)
+    if (!curve) return
+    // Give the chevron, inset and content the same braking interval.
+    const trigger = node.id ? node.parentElement?.querySelector('[aria-controls="' + CSS.escape(node.id) + '"]') : null
+    const arrow = trigger?.querySelector('.lucide-chevron-down')
+    const inner = node.querySelector(':scope > .routing-inner > .routing')
+    for (const effect of [...transitions, ...(arrow?.getAnimations() ?? []), ...(inner?.getAnimations() ?? [])]) {
+      if ('transitionProperty' in effect && ['opacity', 'transform', 'rotate'].includes(String(effect.transitionProperty)))
+        redirect(effect, curve)
     }
   }, [ref, open, property])
 }
 
-// CSS normally shortens a reversed transition in proportion to the distance
-// already covered. Use the list's clock for the rail too, without affecting
-// hover, focus, selection or the visibility of the labels.
-function alignRail(rail: Element, flight: Flight) {
+export function useDisclosure(open: boolean) {
+  const ref = useRef<HTMLDivElement>(null)
+  useReversal(ref, open, 'grid-template-rows')
+  return ref
+}
+
+function alignRail(rail: Element, curve: Timing) {
   for (const animation of rail.getAnimations({ subtree: true })) {
     if (!('transitionProperty' in animation) || !(animation.effect instanceof KeyframeEffect)) continue
     if (!/^(width|height|left|bottom|padding-|margin-|row-gap|column-gap|border-)/.test(String(animation.transitionProperty))) continue
-    redirect(animation, flight)
+    redirect(animation, curve)
   }
 }
 
@@ -184,9 +251,16 @@ export function useListLayout(
     pile.dataset.folding = ''
     const after = mailLayout(list)
     const playing: Animation[] = []
-    const flight = foldFlight(spread, before.momentum)
-    const curve = { duration: flight.duration, easing: cssCurve(flight.curve) }
-    if (before.momentum) alignRail(rail, flight)
+    const controls: Element[] = []
+    captions.set(list, controls)
+    const range = before.range ?? {
+      travel: Math.max(1, Math.abs(before.box.left - after.box.left), Math.abs(before.box.width - after.box.width) / 2),
+      minWidth: Math.min(before.box.width, after.box.width) + 'px',
+      maxWidth: Math.max(before.box.width, after.box.width) + 'px',
+    }
+    const flight = foldFlight(spread, range.travel, before.momentum)
+    const curve = timing(flight)
+    alignRail(rail, curve)
     const shift = (x: number, y: number) => x + 'px ' + y + 'px'
     const move = (el: Element, x: number, y: number) => {
       const animation = el.animate([{ translate: shift(x, y) }, { translate: '0px 0px' }], curve)
@@ -194,6 +268,7 @@ export function useListLayout(
       return animation
     }
     const reveal = (el: Element, delay: number) => {
+      controls.push(el)
       playing.push(
         el.animate([{ opacity: 0, translate: spread ? '9px 0' : '-9px 0' }, {}], {
           delay,
@@ -208,26 +283,30 @@ export function useListLayout(
     // rail. Animate its contents relative to that edge, never scale the text.
     const dx = before.viewport.left - after.viewport.left
     const dy = before.viewport.top - after.viewport.top
-    // Move the column on the same layout clock as the canvas that samples
-    // the filter and search bounds. A compositor-only translate could put
-    // the letters a frame ahead of their glass during a fast return.
-    const inset = (x: number, y: number) => ({
-      marginLeft: x + 'px', marginRight: -x + 'px', marginTop: y + 'px', marginBottom: -y + 'px',
-    })
-    const track = pile.animate([inset(dx, dy), inset(0, 0)], curve)
+    // The two layouts have different insets. Capture the outer glass and
+    // the inner list independently so neither edge jumps during a reversal.
+    const inset = (box: DOMRect, viewport: DOMRect) => {
+      const x = box.left - after.box.left
+      const y = viewport.top - after.viewport.top
+      return {
+        marginLeft: x + 'px', marginRight: -x + 'px', marginTop: y + 'px', marginBottom: -y + 'px',
+        paddingLeft: viewport.left - box.left + 'px',
+      }
+    }
+    const track = pile.animate([inset(before.box, before.viewport), inset(after.box, after.viewport)], curve)
     playing.push(track)
-    if (spread) {
-      const extra = Math.max(0, before.viewport.width - after.viewport.width)
-      playing.push(
-        pile.animate(
-          [
-            { width: after.width + extra + 'px' },
-            { width: after.width + 'px', offset: seam },
-            { width: after.width + 'px' },
-          ],
-          curve,
-        ),
-      )
+    const fromWidth = before.box.width + 'px', toWidth = after.box.width + 'px'
+    // The right edge reaches the seam before the rail stops. On a late
+    // reversal the rail can coast a little further, but the edge is at rest.
+    const { minWidth, maxWidth } = range
+    const widths: Keyframe[] = [{ width: fromWidth, minWidth, maxWidth }, { width: toWidth, minWidth, maxWidth }]
+    if (spread) widths.splice(1, 0, { width: toWidth, offset: seam })
+    playing.push(pile.animate(widths, curve))
+    if (!spread) {
+      // Keep percentage-based sender columns at their final width while
+      // the glass opens, or every subject gets a second horizontal motion.
+      const width = after.viewport.width + 'px'
+      for (const child of [head, list]) playing.push(child.animate([{ width }, { width }], curve))
     }
     move(head.querySelector('h2')!, before.title.x - after.title.x - dx, before.title.y - after.title.y - dy)
     const delay = curve.duration * (spread ? 280 : 95) / motion.fold
@@ -264,6 +343,7 @@ export function useListLayout(
       )
       if (!spread) {
         const preview = row.querySelector('.tease')!
+        controls.push(preview)
         playing.push(
           preview.animate(
             frames.map((frame) => (frame.offset === 1 ? frame : { ...frame, opacity: 0 })),
@@ -278,15 +358,18 @@ export function useListLayout(
       // An already released track must not lend a stale velocity to that fold.
       if (!playing.length) return
       if (pending.current && track.playState === 'running') {
-        pending.current.momentum = sampleFlight(flight, Number(track.currentTime ?? 0))
+        pending.current.momentum = sampleInertia(flight, Number(track.currentTime ?? 0))
+        pending.current.range = range
       }
       track.onfinish = null
+      captions.delete(list)
       delete pile.dataset.folding
       if (!pending.current) rail.removeAttribute('data-rail-fold')
       for (const animation of playing) animation.cancel()
       playing.length = 0
       window.removeEventListener('resize', finish)
     }
+    for (const animation of playing) synchronize(animation)
     track.onfinish = finish
     window.addEventListener('resize', finish)
     return finish
@@ -416,7 +499,7 @@ export function focusResult(list: HTMLElement | null, index: number) {
 export function DepartingPane({ children }: { children: import('react').ReactNode }) {
   const cached = useRef<typeof children>(null)
   const showing = !!children
-  const present = useDeparture(showing ? true : undefined, 'pane')
+  const present = useDeparture(showing ? true : undefined, 'pane', motion.quick + 80)
   useLayoutEffect(() => {
     if (showing || !present) cached.current = children
   }, [children, present, showing])

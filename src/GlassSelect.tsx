@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 're
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown } from 'lucide-react'
 import { useDeparture } from './transitions'
+import { popupExitMs, usePopupMotion } from './usePopupMotion'
 import './glassSelect.css'
 
 interface GlassSelectProps<T> {
@@ -32,7 +33,7 @@ export function GlassSelect<T extends string | number>({
   const [owner, setOwner] = useState<HTMLElement>()
   const [outgoing, setOutgoing] = useState('')
   const open = !!owner && !disabled
-  const surface = useDeparture(open ? owner : undefined, id)
+  const surface = useDeparture(open ? owner : undefined, id, popupExitMs)
   const search = useRef({ text: '', time: 0 })
   const current = options.find(item => item.value === value)!
   function show() {
@@ -96,6 +97,7 @@ export function GlassSelect<T extends string | number>({
     viewport?.addEventListener('scroll', adjust, { signal })
     return () => { events.abort(); observer.disconnect(); cancelAnimationFrame(frame) }
   }, [open, disabled])
+  usePopupMotion(panel, open, 'menu', trigger)
 
   function navigate(event: KeyboardEvent) {
     if (event.nativeEvent.isComposing) return

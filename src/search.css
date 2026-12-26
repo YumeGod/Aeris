@@ -30,7 +30,8 @@
     color var(--quick),
     background-color var(--smooth),
     box-shadow var(--smooth),
-    outline-color var(--quick);
+    outline-color var(--quick),
+    scale var(--smooth) var(--spring);
 }
 .mail :is(.credential, .am-field, .label-field):is(:hover, :focus-within),
 .mail .connect-body :where(input:not(.register-address input), .port-trigger, .register-address):is(:hover, :focus-within) {
@@ -297,9 +298,7 @@
 .mail .scope-picker svg:last-child {
   width: 11px;
   height: 11px;
-  transition: rotate var(--smooth) var(--spring);
 }
 .mail .heading .find .scope-picker:is(:hover, :focus-visible, [aria-expanded=true]) { color: var(--focus); }
 .mail .scope-picker[aria-expanded=true] svg:last-child { rotate: 180deg; }
-.mail .scope-picker:active { scale: 0.96; }
 .mail:not(.optical) .scope-picker:is(:hover, :focus-visible, [aria-expanded=true]) { background: var(--hover); }

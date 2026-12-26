@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useDeparture } from './transitions'
+import { popupExitMs, usePopupMotion } from './usePopupMotion'
 
 const keys: Record<string, string> = {
   写邮件: 'C',
@@ -15,7 +16,9 @@ const keys: Record<string, string> = {
 
 export function Hint() {
   const [hint, setHint] = useState<{ label: string; x: number; y: number; rail: boolean }>()
-  const presented = useDeparture(hint, 'tooltip')
+  const panel = useRef<HTMLDivElement>(null)
+  const presented = useDeparture(hint, 'tooltip', popupExitMs)
+  usePopupMotion(panel, !!hint, 'hint')
   useEffect(() => {
     let timer = 0,
       anchor: HTMLElement | null = null
@@ -80,6 +83,7 @@ export function Hint() {
   }, [])
   return presented ? (
     <div
+      ref={panel}
       className="hint liquid-surface"
       data-leaving={!hint}
       aria-hidden

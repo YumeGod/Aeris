@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { loginAddress, loginSuffixes } from '../src/mailSuffix.ts'
-import { sampleFlight } from '../src/motion.ts'
-import { resizingDrops, suffixDrops, suffixFlight, suffixWidth } from '../src/suffixMotion.ts'
+import { sampleInertia } from '../src/inertia.ts'
+import { resizingDrops, sampleSuffixWidth, suffixDrops, suffixFlight, suffixWidth } from '../src/suffixMotion.ts'
 
 test('后缀按自有域名、Google、Microsoft、站长预设排列，只包含开启的入口', () => {
   const presets = { 'qq.com': {}, '163.com': {} }
@@ -44,19 +44,19 @@ test('只为非空用户名补全后缀，保留长域名和手动输入的地�
 
 test('输入和删除 @ 时可连续折返，保留水滴的位置与速度', () => {
   for (const manual of [true, false]) {
-    const flight = suffixFlight(manual)
-    const current = sampleFlight(flight, 170)
-    const back = suffixFlight(!manual, current)
-    const join = sampleFlight(back, 0)
+    const flight = suffixFlight(manual, 140)
+    const current = sampleInertia(flight, 170)
+    const back = suffixFlight(!manual, 140, current)
+    const join = sampleInertia(back, 0)
     assert.ok(Math.abs(join.position - current.position) < 1e-6)
     assert.ok(Math.abs(join.velocity - current.velocity) < 1e-6)
-    assert.ok((sampleFlight(back, 12).position - current.position) * current.velocity > 0)
-    const again = suffixFlight(manual, sampleFlight(back, 12))
+    assert.ok(sampleInertia(back, 33).velocity * current.velocity > 0)
+    const again = suffixFlight(manual, 140, sampleInertia(back, 12))
     for (let ms = 0; ms < again.duration; ms += 8) {
-      const { position } = sampleFlight(again, ms)
+      const { position } = sampleInertia(again, ms)
       assert.ok(position >= 0 && position <= 1)
     }
-    assert.deepEqual(sampleFlight(again, again.duration), { position: +manual, velocity: 0 })
+    assert.deepEqual(sampleInertia(again, again.duration), { position: +manual, velocity: 0 })
   }
 })
 
@@ -79,15 +79,17 @@ test('连续选择不同长度的域名，左缘继承速度，右端不漂移',
   for (const [start, end] of [[136, 85], [85, 136]]) {
     const first = suffixWidth(start, end)
     for (const ms of [45, 130, 290, 420]) {
-      const { position, velocity } = sampleFlight(first, ms)
+      const { position, velocity } = sampleSuffixWidth(first, ms)
       const reverse = suffixWidth(position, start, velocity)
-      const handoff = sampleFlight(reverse, 0)
+      const handoff = sampleSuffixWidth(reverse, 0)
       assert.ok(Math.abs(handoff.position - position) < .001)
       assert.ok(Math.abs(handoff.velocity - velocity) < .00001)
-      assert.deepEqual(sampleFlight(reverse, reverse.duration), { position: start, velocity: 0 })
-      for (let i = 0; i <= reverse.duration; i += 16) {
-        const { position: width } = sampleFlight(reverse, i)
-        const cap = resizingDrops(i / reverse.duration, start - position, width, 320, 22, 1)
+      assert.ok(sampleSuffixWidth(reverse, 33).velocity * velocity > 0)
+      const { duration } = reverse.flight
+      assert.deepEqual(sampleSuffixWidth(reverse, duration), { position: start, velocity: 0 })
+      for (let i = 0; i <= duration; i += 16) {
+        const { position: width } = sampleSuffixWidth(reverse, i)
+        const cap = resizingDrops(i / duration, start - position, width, 320, 22, 1)
         assert.ok(width > 80 && width < 141)
         assert.equal(cap.x + cap.rx, 312)
         assert.ok(cap.ry >= 13 && cap.ry <= 18)
@@ -97,6 +99,8 @@ test('连续选择不同长度的域名，左缘继承速度，右端不漂移',
 })
 
 test('等宽域名也有轻微融合，前后两端不残留高光', () => {
+  const same = suffixWidth(114, 114, -.2)
+  assert.deepEqual(sampleSuffixWidth(same, 100), { position: 114, velocity: 0 })
   for (const delta of [-40, 0, 40]) {
     const cap = p => resizingDrops(p, delta, 114, 350, 22, 1)
     assert.equal(cap(0).alpha, 0)

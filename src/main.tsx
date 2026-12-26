@@ -53,6 +53,7 @@ import { deliveryError } from './delivery'
 import { FolderEditor } from './FolderEditor'
 import { movedKey, type FolderAction } from './folderChanges'
 import { dismissDialog } from './dialog'
+import { popupExitMs, usePopupMotion } from './usePopupMotion'
 import {
   DepartingPane,
   useDeparture,
@@ -215,8 +216,9 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     if (offline) connect(box)
     else if (!web.syncing) void web.sync()
   }
-  const panel = useDeparture(menu, id)
-  const toast = useDeparture(notice, id)
+  const panel = useDeparture(menu, id, popupExitMs)
+  const toast = useDeparture(notice, id, popupExitMs)
+  const toastRef = useRef<HTMLDivElement>(null)
   const [hoveredToast, setHoveredToast] = useState<Notice>()
   const [focusedToast, setFocusedToast] = useState<Notice>()
   const [suggestion, setSuggestion] = useState(-1)
@@ -285,6 +287,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   const totals = useMemo(() => unreadCounts(box.messages), [box.messages])
   const count = (v: View) => v === 'drafts' ? box.drafts.length : totals.get(v) ?? 0
   const failed = store.state === 'failed'
+  usePopupMotion(toastRef, failed || !!notice, 'notice')
   const EmptyIcon = query.trim()
     ? Search
     : withFiles
@@ -1509,7 +1512,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
         />
       )}
       {failed ? (
-        <div role="alert" className="notice liquid-surface">
+        <div ref={toastRef} role="alert" className="notice liquid-surface">
           <CircleAlert size={16} aria-hidden />
           <span>{runtime.hosted ? store.error || '无法保存更改，请检查网络' : '未保存，请检查本地空间'}</span>
           <button onClick={store.retry}>重试</button>
@@ -1518,6 +1521,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
         toast && (
           <div
             role="status"
+            ref={toastRef}
             className="notice liquid-surface"
             data-leaving={!notice}
             inert={!notice}

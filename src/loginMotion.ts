@@ -1,25 +1,29 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { cssCurve, fieldDrift, motion, tangentCurve } from './motion'
+import { fieldDrift, motion } from './motion.ts'
+import { inertia, playInertia, sampleInertia, type Inertia } from './inertia.ts'
 
 type Direction = 'expand' | 'return'
 export type ChangeStep = (direction: Direction, update: () => void) => void
 const middle = (r: DOMRect) => r.y + r.height / 2
-type Sample = { time: number; panel: DOMRect; mark?: DOMRect }
+type Shape = { flight: Inertia; w: number; h: number; y: number; travel: number }
 
-// Project the last frame's velocity onto the new path. A negative initial
-// Bézier slope lets the glass coast past a turn. Shorten the handle on a
-// fast flick so a small remaining distance never produces a large overshoot.
-function continuedEase(previous: DOMRect | undefined, from: DOMRect, to: DOMRect,
-  elapsed: number, duration: number, normal: string) {
-  if (!previous || !(elapsed > 0 && elapsed < 75)) return normal
-  const w = to.width - from.width, h = to.height - from.height, y = middle(to) - middle(from)
-  const distance = w * w + h * h + y * y
-  if (distance < 1) return normal
-  const travel = w * (from.width - previous.width) + h * (from.height - previous.height) +
-    y * (middle(from) - middle(previous))
-  const slope = travel * duration / (distance * elapsed)
-  return cssCurve(tangentCurve(slope))
+// Each new form has a different natural size. Express the remaining width,
+// height and centre offset along one path to the new layout. Project the
+// previous velocity onto it once, including turns during the coasting phase.
+export function formFlight(from: DOMRect, to: DOMRect, duration: number, last?: Shape, elapsed = 0) {
+  const w = (from.width - to.width) / 2, h = (from.height - to.height) / 2, y = middle(from) - middle(to)
+  const distance = Math.hypot(w, h, y)
+  const active = last && elapsed < last.flight.duration && distance > 1 ? last : undefined
+  const travel = Math.max(1, distance, active?.travel ?? 0)
+  const start = active ? distance / travel : 1
+  const current = active && {
+    position: start,
+    velocity: sampleInertia(active.flight, elapsed).velocity *
+      (w * active.w + h * active.h + y * active.y) / (distance * travel),
+  }
+  const flight = inertia(false, { duration, travel, curve: [.22, .76, .2, 1] }, current)
+  return { flight, start, w: w / start, h: h / start, y: y / start, travel }
 }
 
 function tracks(content: HTMLElement) {
@@ -36,11 +40,13 @@ function tracks(content: HTMLElement) {
 // DOM nodes but can change width and curvature without stretching the type.
 export function useLoginMotion(root: RefObject<HTMLElement | null>) {
   const animations = useRef<Animation[]>([])
+  const morph = useRef<{ shape: Shape; animation: Animation }>(undefined)
   const timer = useRef<number | undefined>(undefined)
   const trigger = useRef<HTMLElement | null>(null)
   function stop() {
     for (const a of animations.current) a.cancel()
     animations.current = []
+    morph.current = undefined
   }
   useLayoutEffect(() => () => {
     stop()
@@ -66,18 +72,15 @@ export function useLoginMotion(root: RefObject<HTMLElement | null>) {
       return animation
     }
 
-    let sample: Sample | undefined, prior: Sample | undefined
+    const follow = (node: HTMLElement, flight: Inertia, frame: (progress: number) => Keyframe) => {
+      const animation = playInertia(node, flight, frame)
+      // Return control of intrinsic sizing to the form after the last frame.
+      animation.effect?.updateTiming({ fill: 'backwards' })
+      animations.current.push(animation)
+      return animation
+    }
     if (!reduce) {
-      // Sample only during an interrupted fade. Ordinary transitions need
-      // no additional per-frame work and remain native Web Animations.
-      let frame = 0
-      const observe = (time: number) => {
-        prior = sample
-        sample = { time, panel: surface.getBoundingClientRect(), mark: emblem?.getBoundingClientRect() }
-        frame = requestAnimationFrame(observe)
-      }
       const turning = animations.current.some(a => a.playState === 'running')
-      if (turning) observe(Number(document.timeline.currentTime))
       clearTimeout(timer.current)
       surface.dataset.flow = direction
       timer.current = window.setTimeout(() => { delete surface.dataset.flow }, 760)
@@ -85,11 +88,9 @@ export function useLoginMotion(root: RefObject<HTMLElement | null>) {
       // A half-entered form needs only a short release. Waiting out the
       // full fade would let a quick Back finish most of the outward trip.
       const fadeMs = turning ? 22 + 48 * alpha : 115
-      const exit = play(content, [
-        { opacity: alpha },
-        { opacity: 0 },
-      ], fadeMs, 0, motion.exit)
-      exit.effect?.updateTiming({ fill: 'both' })
+      const fade = inertia(false, { duration: fadeMs, travel: 140, curve: [.4, 0, .6, 1] })
+      const exit = playInertia(content, fade, p => ({ opacity: alpha * p }))
+      animations.current.push(exit)
       // Before the next form mounts, Escape would otherwise be ignored
       // or dismiss the entire native account dialog underneath it.
       let reversed = false
@@ -97,13 +98,14 @@ export function useLoginMotion(root: RefObject<HTMLElement | null>) {
         if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || reversed) return
         event.preventDefault()
         reversed = true
-        const opacity = getComputedStyle(content).opacity
+        const at = sampleInertia(fade, Number(exit.currentTime))
+        const back = inertia(true, { duration: motion.quick, travel: 140 },
+          { position: alpha * at.position, velocity: alpha * at.velocity })
         exit.cancel()
-        play(content, [{ opacity }, { opacity: 1 }], motion.quick, 0, 'cubic-bezier(.18,-.18,.25,1)')
+        follow(content, back, opacity => ({ opacity }))
       }
       if (direction === 'expand') document.addEventListener('keydown', undo, true)
       await exit.finished.catch(() => {})
-      cancelAnimationFrame(frame)
       document.removeEventListener('keydown', undo, true)
       if (!center.isConnected) return
       if (reversed) {
@@ -117,10 +119,8 @@ export function useLoginMotion(root: RefObject<HTMLElement | null>) {
     const from = surface.getBoundingClientRect()
     const badge = emblem?.getBoundingClientRect()
     const radius = shell && !reduce ? getComputedStyle(shell).borderTopLeftRadius : '38px'
-    const now = sample ? Number(document.timeline.currentTime) : 0
-    // Some engines settle the finished promise after that frame's RAF.
-    if (sample?.time === now) sample = prior
-    const elapsed = sample ? now - sample.time : 0
+    const last = morph.current
+    const elapsed = Number(last?.animation.currentTime ?? 0)
     stop()
     flushSync(update)
     if (!center.isConnected) return
@@ -128,27 +128,22 @@ export function useLoginMotion(root: RefObject<HTMLElement | null>) {
     content.inert = false
     const to = surface.getBoundingClientRect()
     if (!reduce) {
-      const dy = middle(from) - middle(to)
       const ease = 'cubic-bezier(.22,.76,.2,1)'
-      const duration = shell ? 540 : 480
-      const glide = continuedEase(sample?.panel, from, to, elapsed, duration, ease)
+      const shape = formFlight(from, to, shell ? 540 : 480, last?.shape, elapsed)
+      const animation = follow(surface, shape.flight, p => {
+        const width = to.width + shape.w * 2 * p, height = to.height + shape.h * 2 * p
+        const transform = 'translateY(' + shape.y * p + 'px)'
+        return shell ? { width: width + 'px', height: height + 'px', transform } :
+          { transform: transform + ' scale(' + width / to.width + ',' + height / to.height + ')' }
+      })
+      morph.current = { shape, animation }
       if (shell) {
-        play(shell, [
-          { width: from.width + 'px', height: from.height + 'px', transform: 'translateY(' + dy + 'px)' },
-          { width: to.width + 'px', height: to.height + 'px', transform: 'translateY(0)' },
-        ], duration, 0, glide)
         play(shell, [
           { borderRadius: radius, scale: '1 1' },
           { borderRadius: '48px', scale: sign > 0 ? '1.012 .994' : '.994 1.009', offset: .32 },
           { borderRadius: '37px', scale: sign > 0 ? '.999 1.003' : '1.003 .999', offset: .73 },
           { borderRadius: '38px', scale: '1 1' },
         ], 610, 0, 'ease-in-out')
-      } else {
-        // The in-app account switcher keeps its single native dialog.
-        play(surface, [
-          { transform: 'translateY(' + dy + 'px) scale(' + from.width / to.width + ',' + from.height / to.height + ')' },
-          { transform: 'none' },
-        ], duration, 0, glide)
       }
       // Measure after positioning the dialog. Its fields move in local pixels
       // while their old and new centres are measured in viewport pixels.
@@ -163,10 +158,10 @@ export function useLoginMotion(root: RefObject<HTMLElement | null>) {
       }
       if (badge && emblem) {
         const dest = emblem.getBoundingClientRect()
-        play(emblem, [
-          { top: middle(badge) - middle(dest) + 'px', transform: 'scale(' + badge.width / dest.width + ')' },
-          { top: '0px', transform: 'none' },
-        ], 555, 0, continuedEase(sample?.mark, badge, dest, elapsed, 555, 'cubic-bezier(.23,.79,.21,1.035)'))
+        follow(emblem, shape.flight, p => ({
+          top: (middle(badge) - middle(dest)) * p / shape.start + 'px',
+          transform: 'scale(' + (1 + (badge.width / dest.width - 1) * p / shape.start) + ')',
+        }))
       }
       play(content, [{ opacity: 0 }, { opacity: 1 }], 310, 0, 'cubic-bezier(.32,.04,.23,1)')
     }

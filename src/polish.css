@@ -214,13 +214,14 @@
   font-weight: 480;
   border-radius: 14px;
 }
-.mail .address svg,
-.mail .current-folder svg {
+.mail .address svg {
   transition: transform var(--smooth) var(--ease-out);
 }
-.mail .address[aria-expanded='true'] svg,
-.mail .current-folder[aria-expanded='true'] svg {
+.mail .address[aria-expanded='true'] svg {
   transform: rotate(180deg);
+}
+.mail .current-folder[aria-expanded='true'] svg {
+  rotate: 180deg;
 }
 .mail .address:hover small {
   color: var(--focus);
@@ -359,18 +360,6 @@
     transform: none;
   }
 }
-/* A dismissal adds its own transform, starting at zero velocity. The
-   incoming translate and scale keep coasting underneath it. */
-@keyframes scene-in {
-  from {
-    translate: 0 var(--float-distance);
-    scale: var(--float-scale);
-  }
-  to {
-    translate: 0 0;
-    scale: 1;
-  }
-}
 @keyframes select-in {
   from {
     opacity: 0.2;
@@ -395,57 +384,31 @@
   }
 }
 .mail dialog[open].liquid-surface {
-  --float-distance: 14px;
-  --float-scale: .965;
-  --surface-fade: var(--smooth) var(--ease-out);
-  animation: scene-in var(--smooth) var(--ease-out);
   opacity: 1;
   transition:
     --shine-x var(--smooth) var(--ease-out),
     --shine-y var(--glide) var(--ease-out),
-    color var(--quick), background-color var(--smooth), box-shadow var(--smooth),
-    opacity var(--surface-fade),
-    transform var(--quick) var(--ease-in);
+    color var(--quick), background-color var(--smooth), box-shadow var(--smooth);
 }
-/* Matching endpoints let the browser shorten both fades by exactly the
-   same amount when Escape interrupts a partially visible dialog. */
+/* The native backdrop lives in its own layer. Follow the same opacity
+   as the glass, including its brief glide on an interrupted opening. */
 .mail dialog[open]::backdrop {
-  opacity: 1;
-  transition: opacity var(--smooth) var(--ease-out);
-}
-@starting-style {
-  .mail dialog[open].liquid-surface,
-  .mail dialog[open]::backdrop { opacity: 0; }
+  opacity: inherit;
 }
 .mail dialog[open][data-closing='true'] {
-  --surface-fade: var(--quick) var(--ease-in);
   opacity: 0;
-  transform: translateY(6px) scale(.978);
   pointer-events: none;
 }
-.mail dialog[data-closing='true']::backdrop {
-  opacity: 0;
-  transition: opacity var(--quick) var(--ease-in);
-}
-.mail .popover {
-  --float-distance: 3px;
-  --float-scale: .95;
-  animation: scene-in var(--smooth) var(--ease-out);
+/* Opacity and geometry share a single reversible animation. CSS only
+   supplies the resting states and the independent pointer reflection. */
+.mail :is(.popover, .am-contacts, .notice, .hint).liquid-surface {
   transition:
     --shine-x var(--smooth) var(--ease-out),
-    --shine-y var(--glide) var(--ease-out),
-    opacity var(--quick) var(--ease-out),
-    transform var(--quick) var(--ease-in);
+    --shine-y var(--glide) var(--ease-out);
 }
-.mail .popover[data-leaving='true'] {
+.mail :is(.popover, .am-contacts, .notice, .hint).liquid-surface[data-leaving='true'] {
   opacity: 0;
-  transform: scale(.967) translateY(3px);
-  transition-duration: var(--quick);
-  transition-timing-function: var(--ease-in);
   pointer-events: none;
-}
-@starting-style {
-  .mail .popover { opacity: 0; }
 }
 .popover button {
   transition:
@@ -470,8 +433,6 @@
   padding: 5px 6px 5px 15px;
   box-shadow: var(--floating);
   border: 1px solid var(--border);
-  --float-distance: 7px;
-  --float-duration: var(--smooth);
 }
 .mail .notice[role='status'] > svg {
   color: var(--focus);
@@ -486,33 +447,6 @@
   box-shadow: var(--floating);
   border: 1px solid var(--border);
   backdrop-filter: blur(22px);
-  --float-distance: 3px;
-  --float-duration: var(--quick);
-}
-.mail :is(.notice, .hint).liquid-surface {
-  transition:
-    --shine-x var(--smooth) var(--ease-out),
-    --shine-y var(--glide) var(--ease-out),
-    opacity var(--float-duration) var(--ease-out),
-    transform var(--quick) var(--ease-in);
-}
-.mail :is(.notice, .hint).liquid-surface[data-leaving='true'] {
-  opacity: 0;
-  transform: translateY(var(--float-distance));
-  transition-duration: var(--quick);
-  transition-timing-function: var(--ease-in);
-  pointer-events: none;
-}
-@starting-style {
-  .mail :is(.notice, .hint).liquid-surface { opacity: 0; }
-}
-/* Preserve the horizontal centring offset of both kinds of feedback. */
-@supports (animation-composition: add) {
-  .mail :is(.notice, .hint).liquid-surface {
-    --float-scale: 1;
-    animation: scene-in var(--float-duration) var(--ease-out);
-    animation-composition: add;
-  }
 }
 .hint kbd {
   display: inline-block;
@@ -525,7 +459,9 @@
 }
 .mail .current-folder {
   transition:
-    color var(--quick),
+    color var(--smooth),
+    opacity var(--quick),
+    font-weight var(--quick),
     scale var(--smooth) var(--spring);
 }
 .mail .current-folder:hover {
@@ -542,7 +478,24 @@
 }
 .mail .ico:not(:disabled):active {
   scale: 0.91;
-  transition-duration: 0.085s;
+  transition-duration: var(--press);
+}
+/* Keep each menu's anchor still while its trigger yields. */
+.mail :is(.current-folder, .scope-picker) {
+  transform-origin: left bottom;
+}
+.mail button[aria-expanded]:is(.glass-select, .filter-icon, .account, .tools .ico) {
+  transform-origin: right bottom;
+}
+.mail .ico[aria-expanded]:not(.account) {
+  transition-timing-function: var(--spring);
+}
+.mail button[aria-expanded]:enabled:is(:active, [data-tap]) {
+  scale: .982;
+  transition-duration: var(--press);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mail button[aria-expanded]:enabled:active { scale: 1; }
 }
 .mail .ico[aria-expanded='true'] {
   background: var(--hover);
@@ -625,7 +578,6 @@
 .mail .reading h1,
 .mail .who b,
 .mail .who time,
-.mail .current-folder,
 .mail .from time {
   transition:
     color var(--smooth),

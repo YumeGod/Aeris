@@ -715,8 +715,8 @@
   .mail .pile:not([data-folding]) .row :is(.tease, .row-tag) {
     transition: opacity var(--fold-lead) ease-in-out;
   }
-  .mail[data-arranging] .pile .heading :is(.actions, .search-lane),
-  .mail[data-arranging] .pile .list .row :is(.row-file, .row-tag, .row-actions, .row-action-toggle, .tease, .row-star, time),
+  .mail[data-arranging] .pile:not([data-folding]) .heading :is(.actions, .search-lane),
+  .mail[data-arranging] .pile:not([data-folding]) .list .row :is(.row-file, .row-tag, .row-actions, .row-action-toggle, .tease, .row-star, time),
   .mail[data-arranging] .pile .list .row .open-message::after {
     opacity: 0;
     transition: opacity var(--fold-lead) ease-in-out;
@@ -728,6 +728,11 @@
   .mail[data-spread='no'] .list,
   .mail[data-spread='yes'] .list {
     overflow-anchor: none;
+  }
+  /* Keep the returning inbox columns in their final layout while the
+     glass edge is still opening over them. */
+  .mail[data-spread='no'] .pile[data-folding] {
+    overflow: clip;
   }
   /* Expose secondary controls when the two columns have cleared each other. */
   .mail .pile[data-folding] .row .row-actions,

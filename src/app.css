@@ -32,13 +32,15 @@ nav {
   --popup: color-mix(in srgb, var(--paper) 89%, transparent);
 }
 .mail .list {
-  --row-height: clamp(78px, calc((100% + 4px) / var(--visible-rows, 5) - 4px), 105px);
+  --row-height: clamp(93px, calc((100% + 4px) / var(--visible-rows, 5) - 4px), 120px);
 }
 .mail[data-density='compact'] .list {
   --row-height: clamp(60px, calc((100% + 4px) / var(--visible-rows, 7) - 4px), 78px);
 }
-.mail[data-spread='no'][data-density='comfortable'] .list {
-  --row-height: clamp(93px, calc((100% + 4px) / var(--visible-rows, 5) - 4px), 120px);
+@container (min-width:686px) {
+  .mail[data-spread='yes'][data-density='comfortable'] .list {
+    --row-height: clamp(78px, calc((100% + 4px) / var(--visible-rows, 5) - 4px), 105px);
+  }
 }
 .mail[data-spread='no'][data-density='compact'] .tease {
   display: none;
@@ -409,6 +411,10 @@ nav {
   }
 }
 @container (max-width:685px) {
+  /* The mobile inbox fades behind the reader without changing row layout. */
+  .mail[data-density='comfortable'] .row .tease {
+    display: block;
+  }
   .mail .dock {
     bottom: max(14px, env(safe-area-inset-bottom), 2.7dvh);
   }

@@ -26,6 +26,7 @@
 | 已有邮箱 | [Gmail 与 Outlook](oauth.md) · [IMAP / SMTP](setup.md#配置登录入口) |
 | 域名邮箱 | [接入 mailcow](mailcow.md) · [邀请与审核](admin.md#注册策略) |
 | 日常管理 | [站长后台](admin.md) · [备份](deployment.md#在线备份) · [恢复演练](deployment.md#隔离恢复演练) |
+| 版本管理 | [安装发布包](release.md#安装发布包) · [发布新版本](release.md#发布新版本) · [升级与回滚](deployment.md#升级与回滚) |
 
 ## 开发与设计
 

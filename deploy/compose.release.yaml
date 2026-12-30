@@ -1,0 +1,5 @@
+# Layer over compose.yaml to use a published image with the existing data volumes.
+services:
+  app:
+    build: !reset null
+    image: "${AERIS_IMAGE:?Set AERIS_IMAGE to the Aeris image digest or version from GitHub Releases}"

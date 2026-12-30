@@ -7,7 +7,15 @@ import tseslint from 'typescript-eslint'
 const unused = { ignoreRestSiblings: true, argsIgnorePattern: '^_' }
 
 export default defineConfig(
-  globalIgnores(['dist/', 'public/pdfjs/', 'coverage/', 'playwright-report/', 'blob-report/', 'test-results/']),
+  globalIgnores([
+    'dist/',
+    'release/',
+    'public/pdfjs/',
+    'coverage/',
+    'playwright-report/',
+    'blob-report/',
+    'test-results/',
+  ]),
   {
     files: ['**/*.{js,mjs,ts,tsx}'],
     extends: [js.configs.recommended],

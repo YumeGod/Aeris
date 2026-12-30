@@ -59,7 +59,7 @@ npm run preview:all
 | --- | --- |
 | 连接已有邮箱 | [Google 与 Microsoft OAuth](docs/oauth.md) · [IMAP / SMTP](docs/setup.md#配置登录入口) |
 | 运营自己的域名邮箱 | [接入邮件服务器](docs/mailcow.md) · [开放注册与审核](docs/admin.md#注册策略) |
-| 部署与维护 | [Docker Compose 与备份](docs/deployment.md) · [站长后台](docs/admin.md#正式启用) |
+| 部署与维护 | [版本发布](docs/release.md) · [Docker Compose 与备份](docs/deployment.md) · [站长后台](docs/admin.md#正式启用) |
 
 **数据存在哪里？** 邮件原件由邮箱服务商保存。Aeris 服务器[加密保存](docs/guide.md#账户和存储)外接邮箱凭据、通讯录、偏好、草稿和待发邮件（含附件）。草稿默认也同步到支持写入的原邮箱。请只在可信站点绑定邮箱。
 

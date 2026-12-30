@@ -31,11 +31,11 @@ openssl rand -hex 32
 
 把生成的 64 位十六进制密钥保存在密码管理器和受限环境文件中。不要复用账户库主密钥、OAuth 或 mailcow 凭据、邀请码，也不要把密钥放入前端、网址或仓库。
 
-重启会结束邮箱和站长会话，请先通知用户保存编辑。升级代码、修改密钥或清空密钥关闭后台后，在项目根目录执行以下命令。
+重启会结束邮箱和站长会话，请先通知用户保存编辑。修改或清空密钥后，按[部署方式](deployment.md#1-验证配置)在项目根目录定义 `aeris_compose`，沿用当前镜像重启。如需升级版本，见[升级与回滚](deployment.md#升级与回滚)。
 
 ```sh
-docker compose --env-file /etc/aeris/aeris.env config --quiet
-docker compose --env-file /etc/aeris/aeris.env up -d --build --force-recreate --wait app
+aeris_compose config --quiet &&
+  aeris_compose up -d --no-build --pull never --force-recreate --wait app
 ```
 
 </details>

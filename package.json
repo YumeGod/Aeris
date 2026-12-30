@@ -14,7 +14,9 @@
     "prepreview:all": "node scripts/pdf-assets.mjs",
     "preview:all": "node scripts/preview.mjs",
     "lint": "eslint . --max-warnings=0",
-    "format:check": "prettier --check .prettierrc.json package.json .github/workflows/ci.yml eslint.config.mjs playwright.config.mjs \"tests/e2e/**/*.mjs\"",
+    "format:check": "prettier --check .prettierrc.json package.json .github/workflows/ci.yml eslint.config.mjs playwright.config.mjs \"tests/e2e/**/*.mjs\" \"scripts/release-*.mjs\" \"tests/unit/release-*.test.mjs\"",
+    "release:check": "node scripts/release-version.mjs",
+    "release:pack": "npm run build && node scripts/release-pack.mjs",
     "test": "node --experimental-strip-types --test \"tests/**/*.test.mjs\"",
     "test:e2e": "playwright test --project=chromium",
     "test:visual": "playwright test --project=visual",
@@ -54,6 +56,7 @@
     "fake-indexeddb": "^6.2.2",
     "globals": "17.15.1",
     "prettier": "3.10.3",
+    "semver": "^7.8.6",
     "typescript": "~5.9.2",
     "typescript-eslint": "8.79.0",
     "vite": "^7.1.5"

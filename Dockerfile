@@ -16,6 +16,12 @@ FROM base AS dependencies
 RUN npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
 
 FROM base AS production
+ARG AERIS_VERSION
+ARG AERIS_REVISION
+ARG AERIS_SOURCE
+LABEL org.opencontainers.image.version=$AERIS_VERSION \
+      org.opencontainers.image.revision=$AERIS_REVISION \
+      org.opencontainers.image.source=$AERIS_SOURCE
 ENV NODE_ENV=production PORT=5173 AERIS_DATA_DIR=/var/lib/aeris
 RUN mkdir -p /var/lib/aeris \
     && chown node:node /var/lib/aeris \

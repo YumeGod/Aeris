@@ -1,6 +1,6 @@
 # Aeris 单实例托管
 
-[Aeris](../README.md) · [文档目录](README.md) · [配置](#一次性配置) · [启动](#检查并启动) · [验收](#上线验收和监控) · [备份](#在线备份) · [恢复](#隔离恢复演练)
+[Aeris](../README.md) · [文档目录](README.md) · [配置](#一次性配置) · [启动](#检查并启动) · [验收](#上线验收和监控) · [备份](#在线备份) · [恢复](#隔离恢复演练) · [回滚](#升级与回滚)
 
 在一台 Linux 主机上用 Docker Compose 运行 Aeris。准备独立的 HTTPS 域名，以下用 `webmail.example.com` 举例。若只在自己的电脑上收发邮件，见[本机启动](setup.md#本机启动)。
 
@@ -94,17 +94,39 @@ ENV
 
 ### 1. 验证配置
 
-在项目根目录定义 `aeris_compose`，后文在同一终端沿用。只有应用容器接收主密钥、登录配置和 mailcow 凭据。请勿输出完整的 `docker compose config`、容器环境或调试转储。
+在项目根目录**选择一种方式**，后续命令在同一终端沿用所选函数。只有应用容器接收主密钥、登录配置和 mailcow 凭据。请勿输出完整的 `docker compose config`、容器环境或调试转储。
 
-以下权限命令适用于普通 Linux Docker。使用用户命名空间或 rootless Docker 时，请按实际映射调整属组，确保容器内的 `node` 用户对配置文件可读不可写。
+**使用发布镜像**　适用于 Linux x86-64，建议使用 Compose 2.24.4 或更高版本。使用与目标版本配套的 Compose 文件和 Caddyfile。在 `/etc/aeris/aeris.env` 中设置 `AERIS_IMAGE`，从 [GitHub Releases](https://github.com/YumeGod/Aeris/releases) 复制完整镜像引用。
+
+- 推荐固定摘要，如 `ghcr.io/yumegod/aeris@sha256:<64 位摘要>`。也可指定完整版本，如标签 `v1.2.3` 对应 `ghcr.io/yumegod/aeris:1.2.3`。示例版本仅说明格式，不提供 `latest`。
+- [镜像覆盖文件](../deploy/compose.release.yaml)用 [Compose 的 `!reset`](https://docs.docker.com/reference/compose-file/merge/#reset-value) 移除源码构建。请保留两个 `-f` 参数及顺序，缺少镜像引用时配置检查会失败。发布规则见[版本发布](release.md)。
+
+```sh
+aeris_compose() {
+  docker compose -f compose.yaml -f deploy/compose.release.yaml --env-file /etc/aeris/aeris.env "$@"
+}
+aeris_prepare_image() {
+  aeris_compose "$@" pull app
+}
+```
+
+**从源码构建**　默认使用仓库的 `compose.yaml`，无需设置 `AERIS_IMAGE`。
 
 ```sh
 aeris_compose() {
   docker compose --env-file /etc/aeris/aeris.env "$@"
 }
+aeris_prepare_image() {
+  aeris_compose "$@" build --pull app
+}
+```
+
+**检查并准备镜像**　以下权限命令适用于普通 Linux Docker。使用用户命名空间或 rootless Docker 时，请按实际映射调整属组，确保容器内的 `node` 用户对配置文件可读不可写。
+
+```sh
 aeris_compose config --quiet
 aeris_compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-aeris_compose build --pull app
+aeris_prepare_image
 node_gid=$(aeris_compose run --rm --no-deps -T app id -g)
 chgrp "$node_gid" /etc/aeris/aeris.config.json
 chmod 0640 /etc/aeris/aeris.config.json
@@ -214,7 +236,7 @@ JS
 <details>
 <summary>查看隔离导入与校验命令</summary>
 
-沿用[验证配置](#1-验证配置)时定义的 `aeris_compose` 函数。
+沿用[验证配置](#1-验证配置)时定义的两个函数。使用发布镜像时，先核对 `AERIS_IMAGE` 与快照记录的摘要一致。
 
 ```sh
 (
@@ -222,7 +244,7 @@ JS
   : "${backup_dir:?请先设置备份目录}"
   (cd "$backup_dir" && sha256sum -c SHA256SUMS)
   recovery="aeris-restore-$(date -u +%Y%m%d%H%M%S)"
-  aeris_compose -p "$recovery" build app
+  aeris_prepare_image -p "$recovery"
   aeris_compose -p "$recovery" run --rm --no-deps -T app node --input-type=module -e '
 import { createWriteStream, readdirSync } from "node:fs"
 import { pipeline } from "node:stream/promises"
@@ -262,6 +284,22 @@ SMTP 回执在同一 SQLite 库加密保存，按账户和请求 ID 去重，有
 
 ## 升级与回滚
 
-升级前保留旧镜像与配置，备份并验证恢复。在维护窗口更新代码与镜像，重新执行[配置检查和构建](#检查并启动)，再运行 `aeris_compose up -d --force-recreate --wait`。失败时停止新实例，恢复兼容的旧镜像、配置及必要的数据库快照，重新验收。
+先阅读[发布说明](https://github.com/YumeGod/Aeris/releases)，记录当前镜像摘要或源码提交、Compose 项目名和卷名。保留配套配置、主密钥和旧镜像，完成[备份](#在线备份)并验证可恢复。切换时沿用原项目名和数据卷，确保只有一个实例写入。重启会结束会话，请通知用户保存草稿。
+
+**升级**　在维护窗口把 `/etc/aeris/aeris.env` 中的 `AERIS_IMAGE` 改为新版本摘要。源码部署则切换到目标标签。核对该版 Compose 文件，重新执行[验证配置](#1-验证配置)，确认检查和镜像准备成功后再替换应用。
+
+```sh
+aeris_compose up -d --no-build --pull never --force-recreate --wait app
+aeris_compose ps
+```
+
+**回滚**　先执行 `aeris_compose stop app`，保留数据卷和故障现场。根据数据库兼容性选择恢复方式。
+
+| 情况 | 操作 |
+| --- | --- |
+| 旧版支持当前数据库 | 恢复旧版镜像摘要或源码提交及配套配置，沿用当前账户库和原主密钥。重新验证配置、准备镜像并执行上述替换命令 |
+| 数据库不兼容或无法确认 | 暂停外发，按[隔离恢复演练](#隔离恢复演练)在新卷验证升级前快照。核对备份后的数据变化、待发任务和上游投递记录，避免重复发信。确认旧实例已停后再切换 |
+
+切换后重新执行[上线验收](#上线验收和监控)。如发布说明要求调整反向代理，另行核对并更新 Caddy。
 
 当前版本不支持自动故障转移、跨实例会话共享或在线主密钥轮换。

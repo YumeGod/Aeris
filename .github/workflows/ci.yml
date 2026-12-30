@@ -1,5 +1,5 @@
 name: Aeris
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 
@@ -7,51 +7,118 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      CANDIDATE: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Check package, lockfile and release tag
+        id: version
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag && "$CANDIDATE" == true ]]; then args+=("$GITHUB_REF_NAME"); fi
+          version=$(node scripts/release-version.mjs "${args[@]}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: npm run lint
       - run: npm run format:check
       - run: npm run build
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
+      - name: Install and start the prebuilt package in isolation
+        run: |
+          node scripts/release-pack.mjs
+          bash scripts/check-package.sh
       - name: Check isolated single-instance deployment
         env:
           AERIS_PUBLIC_ORIGIN: https://mail.example.test
           AERIS_CONFIG_FILE: ./aeris.config.example.json
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          set -eu
-          export AERIS_MASTER_KEY="$(openssl rand -base64 32)"
+          set -euo pipefail
+          export AERIS_IMAGE="aeris-candidate:$GITHUB_SHA"
+          AERIS_MASTER_KEY=$(openssl rand -base64 32)
+          export AERIS_MASTER_KEY
           trap 'docker compose down --volumes' EXIT
           docker compose config --quiet
           docker compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          docker compose up --build -d --wait --wait-timeout 90 app
+          docker compose build --build-arg "AERIS_VERSION=$VERSION" --build-arg "AERIS_REVISION=$GITHUB_SHA" \
+            --build-arg "AERIS_SOURCE=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" app
+          docker compose up --no-build -d --wait --wait-timeout 90 app
+          docker tag "$(docker compose images -q app)" "$AERIS_IMAGE"
+          docker compose -f compose.yaml -f deploy/compose.release.yaml up --no-build --pull never -d --wait --wait-timeout 90 app
           docker compose exec -T app node -e "fetch('http://127.0.0.1:5173/readyz').then(r => process.exit(r.ok ? 0 : 1))"
+          if [[ "$CANDIDATE" == true ]]; then docker save -o release/image.tar "$AERIS_IMAGE"; fi
+      - name: Keep the tested image and package for publication or rehearsal
+        if: env.CANDIDATE == 'true'
+        id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aeris-candidate-${{ github.run_attempt }}
+          path: |
+            release/aeris-*.tar.gz
+            release/SHA256SUMS
+            release/image.tar
+          if-no-files-found: error
+          retention-days: 3
 
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npx playwright test --project=fallback
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: browser-failures
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  publish:
+    needs: [verify, browser]
+    if: >-
+      github.event_name == 'push' && github.event.created && !github.event.deleted && !github.event.forced &&
+      startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: release-${{ github.ref }}
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Require the tested artifacts
+        env:
+          ARTIFACT_ID: ${{ needs.verify.outputs.artifact }}
+        run: test -n "$ARTIFACT_ID"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
+          path: release
+      - name: Publish the verified image and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: bash scripts/publish-release.sh

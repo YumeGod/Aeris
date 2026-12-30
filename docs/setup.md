@@ -14,7 +14,7 @@ npm run build
 npm start
 ```
 
-打开 [本机 Aeris](http://127.0.0.1:5173/)。保持终端运行，按 Ctrl + C 停止。macOS 也可以双击「启动 Aeris.command」。默认只监听 `127.0.0.1:5173`。本机使用时不要设置 `AERIS_PUBLIC_ORIGIN`。
+打开 [本机 Aeris](http://127.0.0.1:5173/)。保持终端运行，按 Ctrl + C 停止。默认只监听 `127.0.0.1:5173`。本机使用时不要设置 `AERIS_PUBLIC_ORIGIN`。
 
 默认配置只开启 IMAP / SMTP。首次使用时，点「添加已有邮箱」，填写邮箱地址与授权码，核对收发服务器，再设置独立的 Aeris 密码。下次用完整邮箱地址和 Aeris 密码登录。点头像可以添加或切换邮箱。详见[各种邮箱的登录方式](guide.md#如何登录)。
 

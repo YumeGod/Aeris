@@ -3,15 +3,17 @@
   Aeris
 </h1>
 
-<p align="center">可自托管的中文网页邮箱，支持 Gmail、Outlook、IMAP 和自有域名邮箱。</p>
+<p align="center">采用液态玻璃设计的自托管中文网页邮箱<br>支持 Gmail、Outlook、IMAP 和自有域名邮箱</p>
 
 <p align="center">
   <a href="#快速体验">快速体验</a> · <a href="docs/guide.md">使用指南</a> · <a href="docs/deployment.md">自托管</a> · <a href="docs/admin.md">站长后台</a>
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/reader-dark.jpg">
-  <img src="docs/screenshots/reader.jpg" width="100%" alt="Aeris 双栏阅读，左侧保留收件箱，右侧展开带有《潮汐来信》封面插图的邮件">
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/screenshots/reader-dark.jpg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/reader.jpg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/reader-dark.gif">
+  <img src="docs/screenshots/reader.gif" width="100%" alt="Aeris 双栏阅读。切换邮件时，左侧选中行从右侧阅读窗拉开，滑到下一封信，再与阅读窗融为一体。">
 </picture>
 
 ## 快速体验
@@ -31,7 +33,7 @@ npm run preview:all
 
 ## 从收信到回信
 
-电脑上，选中的邮件与右侧正文连成一片液态玻璃，切换邮件时列表始终可见。手机上，点开邮件进入单栏阅读，从左边缘右滑即可回到列表。
+电脑上，点开一封信，选中行与右侧阅读窗连成一片玻璃。切换邮件时，玻璃边缘随之拉伸、分离，再轻轻合拢。手机上，点开邮件进入单栏阅读，从左边缘右滑即可回到列表。
 
 <p align="center">
   <img src="docs/screenshots/mobile-inbox.jpg" width="31%" alt="手机收件箱，按未读和附件筛选">

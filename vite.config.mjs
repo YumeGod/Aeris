@@ -1,6 +1,6 @@
-import { createRuntime } from './server/runtime.mjs'
+import { createRuntime } from './server/config/runtime.mjs'
 import { defineConfig } from 'vite'
-import { createMailApi } from './server/api.mjs'
+import { createMailApi } from './server/api/router.mjs'
 
 function attach(server) {
   if (process.env.AERIS_PUBLIC_ORIGIN) throw Error('请使用 npm start 启动托管模式。')

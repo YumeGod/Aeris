@@ -2,9 +2,9 @@ import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createReadStream, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { createMailApi } from './api.mjs'
-import { runtimeSettings } from './setup-store.mjs'
-import { createRuntime } from './runtime.mjs'
+import { createMailApi } from './api/router.mjs'
+import { runtimeSettings } from './config/setup-store.mjs'
+import { createRuntime } from './config/runtime.mjs'
 
 const dist = new URL('../dist/', import.meta.url)
 const types = { html:'text/html; charset=utf-8', css:'text/css', js:'text/javascript',

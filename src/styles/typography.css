@@ -1,0 +1,42 @@
+/* Shipped with the app. CJK subsets cover the interface in the active locale. */
+@font-face {
+  font-family: Nunito;
+  src: url('../assets/fonts/Nunito.woff2') format('woff2');
+  font-weight: 200 1000;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Aeris UI SC';
+  src: url('../assets/fonts/ResourceHanRoundedCN.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Aeris UI TC';
+  src: url('../assets/fonts/ResourceHanRoundedTW.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+#root {
+  --ui-han: 'Aeris UI SC';
+  --han-fallback: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --ui-font: Nunito, var(--ui-han), -apple-system, var(--han-fallback);
+  --content-font: Nunito, -apple-system, var(--han-fallback);
+  font-family: var(--ui-font);
+  -webkit-font-smoothing: antialiased;
+}
+#root:lang(zh-TW) {
+  --ui-han: 'Aeris UI TC';
+  --han-fallback: 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+}
+
+/* Use a complete CJK family for arbitrary text so strokes don't switch
+   mid-sentence. Subject sizing and editing must use the same metrics. */
+.mail :is(.row .from strong, .row .subject, .row .tease, .remote-body, .remote-subject,
+  .am-subject textarea, .am-title-size, .am-body, .review-message p, .face, .owner.personal) {
+  font-family: var(--content-font);
+}
+.mail .am-body::before,
+.mail .am-subject textarea::placeholder {
+  font-family: var(--ui-font);
+}

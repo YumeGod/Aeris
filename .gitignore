@@ -4,6 +4,9 @@ dist/
 .vite/
 *.log
 public/pdfjs/
+test-results/
+playwright-report/
+blob-report/
 
 .env
 .env.*

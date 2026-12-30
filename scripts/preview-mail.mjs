@@ -1,10 +1,10 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import MailComposer from 'nodemailer/lib/mail-composer'
-import { groupedRecipients } from '../server/delivery.mjs'
-import { outgoingHtml, prepareHtml } from '../server/html.mjs'
-import { checkSize, MailError } from '../server/mime.mjs'
-import { searchPage, searchScope } from '../server/search.mjs'
-import { folderId, folderIndex, manageFolders, syncFolders, systemFolders } from '../server/folders.mjs'
+import { groupedRecipients } from '../server/mail/delivery.mjs'
+import { outgoingHtml, prepareHtml } from '../server/mail/html.mjs'
+import { checkSize, MailError } from '../server/mail/mime.mjs'
+import { searchPage, searchScope } from '../server/mail/search.mjs'
+import { folderId, folderIndex, manageFolders, syncFolders, systemFolders } from '../server/mail/folders.mjs'
 
 const sampleFolder = '潮汐计划'
 

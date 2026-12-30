@@ -18,8 +18,8 @@ from fontTools.varLib.instancer import instantiateVariableFont
 
 source = Path(sys.argv[1])
 src = Path(__file__).resolve().parents[1] / "src"
-out = src / "fonts"
-out.mkdir(exist_ok=True)
+out = src / "assets" / "fonts"
+out.mkdir(parents=True, exist_ok=True)
 
 
 def web_font(path, name, characters, rounded=False):

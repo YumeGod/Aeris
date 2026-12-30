@@ -1,0 +1,14 @@
+# Local configuration
+.env
+.env.*
+aeris.config*.json*
+!aeris.config.example.json
+
+# Generated files and reports
+package-lock.json
+dist/
+public/pdfjs/
+coverage/
+playwright-report/
+blob-report/
+test-results/

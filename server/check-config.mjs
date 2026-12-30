@@ -1,5 +1,5 @@
-import { runtimeSettings } from './setup-store.mjs'
-import { adminSettings } from './config.mjs'
+import { runtimeSettings } from './config/setup-store.mjs'
+import { adminSettings } from './config/site.mjs'
 
 // Wizard installations also check SQLite metadata in read-only mode.
 try {

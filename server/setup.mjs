@@ -1,9 +1,9 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { existsSync, readFileSync } from 'node:fs'
-import { parseConfig } from './config.mjs'
+import { parseConfig } from './config/site.mjs'
 import { serveApp } from './start.mjs'
-import { freshSite, installSite, validateSite } from './setup-store.mjs'
+import { freshSite, installSite, validateSite } from './config/setup-store.mjs'
 
 const ttl = 30 * 60_000
 const secret = () => randomBytes(32).toString('base64url')

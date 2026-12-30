@@ -27,7 +27,7 @@ function publish(t, scenario = '', version = '1.2.3') {
 echo "gh $*" >> "$TRACE"
 case "$1 $2" in
   "api --paginate") if [[ $CASE == duplicate ]]; then echo "v$VERSION"; fi ;;
-  "api repos/Example/Aeris/commits/tags/v$VERSION")
+  "api repos/Example/Aeris/commits/refs/tags/v$VERSION")
     if [[ $CASE == moved || ( $CASE == late && -e pushed ) ]]; then echo other; else echo "$GITHUB_SHA"; fi ;;
   "release create") ;;
   *) exit 2 ;;
@@ -64,7 +64,7 @@ esac
       GH_TOKEN: 'dummy',
       GITHUB_REPOSITORY: 'Example/Aeris',
       GITHUB_SERVER_URL: 'https://github.com',
-      GITHUB_REF: 'refs/tags/v' + version,
+      GITHUB_REF: (scenario === 'branch' ? 'refs/heads/v' : 'refs/tags/v') + version,
       GITHUB_EVENT_NAME: scenario === 'manual' ? 'workflow_dispatch' : 'push',
       GITHUB_SHA: 'a'.repeat(40),
       GITHUB_ACTOR: 'example',
@@ -94,6 +94,7 @@ test('发布测试过的镜像、版本包和校验文件，正确区分正式�
 test('手动演练、标签移动、重复版本、损坏的包、镜像冲突或权限失败不能写入', t => {
   for (const [scenario, failure] of Object.entries({
     manual: /version tag push/,
+    branch: /version tag push/,
     moved: /tested commit/,
     duplicate: /already exists/,
     corrupt: /checksum mismatch/,

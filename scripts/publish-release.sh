@@ -12,7 +12,8 @@ archive="aeris-$VERSION.tar.gz"
 
 check_tag() {
   local current
-  current=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq '.sha')
+  # Resolve the full ref, including annotated tags, to its commit rather than the tag object.
+  current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq '.sha')
   [[ $current == "$GITHUB_SHA" ]] || fail 'The remote tag no longer points to the tested commit.'
 }
 check_tag

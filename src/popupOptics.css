@@ -75,6 +75,8 @@
   overscroll-behavior: contain;
 }
 .mail .pop-filter { width: 166px; }
+/* Leave the selected checkmark its own space beside the scope description. */
+.mail .pop-scope small { white-space: normal; text-wrap: pretty; }
 .mail .pop-more:not(:has(.dot)) { width: 178px; }
 .mail .popover button {
   border-radius: 17px;
@@ -220,18 +222,14 @@
   .mail[data-night] :is(.popover, .am-contacts, .notice, .hint).liquid-surface {
     --popup-tint: color-mix(in srgb, var(--pane-wash) clamp(88%, 91% + var(--veil) * 36%, 97%), transparent);
   }
-  .mail:has(> .aeris-panel[open]) > .base {
-    transition: filter var(--quick) var(--ease-out);
-  }
-  .mail:has(> .aeris-panel[open]:not([data-closing])) > .base {
-    filter: blur(7px);
-  }
-  /* The mailbox toolbar rims are drawn separately from its labels. Fade
-     their blur back out even if a quick reversal unmounts Settings early. */
+  /* A preview or send confirmation can be mounted inside the reader.
+     Native modal dialogs stay in the top layer, outside the base's filter. */
+  .mail[data-live]:has(dialog.liquid-surface[open]) > :is(.base, .notice),
   .mail.optical > .glass-canvas {
     transition: filter var(--quick) var(--ease-out);
   }
-  .mail.optical:has(> .aeris-settings[open]:not([data-closing])) > .glass-canvas {
+  /* Defocus the toolbar rims, labels and pending notice together. */
+  .mail[data-live]:has(dialog.liquid-surface[open]:not([data-closing])) > :is(.base, .notice, .glass-canvas) {
     filter: blur(7px);
   }
   .aeris-panel > :is(.pref-body, .label-content) {

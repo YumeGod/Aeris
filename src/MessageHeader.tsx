@@ -230,6 +230,12 @@ export function MessageHeader({ msg, box, collapsed = false, toggleMessage, cont
       e.stopPropagation()
       setExpanded(false)
       toggle.current?.focus({ preventScroll: true })
+      // The last detail can be several screens below the sender. Return
+      // to the whole header instead of leaving focus under the toolbar.
+      toggle.current?.closest('.who')?.scrollIntoView({
+        block: 'nearest',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      })
     } else if (
       ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) &&
       !(e.target instanceof HTMLInputElement) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey

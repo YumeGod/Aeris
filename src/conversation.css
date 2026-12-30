@@ -4,6 +4,7 @@
   --scroll-room: clamp(13px, 1.3cqw, 18px);
   margin-inline-end: calc(-1 * var(--scroll-room));
   padding-inline-end: var(--scroll-room);
+  scroll-padding-block: 16px;
   scrollbar-color: color-mix(in srgb, var(--sub) 32%, transparent) transparent;
   scrollbar-gutter: stable;
 }

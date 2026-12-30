@@ -148,10 +148,14 @@ export function Setup({ rain }: { rain: ReactNode }) {
   const back = () => {
     if (index > 0 && !busy) changeStep('return', () => { setPage(pages[index - 1]); setError('') })
   }
-  // Installation stops the loopback server. Cache the optional languages
-  // while it is still available so that the completion screen can switch too.
+  // Installation stops the loopback server. Keep both the translations and
+  // their typefaces available for language changes on the completion screen.
   useEffect(() => {
-    if (page === 'review') void Promise.allSettled([import('./locales/english.ts'), import('./locales/zh-TW.ts')])
+    if (page === 'review') void Promise.allSettled([
+      import('./locales/english.ts'), import('./locales/zh-TW.ts'),
+      document.fonts.load('14px "Aeris UI SC"', '简'),
+      document.fonts.load('14px "Aeris UI TC"', '繁'),
+    ])
   }, [page])
   const title = {
     unlock: t('安装 Aeris'), site: t('站点与存储'), access: t('登录方式'), imap: t('其他邮箱'),

@@ -141,9 +141,9 @@ export function MailSearch({
         <span id="search-help" className="sr-mail" role="status">
           {chosen
             ? tr('第 {index} 封，{subject}', { index: suggestion + 1, subject: chosen.subject || tr('无主题') })
-            : rows.length
-              ? tr('{count} 封邮件，按上下键选择，回车打开', { count: rows.length })
-              : ''}
+            : rows.length === 1
+              ? tr('1 封邮件，按回车打开')
+              : rows.length ? tr('{count} 封邮件，按上下键选择，回车打开', { count: rows.length }) : ''}
         </span>
         {query ? (
           <>

@@ -194,7 +194,9 @@ export function Preview({ file, files = [file], close }: { file: File; files?: F
   function shortcut(e: KeyboardEvent<HTMLDialogElement>) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return
     if (e.target instanceof HTMLMediaElement) return
-    if (!e.shiftKey) keys.current?.(e)
+    // On most keyboards "+" itself requires Shift. Reserve the shifted
+    // arrows for switching files, while keeping the advertised zoom key.
+    if (!e.shiftKey || e.key === '+') keys.current?.(e)
     if (e.defaultPrevented || files.length <= 1) return
     if (e.key === 'ArrowLeft' && index > 0) choose(files[index - 1])
     else if (e.key === 'ArrowRight' && index < files.length - 1) choose(files[index + 1])
@@ -232,6 +234,8 @@ function FilePanel({ file, close, keys }: { file: File; close: () => void; keys:
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(kind !== 'file')
   const host = useRef<HTMLDivElement>(null)
+  const controls = useRef<HTMLDivElement>(null)
+  const previousZoom = useRef(zoom)
   const picture = useRef<HTMLImageElement>(null)
   const pages = pdf?.numPages ?? (content?.kind === 'pptx' ? content.slides.length
     : content?.kind === 'xlsx' ? content.sheets.length : 1)
@@ -388,6 +392,19 @@ function FilePanel({ file, close, keys }: { file: File; close: () => void; keys:
   }, [content, page])
 
   useLayoutEffect(() => {
+    // A boundary button disables itself on the last page or zoom step.
+    // Some browsers then move focus to <body>, outside the shortcut handler.
+    const zoomed = previousZoom.current !== zoom
+    previousZoom.current = zoom
+    const bar = controls.current
+    if (!bar?.closest('dialog[open]')) return
+    const active = document.activeElement
+    if (active !== document.body && !active?.matches(':disabled')) return
+    const target = bar.querySelector<HTMLButtonElement>(zoomed ? 'button[data-zoom]:enabled' : 'button:enabled')
+    target?.focus({ preventScroll: true })
+  }, [page, zoom])
+
+  useLayoutEffect(() => {
     keys.current = e => {
       if (!ready) return
       // Let a focused sheet consume native horizontal scrolling. Shift
@@ -499,7 +516,7 @@ function FilePanel({ file, close, keys }: { file: File; close: () => void; keys:
       {content?.truncated && <small className="av-status">{tr('预览内容已截取，下载可查看完整文件。')}</small>}
       {copied === 'failed' && <small role="status" className="av-status">{tr('复制失败，请手动选择文本。')}</small>}
       {(scalable || pages > 1 || sheetName) && (!error || ready) && (
-        <div className="am-page-controls" aria-hidden={!ready} inert={!ready}>
+        <div className="am-page-controls" ref={controls} aria-hidden={!ready} inert={!ready}>
           {sheetName && <span className="av-sheet-name" title={sheetName} dir="auto">{sheetName}</span>}
           {pages > 1 && (
             <>
@@ -534,6 +551,7 @@ function FilePanel({ file, close, keys }: { file: File; close: () => void; keys:
             <>
               <button
                 type="button"
+                data-zoom="out"
                 disabled={!ready || zoom <= 1}
                 title={tr("缩小（−）")}
                 aria-label={tr("缩小")}
@@ -553,6 +571,7 @@ function FilePanel({ file, close, keys }: { file: File; close: () => void; keys:
               </button>
               <button
                 type="button"
+                data-zoom="in"
                 disabled={!ready || zoom >= 3}
                 aria-label={tr("放大")}
                 title={tr("放大（+）")}

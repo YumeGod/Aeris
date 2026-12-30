@@ -474,7 +474,7 @@ function DeliverySummary({ draft, sender }: { draft: Draft; sender: string }) {
       {draft.files.length > 0 && (
         <div>
           <dt>{tr("附件")}</dt>
-          <dd>{draft.files.length} {tr("个")}</dd>
+          <dd>{draft.files.length === 1 ? tr("1 个") : tr("{count} 个", { count: draft.files.length })}</dd>
         </div>
       )}
     </dl>

@@ -12,7 +12,7 @@ function fixture(t) {
     delete globalThis.window
     delete globalThis.document
   })
-  const dialog = {
+  const dialog = Object.assign(new EventTarget(), {
     open: false, isConnected: true, dataset: {}, effects: [],
     showModal() { this.open = true },
     close() { this.open = false },
@@ -21,11 +21,34 @@ function fixture(t) {
       this.effects.push(effect)
       return effect
     },
-  }
+  })
   const release = presentDialog(dialog)
   const close = t.mock.fn(release)
   return { dialog, quiet, release, close }
 }
+
+test('连续退出两层弹窗，原生关闭与退场动画无论谁先完成都只清理一次，并可重开', t => {
+  const { dialog, close } = fixture(t)
+  for (const nativeFirst of [true, false]) {
+    dialog.effects.at(-1).onfinish()
+    dismissDialog(dialog, close)
+    const finish = dialog.effects.at(-1).onfinish
+    // A queued close event may belong to the previous opening.
+    dialog.dispatchEvent(new Event('close'))
+    assert.equal(dialog.open, true)
+    dialog.close()
+    if (nativeFirst) dialog.dispatchEvent(new Event('close'))
+    else finish()
+    assert.equal(close.mock.callCount(), nativeFirst ? 1 : 2)
+    presentDialog(dialog)
+    finish()
+    dialog.dispatchEvent(new Event('close'))
+    assert.equal(dialog.open, true)
+    assert.equal(dialog.dataset.closing, undefined)
+  }
+  assert.equal(close.mock.callCount(), 2)
+  dismissDialog(dialog, close)
+})
 
 test('弹窗入场中关闭，透明度、位置和缩放从同一帧滑行后折返，只执行一次关闭', t => {
   const { dialog, close } = fixture(t)

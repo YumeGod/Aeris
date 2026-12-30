@@ -2,11 +2,47 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { edgeField } from '../src/edgeField.ts'
 import { focusAmount, lightStep } from '../src/controlOptics.ts'
-import { menuLens } from '../src/menuLens.ts'
+import { bindDrops, menuLens } from '../src/menuLens.ts'
+import { bindFloat } from '../src/glassUniform.ts'
 import { actionFlow } from '../src/actionFlow.ts'
 import { surfaceContact } from '../src/contact.ts'
 import { advanceLight } from '../src/hover.ts'
 import { advanceTilt, entryTilt, glassWave, waveDuration } from '../src/glassWave.ts'
+
+test('玻璃只提交变化的参数，微光尾帧、跨层交替和重新链接都不丢失', () => {
+  const calls = []
+  const gl = {
+    getUniformLocation: (program, key) => key === 'unused' ? null : program + '/' + key,
+    uniform1f: (...args) => calls.push(args),
+    uniform2f: (...args) => calls.push(args),
+    uniform4f: (...args) => calls.push(args),
+  }
+  const gain = bindFloat(gl, 'mail', 'gain')
+  gain(0)
+  gain(0)
+  gain(.000001)
+  bindFloat(gl, 'restored', 'gain')(.000001)
+  bindFloat(gl, 'mail', 'unused')(0)
+  assert.deepEqual(calls, [['mail/gain', 0], ['mail/gain', .000001], ['restored/gain', .000001]])
+
+  const paint = bindDrops(gl, 'mail', 'rail')
+  const drop = { x: 20, y: 30, rx: 18, ry: 18, radius: 18, across: true, reach: 1,
+    pull: 0, alpha: 1, strip: true, top: 2, bottom: 60 }
+  paint(drop)
+  calls.length = 0
+  paint(drop)
+  assert.equal(calls.length, 0)
+  paint({ ...drop, x: 900, bottom: 62 })
+  paint(drop)
+  paint(undefined)
+  paint(undefined)
+  paint(drop)
+  assert.deepEqual(calls, [
+    ['mail/raildropCursor', 900, 30, 18, 18], ['mail/raildropClip', 2, 62],
+    ['mail/raildropCursor', 20, 30, 18, 18], ['mail/raildropClip', 2, 60],
+    ['mail/raildropLight', 0, 0, 0, 0], ['mail/raildropLight', 0, 1, 0, .86],
+  ])
+})
 
 function menuFixture() {
   const rect = { x: 85, y: 140, top: 140, bottom: 302 }

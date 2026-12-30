@@ -40,7 +40,7 @@ function completed(box: Mailbox, count: number, action: BatchAction) {
   const result = 'flag' in action
     ? action.flag === 'unread' ? action.value ? tr("标为未读") : tr("标为已读") : action.value ? tr("添加星标") : tr("取消星标")
     : action.folder === 'restore' ? tr("恢复") : action.folder === 'archive' ? tr("归档") : tr("移至「") + folderName(box, action.folder) + tr("」")
-  return count + " " + tr("封邮件已") + result
+  return count === 1 ? tr("1 封邮件已{action}", { action: result }) : tr("{count} 封邮件已{action}", { count, action: result })
 }
 
 export function useBatch({ box, rows, listKey, list, web, disabled, edit, onEnter, onBusy, notify }: Options) {
@@ -204,6 +204,7 @@ function BatchControls({ batch }: { batch: Batch }) {
   const archived = context.length > 0 && context.every(m => m.folder === 'archive')
   const starred = present && items.every(m => m.starred)
   const unread = !present || items.some(m => m.unread)
+  const selectedCount = items.length === 1 ? tr("已选 1 封") : tr("已选 {count} 封", { count: items.length })
   const pill = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
     if (!batch.active) {
@@ -224,8 +225,8 @@ function BatchControls({ batch }: { batch: Batch }) {
         <Icon ref={pill} icon={all ? CheckSquare : present ? MinusSquare : Square} className="batch-button"
           label={all ? tr("取消全选") : tr("全选当前结果")} aria-pressed={all ? true : present ? 'mixed' : false}
           onClick={() => batch.enter(!all)} />
-        <span role="status" className="batch-count" aria-label={tr("已选") + " " + items.length + " " + tr("封")} aria-atomic>
-          <span>{tr("已选")} </span>{items.length}<span> {tr("封")}</span>
+        <span role="status" className="batch-count" aria-label={selectedCount} aria-atomic data-count={items.length}>
+          <span>{selectedCount}</span>
         </span>
         {!trash && <>
           <Icon className="batch-button" icon={unread ? MailOpen : Mail} label={unread ? tr("标为已读") : tr("标为未读")}
@@ -260,9 +261,9 @@ function BatchControls({ batch }: { batch: Batch }) {
         </Popover>, host,
       )}
       {confirm && host && createPortal(
-        <PanelConfirmation title={tr("将") + " " + items.length + " " + tr("封邮件移至回收站？")}
+        <PanelConfirmation title={items.length === 1 ? tr("将 1 封邮件移至回收站？") : tr("将 {count} 封邮件移至回收站？", { count: items.length })}
           className="pref-confirm" action={tr("移至回收站")} onDismiss={() => setConfirm(false)} onConfirm={() => move('trash')}>
-          {tr("你可以在回收站中恢复这些邮件。")}
+          {items.length === 1 ? tr("你可以在回收站中恢复这封邮件。") : tr("你可以在回收站中恢复这些邮件。")}
         </PanelConfirmation>, host,
       )}
     </>

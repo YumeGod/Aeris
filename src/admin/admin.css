@@ -614,38 +614,50 @@
   font-size: 11px;
 }
 .adm-plot button {
+  --day-point: 50%;
   position: absolute;
   top: 0;
-  width: 16.66%;
+  width: calc(100% / 6);
   height: 100%;
-  translate: -50% 0;
+  translate: calc(0px - var(--day-point)) 0;
   border-radius: 7px;
 }
+/* Keep the first and last focus rings inside the sheet. The hit areas
+   still meet halfway between dates, with each marker on its data point. */
+.adm-plot button:is(:first-of-type, :last-of-type) {
+  width: calc(100% / 12 + 16px);
+}
+.adm-plot button:first-of-type { --day-point: 16px; }
+.adm-plot button:last-of-type { --day-point: calc(100% - 16px); }
 .adm-plot button::before {
   content: '';
   position: absolute;
-  inset: 0;
+  inset-block: 0;
+  left: var(--day-point);
+  translate: -50% 0;
   width: 1px;
-  margin: auto;
   background: currentColor;
   opacity: 0;
   transition: opacity var(--quick);
 }
-.adm-plot button:is(:hover, :focus-visible)::before {
+.adm-plot button[data-selected='true']::before {
   opacity: 0.24;
 }
 .adm-plot button small {
   position: absolute;
+  left: var(--day-point);
+  translate: -50% 0;
   top: calc(100% + 11px);
   font-size: 11px;
   transition: color var(--quick);
 }
 .adm-plot button i {
   position: absolute;
+  left: var(--day-point);
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  translate: 0 -50%;
+  translate: -50% -50%;
   background: currentColor;
   border: 2px solid var(--paper);
   box-shadow: 0 1px 6px #11234426;

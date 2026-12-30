@@ -11,6 +11,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Unlike a message subject, the template hint explains what will be kept. */
+.plan-panel:has(.plan-save) .aeris-panel-head p {
+  white-space: normal;
+  text-wrap: pretty;
+}
 .plan-content {
   display: grid;
   gap: 14px;
@@ -230,6 +235,14 @@
 }
 .plan-send .plan-time {
   padding: 3px;
+}
+.plan-time:lang(en) .pref-choices label span {
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+  line-height: 1.25;
+  padding-inline: 3px;
 }
 .plan-send .pref-advanced[inert] {
   pointer-events: none;

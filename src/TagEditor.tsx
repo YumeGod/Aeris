@@ -133,7 +133,7 @@ export function TagEditor({
                 >
                   <i className="dot" style={{ backgroundColor: tag.color }} />
                   <span dir="auto">{tag.name}</span>
-                  <small id={countId + tag.id}>{counts.get(tag.id) ?? 0} {tr("封")}</small>
+                  <small id={countId + tag.id}>{counts.get(tag.id) === 1 ? tr("1 封") : tr("{count} 封", { count: counts.get(tag.id) ?? 0 })}</small>
                   <Pencil size={16} aria-hidden />
                 </button>
                 <Icon

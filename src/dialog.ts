@@ -24,16 +24,24 @@ function moveDialog(dialog: HTMLDialogElement, opening: boolean, action?: () => 
   function release() {
     active.delete(dialog)
     quiet.removeEventListener('change', finish)
+    dialog.removeEventListener('close', nativeClose)
     animation.onfinish = animation.oncancel = null
     animation.cancel()
+  }
+  // A second Escape after dismissing a nested confirmation can issue a
+  // non-cancelable close. Complete the pending exit even if the browser
+  // hid the dialog first. Ignore a delayed event from a previous opening.
+  function nativeClose() {
+    if (!dialog.open) finish()
   }
   function finish() {
     if (active.get(dialog)?.animation !== animation) return
     release()
-    if (dialog.isConnected && dialog.open) action?.()
+    if (dialog.isConnected) action?.()
   }
   active.set(dialog, { animation, flight, release })
   animation.onfinish = animation.oncancel = finish
+  if (!opening) dialog.addEventListener('close', nativeClose)
   quiet.addEventListener('change', finish)
 }
 

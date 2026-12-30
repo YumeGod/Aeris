@@ -1,5 +1,6 @@
 import { afterglow, timing } from './motion.ts'
 import { advanceChoice, advanceLens, advanceLight, hoverLens, lensTarget, railBridge, railChoiceAtHeight } from './hover.ts'
+import { bindFloat } from './glassUniform.ts'
 import { bindDrops, menuLens } from './menuLens.ts'
 import { actionFlow } from './actionFlow.ts'
 import { editorLens } from './editorLens.ts'
@@ -226,9 +227,7 @@ export function createGlass(mail, opaque = false) {
     function build(program) {
       const uniforms = {}
       for (const k of [
-        'wallpaper',
         'readRegion',
-        ...Object.values(skies).map((sky) => sky.name),
         'aurora',
         'skyCrop',
         'shell',
@@ -265,9 +264,6 @@ export function createGlass(mail, opaque = false) {
         'stack',
         'rail',
         'selectRow',
-        'below',
-        'layer',
-        'finalLayer',
         'detailBox',
         'detailLight',
         'folderBox',
@@ -299,7 +295,8 @@ export function createGlass(mail, opaque = false) {
         'recovery',
         'echo',
         'tailGain',
-      ])
+      ]) uniforms[k] = bindFloat(gl, program, k)
+      for (const k of ['below', 'wallpaper', 'layer', 'finalLayer', ...Object.values(skies).map(sky => sky.name)])
         uniforms[k] = gl.getUniformLocation(program, k)
       return { uniforms, drops: bindDrops(gl, program), messages: bindDrops(gl, program, 'mail'),
         utilities: bindDrops(gl, program, 'rail') }
@@ -314,11 +311,11 @@ export function createGlass(mail, opaque = false) {
     U = refreshed.uniforms
     gl.uniform1i(U.below, 0)
     gl.uniform1i(U.wallpaper, 1)
-    gl.uniform1f(U.power, cfg.refraction)
-    gl.uniform1f(U.lift, cfg.depth)
-    gl.uniform1f(U.relief, cfg.relief)
-    gl.uniform1f(U.fluid, 1)
-    gl.uniform1f(U.rounding, cfg.join)
+    U.power(cfg.refraction)
+    U.lift(cfg.depth)
+    U.relief(cfg.relief)
+    U.fluid(1)
+    U.rounding(cfg.join)
     buffer = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
@@ -670,7 +667,7 @@ export function createGlass(mail, opaque = false) {
     if (!live || !visible || !detailArea?.isConnected) detailLens = undefined
     if (!target && !detailLens) {
       detailArea = undefined
-      gl.uniform4f(U.detailLight, 0, 0, 0, 0)
+      U.detailLight(0, 0, 0, 0)
       return
     }
     const area = bounds(detailArea)
@@ -679,17 +676,17 @@ export function createGlass(mail, opaque = false) {
     detailLens = advanceLens(detailLens, aim, live ? dt : 1)
     if (detailLens) {
       const { x, y, rx, ry, radius, alpha } = detailLens
-      gl.uniform4f(U.detailBox, x + area.left - rect.left, y + area.top - rect.top - offset, rx, ry)
-      gl.uniform4f(U.detailLight, radius, alpha, area.top - rect.top, area.bottom - rect.top)
-    } else gl.uniform4f(U.detailLight, 0, 0, 0, 0)
+      U.detailBox(x + area.left - rect.left, y + area.top - rect.top - offset, rx, ry)
+      U.detailLight(radius, alpha, area.top - rect.top, area.bottom - rect.top)
+    } else U.detailLight(0, 0, 0, 0)
   }
   let allocationPending = false
   // Positive x locates a shared contact, -1 lets a single rim respond
   // to approach, and zero leaves compact controls and reduced motion alone.
   function sendFlow(location, phase, flow, responsive = false) {
-    if (flow) gl.uniform4f(location, flow.x, flow.shear, flow.lift, flow.speed)
-    else gl.uniform4f(location, responsive ? -1 : 0, 0, 0, 0)
-    gl.uniform2f(phase, flow?.left.bias ?? 0, flow?.right.bias ?? 0)
+    if (flow) location(flow.x, flow.shear, flow.lift, flow.speed)
+    else location(responsive ? -1 : 0, 0, 0, 0)
+    phase(flow?.left.bias ?? 0, flow?.right.bias ?? 0)
   }
   function draw(t) {
     raf = 0
@@ -877,35 +874,35 @@ export function createGlass(mail, opaque = false) {
       if (sceneDirty) {
         sceneDirty = false
         const cover = photo ? width / height / (photo.width / photo.height) : 0
-        gl.uniform2f(U.skyCrop, ...skyCrop(width, height))
-        gl.uniform2f(U.photoRatio, Math.min(cover, 1), cover ? Math.min(1 / cover, 1) : 0)
-        gl.uniform2f(U.size, width, height)
-        gl.uniform1f(U.glintGain, highlightStrength / 100)
+        U.skyCrop(...skyCrop(width, height))
+        U.photoRatio(Math.min(cover, 1), cover ? Math.min(1 / cover, 1) : 0)
+        U.size(width, height)
+        U.glintGain(highlightStrength / 100)
       }
-      gl.uniform1f(U.panelAlpha, panelOpacity)
-      gl.uniform1f(U.controlAlpha, tools ? Number(getComputedStyle(tools).opacity) : 1)
-      gl.uniform2f(U.palette, mist, dusk)
-      gl.uniform1f(U.photoMix, imageAmount)
-      gl.uniform1f(U.aurora, skies.aurora.ready ? aurora : 0)
-      gl.uniform1f(U.opacity, cfg.opacity)
-      gl.uniform2f(U.pointer, light?.x ?? 0, light?.y ?? 0)
-      gl.uniform1f(U.presence, light?.presence ?? 0)
-      if (trail) gl.uniform4f(U.glide, trail.x - rect.x, trail.y - rect.y, trail.rx, trail.ry)
-      gl.uniform2f(U.gaze, gazeX, gazeY)
-      gl.uniform2f(U.tilt, tilt?.x ?? 0, tilt?.y ?? 0)
-      gl.uniform2f(U.slip, light?.slipX ?? 0, light?.slipY ?? 0)
-      gl.uniform1f(U.night, targetNight)
-      gl.uniform1f(U.plain, neutral)
-      gl.uniform1f(U.frost, cfg.veil)
-      gl.uniform1f(U.bond, bond)
+      U.panelAlpha(panelOpacity)
+      U.controlAlpha(tools ? Number(getComputedStyle(tools).opacity) : 1)
+      U.palette(mist, dusk)
+      U.photoMix(imageAmount)
+      U.aurora(skies.aurora.ready ? aurora : 0)
+      U.opacity(cfg.opacity)
+      U.pointer(light?.x ?? 0, light?.y ?? 0)
+      U.presence(light?.presence ?? 0)
+      if (trail) U.glide(trail.x - rect.x, trail.y - rect.y, trail.rx, trail.ry)
+      U.gaze(gazeX, gazeY)
+      U.tilt(tilt?.x ?? 0, tilt?.y ?? 0)
+      U.slip(light?.slipX ?? 0, light?.slipY ?? 0)
+      U.night(targetNight)
+      U.plain(neutral)
+      U.frost(cfg.veil)
+      U.bond(bond)
       const tendon = ligament()
-      gl.uniform4f(U.neck, tendon.offset, peel, pullSide, tendon.amount)
-      gl.uniform2f(U.recovery, returning(), splitSpan)
+      U.neck(tendon.offset, peel, pullSide, tendon.amount)
+      U.recovery(returning(), splitSpan)
       const echo = afterWave()
-      gl.uniform4f(U.echo, echo.panel, echo.row, splitY - py, echo.strength)
-      gl.uniform2f(U.tailGain, echo.panelGain, echo.rowGain)
+      U.echo(echo.panel, echo.row, splitY - py, echo.strength)
+      U.tailGain(echo.panelGain, echo.rowGain)
       const k = live ? cfg.flow : 0
-      gl.uniform4f(U.ripple, Math.tanh(vy / 565) * k, tail * k, age, direction * k)
+      U.ripple(Math.tanh(vy / 565) * k, tail * k, age, direction * k)
       const extent = Math.min(1, cfg.relief) * (overlap ? 1 : 0)
       const ledge = 20
       if (expandedRow && !expandedRow.isConnected) expandedRow = null
@@ -924,7 +921,7 @@ export function createGlass(mail, opaque = false) {
         ? Number(getComputedStyle(lane).opacity) * Number(getComputedStyle(lane.parentElement).opacity)
         : 0
       searchFocus = focusAmount(searchFocus, field?.matches(':focus-within'), step)
-      gl.uniform2f(U.searchLight, searchAlpha, searchFocus)
+      U.searchLight(searchAlpha, searchFocus)
       if (editor !== writingArea) {
         writingArea = editor
         writingLens = editor ? editorLens(editor) : undefined
@@ -991,7 +988,7 @@ export function createGlass(mail, opaque = false) {
         sendBox: editor && parts.front.querySelector('.am-actions .am-send'),
         insertBox: editor && tools,
       }
-      gl.uniform1f(U.inboxAlpha, inboxAlpha)
+      U.inboxAlpha(inboxAlpha)
       // The hover lens is behind the words and foreground actions. During a
       // layout transition the sheet, rather than the pointer, owns the row.
       const paused = !live || single || mail.hasAttribute('data-arranging') ||
@@ -1032,14 +1029,14 @@ export function createGlass(mail, opaque = false) {
       shortcutLens = advanceLens(shortcutLens, targetTool, dt)
       if (shortcutLens) {
         const { x, y, rx, ry, alpha: gain } = shortcutLens
-        gl.uniform4f(U.shortcutBox, x + view.left - rect.left, y + view.top - rect.top - list.scrollTop, rx, ry)
+        U.shortcutBox(x + view.left - rect.left, y + view.top - rect.top - list.scrollTop, rx, ry)
         if (!tool) until = Math.max(until, t + 1)
-        gl.uniform1f(U.shortcutAlpha, gain)
-      } else gl.uniform1f(U.shortcutAlpha, 0)
-      gl.uniform4f(U.actionLight, folderFocus * alpha(folder?.parentElement),
+        U.shortcutAlpha(gain)
+      } else U.shortcutAlpha(0)
+      U.actionLight(folderFocus * alpha(folder?.parentElement),
         alpha((action ?? detail.emptyIcon)?.parentElement), alpha(detail.rowActions),
         headerFocus * alpha(headerButton?.parentElement))
-      gl.uniform2f(U.listViewport, view.top - rect.top, view.bottom - rect.top)
+      U.listViewport(view.top - rect.top, view.bottom - rect.top)
       const dock = bounds(parts.rail)
       const target = !single && dock.width ? chosenButton() : null
       const horizontal = dock.width > dock.height
@@ -1051,7 +1048,7 @@ export function createGlass(mail, opaque = false) {
         const head = bounds(group.querySelector('.rail-toggle')), row = bounds(target)
         choice = railChoiceAtHeight(head, row, bounds(group.querySelector('.rail-panel')).height)
       }
-      gl.uniform2f(U.glideAlpha, trail && !single ? trail.alpha : 0, choice?.light ?? 1)
+      U.glideAlpha(trail && !single ? trail.alpha : 0, choice?.light ?? 1)
       lens = advanceChoice(lens, target, horizontal, dt, live, choice?.box)
       const activeTags = target?.closest('.nav-tags')
       const viewport = activeTags || (trail?.tags && q('.dock .nav-tags'))
@@ -1061,13 +1058,13 @@ export function createGlass(mail, opaque = false) {
       if (clipChoice && (lens.y + lens.ry <= clip.top || lens.y - lens.ry >= clip.bottom)) lens = null
       const follow = trail && !single && trail.horizontal === horizontal ? trail : null
       bridge = railBridge(bridge, lens, follow, dt)
-      if (lens) gl.uniform4f(U.chosen, lens.x - rect.x, lens.y - rect.y, lens.rx, lens.ry)
-      else gl.uniform4f(U.chosen, 0, 0, 0, 0)
+      if (lens) U.chosen(lens.x - rect.x, lens.y - rect.y, lens.rx, lens.ry)
+      else U.chosen(0, 0, 0, 0)
       if (clip)
-        gl.uniform4f(U.lensClip, clip.top - rect.y, clip.bottom - rect.y, +clipChoice, trail?.tags ? 1 : 0)
-      else gl.uniform4f(U.lensClip, 0, 0, 0, 0)
-      gl.uniform4f(U.lensShape, lens?.radius ?? 0, trail?.radius ?? 0, +horizontal, bridge?.reach ?? 0)
-      gl.uniform1f(U.lensPull, bridge?.pull ?? 0)
+        U.lensClip(clip.top - rect.y, clip.bottom - rect.y, +clipChoice, trail?.tags ? 1 : 0)
+      else U.lensClip(0, 0, 0, 0)
+      U.lensShape(lens?.radius ?? 0, trail?.radius ?? 0, +horizontal, bridge?.reach ?? 0)
+      U.lensPull(bridge?.pull ?? 0)
       // Keep the outgoing glass seam until the reader is transparent. The
       // inbox already has its full width and must not darken the whole pane.
       if (open || selection || !panelOpacity) lastRowBox = hideRow ? null : bounds(parts.selectRow)
@@ -1078,7 +1075,7 @@ export function createGlass(mail, opaque = false) {
           (covered && (key === 'stack' || key === 'rail')) ||
           ((key === 'front' || key === 'selectRow') && panelOpacity === 0)
         ) {
-          gl.uniform4f(U[key], 0, 0, 0, 0)
+          U[key](0, 0, 0, 0)
           continue
         }
         const b = key === 'selectRow' && lastRowBox ? lastRowBox
@@ -1089,13 +1086,13 @@ export function createGlass(mail, opaque = false) {
           if (key === 'selectRow') w = Math.max(1, reader.left + tip - b.left)
           else w += extent * (reader.left + tip - b.right)
         }
-        gl.uniform4f(U[key], b.x - rect.x + w / 2, b.y - rect.y + b.height / 2, w / 2, b.height / 2)
+        U[key](b.x - rect.x + w / 2, b.y - rect.y + b.height / 2, w / 2, b.height / 2)
       }
       {
         const wave = glassWave(t - waveTime, live, waveStrength)
-        gl.uniform1f(U.impact, wave.impact)
-        gl.uniform1f(U.travel, wave.travel)
-        gl.uniform2f(U.waveCenter, waveX, waveY)
+        U.impact(wave.impact)
+        U.travel(wave.travel)
+        U.waveCenter(waveX, waveY)
         // No reader or toolbar in the closed inbox. A single-pane reader
         // likewise has neither a list nor a dock. Skip these passes in pairs
         // to preserve the ping-pong buffer order while a pane opens/closes.
@@ -1116,8 +1113,8 @@ export function createGlass(mail, opaque = false) {
         const w = Math.max(1, Math.round(W * scale)), h = Math.max(1, Math.round(H * scale))
         const scaled = w !== W || h !== H
         gl.viewport(0, 0, w, h)
-        gl.uniform4f(U.readRegion, w / W, h / H, (w - .5) / W, (h - .5) / H)
-        gl.uniform1f(U.dpr, ratio * scale)
+        U.readRegion(w / W, h / H, (w - .5) / W, (h - .5) / H)
+        U.dpr(ratio * scale)
         gl.uniform1i(U.finalLayer, scaled ? -1 : finalLayer)
         for (let j = 0; j <= finalLayer; j++) {
           if (covered && (j === 1 || j === 2)) continue

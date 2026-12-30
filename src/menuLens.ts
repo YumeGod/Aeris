@@ -2,6 +2,7 @@ import {
   advanceBridge, advanceChoice, advanceLens, dropWake, fitRow, handoffRow,
   lensJumpLimit, lensTarget, railBridge, railChoiceAtHeight, releaseRow, rowBond,
 } from './hover.ts'
+import { bindFloat } from './glassUniform.ts'
 import { dialogActions, loginActions } from './controlOptics.ts'
 
 const rows = '.label-list, .pref-scroll'
@@ -344,25 +345,25 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
 // Both renderers take CSS-pixel geometry relative to their own canvas.
 export function bindDrops(gl: WebGLRenderingContext, program: WebGLProgram, prefix: '' | 'mail' | 'rail' = '') {
   const messages = prefix === 'mail'
-  const uniform = (name: string) => gl.getUniformLocation(program, prefix + name)
+  const uniform = (name: string) => bindFloat(gl, program, prefix + name)
   const still = uniform('dropFixed'), cursor = uniform('dropCursor'), shape = uniform('dropShape')
   const light = uniform('dropLight'), clip = uniform('dropClip')
   const last = messages && uniform('dropLast'), lastLight = messages && uniform('dropLastLight')
   return (drop: ReturnType<ReturnType<typeof menuLens>['step']>, opacity = 1) => {
-    if (!drop) return gl.uniform4f(light, 0, 0, 0, 0)
+    if (!drop) return light(0, 0, 0, 0)
     const { fixed, x, y, rx, ry, radius, across, reach, pull, alpha } = drop
     if (last && lastLight) {
       const tail = drop.receding
       if (tail) {
-        gl.uniform4f(last, tail.x, tail.y, tail.rx, tail.ry)
-        gl.uniform4f(lastLight, tail.alpha, tail.radius, tail.reach, tail.pull)
-      } else gl.uniform4f(lastLight, 0, 0, 0, 0)
+        last(tail.x, tail.y, tail.rx, tail.ry)
+        lastLight(tail.alpha, tail.radius, tail.reach, tail.pull)
+      } else lastLight(0, 0, 0, 0)
     }
-    if (fixed) gl.uniform4f(still, fixed.x, fixed.y, fixed.rx, fixed.ry)
-    gl.uniform4f(cursor, x, y, rx, ry)
-    gl.uniform4f(shape, fixed?.radius ?? 0, radius, +across, reach)
+    if (fixed) still(fixed.x, fixed.y, fixed.rx, fixed.ry)
+    cursor(x, y, rx, ry)
+    shape(fixed?.radius ?? 0, radius, +across, reach)
     const depth = messages ? .7 : drop.strip ? .86 : drop.permanent ? .72 : fixed ? 1.06 : .70
-    gl.uniform4f(light, (fixed?.alpha ?? 0) * opacity, alpha * opacity, pull, depth)
-    gl.uniform2f(clip, drop.top, drop.bottom)
+    light((fixed?.alpha ?? 0) * opacity, alpha * opacity, pull, depth)
+    clip(drop.top, drop.bottom)
   }
 }

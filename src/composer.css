@@ -1181,6 +1181,10 @@
   gap: 10px;
   padding-block: 4px;
 }
+/* The English “Attachments” label needs more room than the CJK labels. */
+.am-delivery-summary:lang(en) > div {
+  grid-template-columns: 6.25em minmax(0, 1fr);
+}
 .am-delivery-summary dt {
   color: var(--sub);
 }

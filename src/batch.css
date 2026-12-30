@@ -93,6 +93,7 @@
 }
 @container (max-width:462px) {
   .mail .heading .batch-count span { display: none; }
+  .mail .heading .batch-count::after { content: attr(data-count); }
   .mail .heading .batch-bar .batch-button { width: min(11cqw, 42px); }
 }
 @container (max-width:385px) {

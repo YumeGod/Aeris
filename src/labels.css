@@ -52,9 +52,6 @@
   border-radius: var(--field-radius);
   outline-offset: -2px;
 }
-.mail .label-edit:active {
-  scale: 0.985;
-}
 .label-content .dot {
   width: 9px;
   height: 9px;
@@ -197,7 +194,8 @@
   outline: 1.5px solid transparent;
   outline-offset: 2px;
   transition:
-    scale var(--smooth) var(--spring),
+    var(--press-transition),
+    transform var(--smooth) var(--spring),
     outline-color var(--quick),
     outline-offset var(--quick);
 }
@@ -243,19 +241,16 @@
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .label-palette label:hover span {
-    scale: 1.08;
+    transform: scale(1.08);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .label-palette:has(input:active)::before {
+  .label-palette:has(input:enabled:is(:active, [data-tap]))::before {
     scale: 1.09 0.96;
   }
   .label-list li,
   .label-content :is(form, .label-error) {
     animation: panel-reveal var(--smooth) var(--ease-out);
-  }
-  .label-palette label:active span {
-    scale: 0.9;
   }
 }
 @media (pointer: coarse), (max-width: 685px) {

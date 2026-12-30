@@ -203,11 +203,8 @@
   outline-offset: 3px;
   transition:
     outline-color var(--quick),
-    scale var(--smooth) var(--spring),
+    var(--press-transition),
     transform var(--smooth) var(--spring);
-}
-.pref-swatches input:active + .pref-swatch {
-  scale: 0.966;
 }
 .pref-swatch[data-background='plain'] {
   background: #c4cbda;
@@ -285,9 +282,10 @@
     scale var(--smooth) var(--spring),
     background-color var(--smooth);
 }
-.pref-choices:has(input:active) .pref-selection {
-  scale: 1.035 0.93;
-  transition-duration: var(--glide), var(--quick), var(--smooth);
+@media (prefers-reduced-motion: no-preference) {
+  .pref-choices:has(input:enabled:is(:active, [data-tap])) .pref-selection {
+    scale: 1.035 0.93;
+  }
 }
 .pref-choices label span {
   display: flex;
@@ -302,7 +300,7 @@
   white-space: nowrap;
   transition:
     color var(--quick),
-    scale var(--smooth) var(--spring);
+    var(--press-transition);
 }
 .pref-choices input:checked + span {
   font-weight: 540;
@@ -314,9 +312,6 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
-}
-.pref-choices input:active + span {
-  scale: 0.95;
 }
 @media (hover: hover) {
   .pref-swatches label:hover input:not(:checked) + .pref-swatch {
@@ -331,9 +326,6 @@
 .mail .pref-expand,
 .mail .pref-weather {
   border-radius: 9px;
-}
-.mail .pref-weather:active {
-  scale: 1;
 }
 .pref-weather small {
   margin-top: 2px;
@@ -359,7 +351,7 @@
   transform-origin: left;
   transition:
     translate var(--smooth) var(--spring),
-    scale var(--quick) var(--spring);
+    var(--press-transition);
 }
 .pref-weather[aria-checked='true'] .pref-toggle {
   background-color: color-mix(in srgb, var(--pref-tint) 78%, transparent);
@@ -367,9 +359,6 @@
 .pref-weather[aria-checked='true'] .pref-toggle::after {
   translate: 18px 0;
   transform-origin: right;
-}
-.pref-weather:active .pref-toggle::after {
-  scale: 1.17 0.97;
 }
 .pref-range {
   display: flex;
@@ -637,8 +626,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .aeris-panel:has(> .panel-confirm[open]:not([data-closing])) > :is(.pref-body, .label-content),
-  .pref-choices:has(input:active) .pref-selection {
+  .aeris-panel:has(> .panel-confirm[open]:not([data-closing])) > :is(.pref-body, .label-content) {
     scale: 1;
   }
   .pref-range input {

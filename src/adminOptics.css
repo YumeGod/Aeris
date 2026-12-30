@@ -45,11 +45,6 @@
 .mail.adm [data-adm-flow] > button[aria-pressed='true'] {
   color: var(--focus);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .mail.adm button:enabled:is(:active, [data-tap]) {
-    scale: .982;
-  }
-}
 @media (prefers-reduced-transparency: reduce) {
   .mail.adm:not(.adm-optical) [data-adm-panel] {
     background: var(--pane-wash);

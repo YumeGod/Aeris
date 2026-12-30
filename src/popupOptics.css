@@ -142,7 +142,7 @@
   min-height: 36px;
   padding-inline: 14px;
   border-radius: 18px;
-  transition: color var(--quick), background-color var(--quick), scale var(--smooth) var(--spring);
+  transition: color var(--quick), background-color var(--quick), var(--press-transition);
 }
 .mail .notice button::after {
   content: '';
@@ -167,7 +167,7 @@
    colour, keeping the same hierarchy when WebGL is unavailable. */
 .mail dialog :is(.am-confirm-choices, .aeris-panel-actions) button {
   border-radius: 18px;
-  transition: color var(--quick), background-color var(--quick), scale var(--smooth) var(--spring);
+  transition: color var(--quick), background-color var(--quick), var(--press-transition);
 }
 .mail dialog :is(.am-confirm-choices, .aeris-panel-actions) button.panel-primary {
   color: var(--focus);

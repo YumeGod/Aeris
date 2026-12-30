@@ -20,6 +20,7 @@
   --paper: #f5faffed;
   --border: #ffffffb8;
   --spring: cubic-bezier(0.21, 0.8, 0.24, 1);
+  --press-transition: scale var(--smooth, 320ms) var(--spring);
   --gap: clamp(14px, 2.1cqw, 28px);
   position: relative;
   isolation: isolate;
@@ -100,13 +101,21 @@
   transition:
     background-color 0.24s,
     color 0.24s,
-    scale 0.32s var(--spring);
+    var(--press-transition);
 }
 .mail :focus-visible {
   outline: 2px solid var(--focus);
 }
-.mail button:active {
-  scale: 0.947;
+/* Tap and hold use the same scale. Only shorten the inward stroke, never
+   the layout, colour or lens transitions sharing the same element. */
+@media (prefers-reduced-motion: no-preference) {
+  /* An accepted tap can immediately put a submit button into its busy state. */
+  .mail :is(button, a[download], [role=option]):not([role=switch]):is(:active:not(:disabled, [aria-disabled=true]), [data-tap]),
+  .mail input[type=radio]:is(:enabled:active, [data-tap]) + span,
+  .mail button[role=switch]:is(:enabled:active, [data-tap]) .pref-toggle::after {
+    --press-transition: scale var(--press, 85ms) var(--spring);
+    scale: .982;
+  }
 }
 .mail :is(.dock, .heading, .face, .tools, .bottom, .ico) svg {
   width: 20px;

@@ -2,7 +2,7 @@
    the list nor the current scroll anchor moves when selection begins. */
 .mail .heading .batch-toggle {
   flex: none;
-  transition: color var(--quick), opacity var(--quick), scale var(--smooth) var(--spring),
+  transition: color var(--quick), opacity var(--quick), var(--press-transition),
     visibility 0s, translate var(--smooth) var(--ease-out);
 }
 /* In a compact header the two buttons after selection (search and filter)
@@ -17,7 +17,6 @@
   opacity: .42;
   cursor: default;
 }
-.mail .heading .batch-button:enabled:active { scale: .982; }
 .mail .pile[data-batch] .heading > :is(h2, .actions, .search-lane, .batch-toggle) {
   opacity: 0;
   visibility: hidden;
@@ -100,7 +99,4 @@
   .mail .pile .heading:has(.batch-toggle) { padding-inline: 4px; }
   .mail .pile .heading:has(.batch-toggle) .ico { width: 10.1cqw; }
   .mail .heading .batch-button svg { width: 18px; height: 18px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mail .heading .batch-button:enabled:active { scale: 1; }
 }

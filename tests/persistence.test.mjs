@@ -10,6 +10,23 @@ const profile = {
 }
 const account = 'mail-' + 'a'.repeat(32)
 
+test('访客无需加载邮箱工作区，恢复多个账户时只在读取第一份数据前预加载一次', async t => {
+  const accounts = []
+  const steps = []
+  const prepare = () => steps.push('workspace')
+  t.mock.method(globalThis, 'fetch', async path => {
+    if (path === '/api/mail/bootstrap') return Response.json({ hosted: true, accounts, domains: [], providers: [] })
+    assert.equal(path, '/api/mail/vault/read')
+    steps.push('read')
+    return Response.json({ version: 0, data: null })
+  })
+  assert.deepEqual(await bootstrap(prepare), [])
+  assert.deepEqual(steps, [])
+  accounts.push({ account, profile }, { account: 'mail-' + 'b'.repeat(32), profile: { ...profile, email: 'bo@example.test' } })
+  assert.equal((await bootstrap(prepare)).length, 2)
+  assert.deepEqual(steps, ['workspace', 'read', 'read'])
+})
+
 test('托管客户端只同步自定义数据，保持附件字节、标签、草稿和保存版本', async t => {
   const store = { version: 0, data: null }
   const records = []

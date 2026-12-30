@@ -111,9 +111,6 @@
   line-height: inherit;
   text-align: start;
 }
-.mail .routing .routing-value:active {
-  scale: .99;
-}
 .routing-value :is(bdi, time) {
   overflow-wrap: anywhere;
   word-break: normal;

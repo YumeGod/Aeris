@@ -251,7 +251,7 @@
   gap: 6px;
   font-size: 12px;
   color: var(--adm-good);
-  transition: color var(--quick);
+  transition: color var(--quick), var(--press-transition);
   padding: 6px 0;
 }
 .adm-health i,

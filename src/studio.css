@@ -145,10 +145,15 @@
     gap: 12px;
     border-radius: calc(var(--btn) / 2);
     white-space: nowrap;
-    transition-property: width, height, border-radius, background-color, color, box-shadow, scale, filter;
-    transition-duration:
-      var(--glide), var(--smooth), var(--glide), var(--quick), var(--quick), var(--smooth), var(--smooth),
-      var(--quick);
+    transition:
+      width var(--glide),
+      height var(--smooth),
+      border-radius var(--glide),
+      background-color var(--quick),
+      color var(--quick),
+      box-shadow var(--smooth),
+      var(--press-transition),
+      filter var(--quick);
     transition-timing-function: var(--ease-out);
   }
   .mail .dock .ico:focus-visible {
@@ -404,7 +409,7 @@
       --shine-x var(--smooth) var(--ease-out),
       background-color var(--quick),
       color var(--quick),
-      scale var(--smooth) var(--spring),
+      var(--press-transition),
       box-shadow var(--smooth);
   }
   .mail[data-spread='no'] .nav-tags > .nav-item,
@@ -580,7 +585,7 @@
       height var(--fold),
       background-color var(--quick),
       color var(--quick),
-      scale var(--smooth) var(--spring);
+      var(--press-transition);
   }
   .mail .dock .utilities .theme {
     bottom: calc(2 * (var(--btn) + var(--dock-gap)));
@@ -753,7 +758,7 @@
   .mail .pile .row .open-message {
     transition:
       outline-color var(--quick),
-      scale var(--smooth) var(--spring);
+      var(--press-transition);
   }
   .mail[data-arranging] .row .open-message:focus-visible,
   .mail .pile[data-folding] .row .open-message:focus-visible {

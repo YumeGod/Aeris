@@ -86,7 +86,7 @@
     justify-content: flex-end;
     padding: 0 4px;
     color: var(--sub);
-    transition: opacity var(--quick), scale var(--smooth) var(--spring);
+    transition: opacity var(--quick), var(--press-transition);
   }
   .mail .row-action-toggle svg {
     width: 13px;

@@ -63,7 +63,7 @@
   gap: 10px;
   font-size: 14px;
   color: var(--text);
-  transition: color var(--quick);
+  transition: color var(--quick), var(--press-transition);
 }
 .mail .aeris-settings .pref-password-toggle > svg {
   width: 17px;

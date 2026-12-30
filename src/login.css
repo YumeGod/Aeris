@@ -262,7 +262,7 @@
   padding: 0;
   border-radius: 50%;
   color: var(--sub);
-  transition: transform var(--smooth) var(--spring), opacity var(--quick),
+  transition: var(--press-transition), transform var(--smooth) var(--spring), opacity var(--quick),
     --shine-x var(--smooth) var(--ease-out), background-color var(--smooth);
 }
 .mail.login-page:not(.login-optical) .login-provider {
@@ -287,8 +287,7 @@
 .login-provider[data-provider='microsoft'] > span { left: calc(100% + 14px); translate: -6px; }
 .mail .login-provider[aria-busy='true'] { opacity: 1; }
 @media (hover:hover) and (prefers-reduced-motion: no-preference) {
-  .mail .login-provider:enabled:hover { transform: translateY(-1.5px) scale(1.045); }
-  .mail .login-provider:enabled:active { transform: scale(.94); }
+  .mail .login-provider:enabled:hover { transform: translateY(-1.5px); }
 }
 @media (min-width: 320px) {
   .login-providers:has([data-provider='google']:is(:hover, :focus-visible, [aria-busy='true']))::before,
@@ -315,7 +314,7 @@
   min-height: 40px;
   padding: 0 14px;
   border-radius: 22px;
-  transition: color var(--quick), background-color var(--quick), transform var(--smooth) var(--spring);
+  transition: color var(--quick), background-color var(--quick), var(--press-transition);
 }
 .mail .account-links button + button::before {
   content: '';
@@ -327,7 +326,6 @@
   margin: 3px 0 0 -20px;
 }
 .mail .account-links button:hover { background: var(--hover); color: var(--title); }
-.mail .account-links button:active { transform: scale(.96); }
 /* Keep the only bright contour on the moving lens, including inline actions. */
 :is(.mail.login-optical, .mail [data-control-optics])
   :is(.credential > .password-eye, .connect-password .password-eye, button.suffix-trigger, .account-links button, .login-cancel):is(:hover, :focus-visible, :active, [aria-expanded=true]),

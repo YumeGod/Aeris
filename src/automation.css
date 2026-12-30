@@ -26,7 +26,7 @@
   border-radius: var(--field-radius);
   color: var(--title);
   font-weight: 490;
-  transition: color var(--smooth);
+  transition: color var(--smooth), var(--press-transition);
 }
 .mail .rule-choice .glass-select:is(:hover, [aria-expanded='true']) {
   color: var(--focus);
@@ -43,7 +43,7 @@
   margin-inline: -8px;
   color: var(--title);
   font-size: 13px;
-  transition: color var(--smooth);
+  transition: color var(--smooth), var(--press-transition);
 }
 .rule-entry > svg:first-child {
   color: var(--focus);

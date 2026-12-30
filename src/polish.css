@@ -67,9 +67,6 @@
 .mail .row .open-message:focus-visible {
   outline-offset: -3px;
 }
-.mail .row .open-message:active {
-  scale: 0.988;
-}
 .row .open-message .face {
   transition: transform var(--smooth) var(--ease-out);
 }
@@ -245,7 +242,7 @@
   transition:
     color var(--quick),
     background-color var(--quick),
-    scale var(--smooth) var(--spring);
+    var(--press-transition);
 }
 .mail .quick .reply-action {
   flex: 1;
@@ -414,7 +411,7 @@
   transition:
     color var(--quick),
     background-color var(--quick),
-    scale var(--smooth) var(--ease-out);
+    var(--press-transition);
 }
 .popover button[aria-pressed='true'] svg:last-child path {
   animation: check-in var(--smooth) var(--ease-out);
@@ -462,7 +459,7 @@
     color var(--smooth),
     opacity var(--quick),
     font-weight var(--quick),
-    scale var(--smooth) var(--spring);
+    var(--press-transition);
 }
 .mail .current-folder:hover {
   color: var(--focus);
@@ -476,10 +473,6 @@
 .mail .stamps span {
   animation: tool-in var(--smooth) var(--ease-out);
 }
-.mail .ico:not(:disabled):active {
-  scale: 0.91;
-  transition-duration: var(--press);
-}
 /* Keep each menu's anchor still while its trigger yields. */
 .mail :is(.current-folder, .scope-picker) {
   transform-origin: left bottom;
@@ -490,13 +483,6 @@
 .mail .ico[aria-expanded]:not(.account) {
   transition-timing-function: var(--spring);
 }
-.mail button[aria-expanded]:enabled:is(:active, [data-tap]) {
-  scale: .982;
-  transition-duration: var(--press);
-}
-@media (prefers-reduced-motion: reduce) {
-  .mail button[aria-expanded]:enabled:active { scale: 1; }
-}
 .mail .ico[aria-expanded='true'] {
   background: var(--hover);
   color: var(--focus);
@@ -504,7 +490,7 @@
 .mail .ico,
 .mail .owner {
   transition:
-    scale var(--smooth) var(--ease-out),
+    var(--press-transition),
     background-color var(--quick),
     color var(--quick),
     box-shadow var(--smooth);
@@ -591,12 +577,9 @@
 }
 .mail .row-actions .ico {
   transition:
-    scale var(--smooth) var(--ease-out),
+    var(--press-transition),
     background-color var(--quick),
     color var(--quick);
-}
-.mail .row-actions .ico:active {
-  scale: 0.88;
 }
 .mail .list {
   padding-bottom: 1px;
@@ -678,7 +661,6 @@
     transition: none !important;
     scroll-behavior: auto !important;
   }
-  .mail button:active,
   .mail .ico:hover:enabled svg,
   .mail .row:hover .open-message .face {
     scale: 1;

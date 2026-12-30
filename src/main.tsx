@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { createRoot } from 'react-dom/client'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import {
   Archive,
   BellRing,
@@ -84,9 +83,8 @@ import {
 } from './transitions'
 import type { CustomFolderId, Draft, Folder, Mailbox, Message, Preferences, Reminder, View } from './model'
 import { glassMaterial } from './appearance'
-import { AddAccount, StartupError, Welcome } from './Login'
-import { preview, previewEntry } from './preview'
-import { bootstrap, clearProtectedDrafts, runtime, selectOnLogin, signIn } from './persistence'
+import { AddAccount } from './Login'
+import { clearProtectedDrafts, runtime, signIn } from './persistence'
 import { useMailbox } from './useMailbox'
 import {
   belongs,
@@ -105,15 +103,6 @@ import {
   start,
   type Session,
 } from './mail'
-import './app.css'
-import './polish.css'
-import './liquid.css'
-import './studio.css'
-import './search.css'
-import './popupOptics.css'
-import './railGroups.css'
-import './webmail.css'
-import './planner.css'
 
 const folders = {
   inbox: Inbox,
@@ -134,18 +123,6 @@ function observeCompact(update: () => void) {
 }
 const isCompact = () => compact.matches
 const dark = matchMedia('(prefers-color-scheme:dark)')
-const rain = Array.from({ length: 46 }, (_, n) => (
-  <i
-    key={n}
-    style={{
-      left: ((n * 47.241) % 105) + '%',
-      height: 14 + ((n * 13) % 50),
-      animationDuration: 3 + (n % 8) * 0.63 + 's',
-      animationDelay: -((n * 6.1) % 8) + 's',
-      opacity: 0.18 + (n % 5) * 0.11,
-    }}
-  />
-))
 interface Notice {
   job?: Job
   agenda?: Section
@@ -155,7 +132,9 @@ interface Notice {
   incoming?: string[]
   security?: boolean
 }
-function Aeris({ initial, arriving, onEmpty, onRelogin }: {
+export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEvents }: {
+  rain: ReactNode
+  sessionEvents: BroadcastChannel | null
   initial: Mailbox[]
   arriving: boolean
   onEmpty: () => void
@@ -276,7 +255,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   const [showReply, setShowReply] = useState(false)
   const root = useRef<HTMLElement>(null)
   useReflections(root)
-  usePopupOptics(root)
+  const { opaque } = usePopupOptics(root)
   const glass = useRef<ReturnType<typeof createGlass> | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const pane = useRef<HTMLElement>(null)
@@ -850,9 +829,9 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     }
   }, [])
   useLayoutEffect(() => {
-    const gl = (glass.current = createGlass(root.current!))
+    const gl = (glass.current = createGlass(root.current!, opaque))
     return () => gl.destroy()
-  }, [])
+  }, [opaque])
   useRowCount(list, split, prefs.density === 'compact', () => glass.current?.refresh())
   useLayoutEffect(() => {
     const el = list.current!
@@ -1809,61 +1788,3 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     </main>
   )
 }
-
-function App({ initial, ticket }: { initial: Mailbox[]; ticket?: string }) {
-  const [boxes, setBoxes] = useState(initial)
-  const [view, setView] = useState<'login' | 'opening' | 'inbox'>(!initial.length || ticket || previewEntry() ? 'login' : 'inbox')
-  useEffect(() => {
-    if (previewEntry()) history.replaceState(null, '', '/')
-  }, [])
-  const [callback, setCallback] = useState(ticket)
-  const [loginReason, setLoginReason] = useState('')
-  const enter = (box: Mailbox) => {
-    selectOnLogin(box)
-    setBoxes([box, ...boxes.filter(b => b.id !== box.id)])
-    setView('opening')
-  }
-  const done = () => {
-    setCallback(undefined)
-    setLoginReason('')
-    setView('inbox')
-  }
-  return <>
-    {view !== 'login' && <Aeris initial={boxes} arriving={view === 'opening'} onRelogin={(remaining, reason) => {
-      setBoxes(remaining)
-      setLoginReason(reason)
-      setView('login')
-    }} onEmpty={() => {
-      setBoxes([])
-      setView('login')
-    }} />}
-    {view !== 'inbox' && <Welcome boxes={boxes} reason={loginReason} ticket={callback} rain={rain} opening={view === 'opening'}
-      enter={enter} done={done} cancel={done}/>}
-  </>
-}
-
-const app = createRoot(document.getElementById('root')!)
-if (preview) document.title = 'Aeris 邮箱 · 本地模拟'
-// Other tabs must re-check the authenticated session immediately on sign-out,
-// without passing credentials, mail content or addresses between tabs.
-const sessionEvents = typeof BroadcastChannel === 'function' ? new BroadcastChannel('aeris-session') : null
-sessionEvents?.addEventListener('message', event => {
-  if (event.data?.removed && event.data.account) clearProtectedDrafts(event.data.account)
-})
-const ticket = /^#aeris-oauth=([a-zA-Z0-9_-]+)$/.exec(window.location.hash)?.[1]
-if (ticket) history.replaceState(null, '', '/')
-window.addEventListener('pageshow', e => { if (e.persisted) window.location.reload() })
-async function boot() {
-  try {
-    const boxes = await bootstrap()
-    app.render(<App initial={boxes} ticket={ticket} />)
-  } catch {
-    app.render(<StartupError rain={rain} retry={boot} />)
-  }
-}
-if (/^\/admin\/?$/.test(location.pathname)) {
-  document.title = preview ? 'Aeris 站点管理 · 本地模拟' : 'Aeris 站点管理'
-  void import('./admin/Admin').then(({ Admin }) => app.render(<Admin />)).catch(() => {
-    app.render(<main className="mail" style={{ padding: 36 }}>管理界面载入失败，请刷新重试。</main>)
-  })
-} else void boot()

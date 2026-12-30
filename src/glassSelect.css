@@ -77,7 +77,7 @@
   margin-right: -7px;
   padding: 0 7px 0 9px;
   min-height: 36px;
-  transition: color var(--quick), background-color var(--smooth), scale var(--smooth) var(--spring);
+  transition: color var(--quick), background-color var(--smooth), var(--press-transition);
 }
 .mail button.suffix-trigger:is(:hover, :focus-visible, [aria-expanded=true]) {
   background: color-mix(in srgb, var(--sub) 7%, transparent);

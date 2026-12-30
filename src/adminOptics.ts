@@ -140,24 +140,14 @@ function workspace(host: HTMLElement, canvas: HTMLCanvasElement): GlassWorkspace
   return { canvas, layout, step, input }
 }
 
-export function useAdminOptics(root: RefObject<HTMLElement | null>, night: boolean) {
+export function useAdminOptics(root: RefObject<HTMLElement | null>, night: boolean, opaque: boolean) {
   useLayoutEffect(() => {
     const host = root.current
     const canvas = host?.querySelector<HTMLCanvasElement>(':scope > .adm-canvas')
-    if (!host || !canvas) return
-    const opaque = matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)')
-    let optics: ReturnType<typeof createLoginOptics> | undefined
-    const sync = () => {
-      optics?.destroy()
-      optics = opaque.matches ? undefined : createLoginOptics(host, undefined, workspace(host, canvas))
-    }
-    sync()
-    opaque.addEventListener('change', sync)
-    return () => {
-      opaque.removeEventListener('change', sync)
-      optics?.destroy()
-    }
-  }, [root])
+    if (opaque || !host || !canvas) return
+    const optics = createLoginOptics(host, undefined, workspace(host, canvas))
+    return () => optics.destroy()
+  }, [root, opaque])
   // The renderer interpolates theme changes on its existing context.
   useLayoutEffect(() => {
     if (root.current && root.current.dataset.night !== String(night)) root.current.dataset.night = String(night)

@@ -138,9 +138,6 @@
 @container (min-width: 1000px) {
   .mail .front:has(> .am-compose) { padding-block: clamp(18px, 3dvh, 31px); }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .mail .am-compose button:enabled:active { scale: .982; }
-}
 .am-scroll {
   position: relative;
   flex: 1;
@@ -290,7 +287,7 @@
 .am-recipient .am-choose > svg { width: 17px; height: 17px; }
 @media (hover: hover) and (pointer: fine) {
   .am-copy-fields .am-choose {
-    transition: opacity var(--quick), color var(--quick), scale var(--smooth) var(--spring);
+    transition: opacity var(--quick), color var(--quick), var(--press-transition);
   }
   .am-copy-fields .am-recipient:not(:hover, :focus-within) .am-choose {
     opacity: 0;
@@ -1231,10 +1228,7 @@
   transition:
     color var(--quick),
     background-color var(--quick),
-    scale var(--quick) var(--spring);
-}
-.am-preview-top .am-download:active {
-  scale: 0.95;
+    var(--press-transition);
 }
 .am-view {
   display: flex;

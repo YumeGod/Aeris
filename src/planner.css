@@ -106,7 +106,8 @@
 .plan-panel button:not(:disabled) {
   transition:
     color var(--quick),
-    background-color var(--quick);
+    background-color var(--quick),
+    var(--press-transition);
 }
 .plan-panel button:disabled {
   opacity: 0.5;

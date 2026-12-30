@@ -164,7 +164,7 @@
     color var(--quick),
     background-color var(--smooth),
     box-shadow var(--smooth),
-    scale var(--smooth) var(--spring);
+    var(--press-transition);
 }
 /* A clear, tinted lens keeps its edge even against a pale sky. */
 .mail .dock .ico.compose,
@@ -182,7 +182,7 @@
     color var(--quick),
     background-color var(--smooth),
     box-shadow var(--smooth),
-    scale var(--smooth) var(--spring),
+    var(--press-transition),
     width var(--glide) var(--ease-out),
     border-radius var(--smooth);
 }
@@ -215,16 +215,12 @@
   box-shadow: var(--control-shadow);
   background: var(--control-fill);
 }
-.mail .ico:not(:disabled):active,
-.mail button:active {
-  transition-duration: var(--press);
-}
 .mail :where(button, a[download]) {
   transition:
     background-color var(--quick),
     color var(--quick),
     box-shadow var(--smooth),
-    scale var(--smooth) var(--spring);
+    var(--press-transition);
 }
 @media (prefers-reduced-motion: no-preference) {
   .mail .filter-icon[aria-pressed='true'] svg,
@@ -237,8 +233,18 @@
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .mail :is(.liquid-surface, .liquid-control) {
+  .mail :is(.liquid-surface, .liquid-control),
+  .mail:not(.optical) :is(.case, .login-shell) {
     background: var(--pane-wash);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  @container (max-width:685px) {
+    .mail[data-finish='liquid']:not(.optical) .base {
+      background: var(--pane-wash) !important;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
 }
 
@@ -280,7 +286,7 @@
   transition:
     background-color var(--quick),
     color var(--quick),
-    scale var(--smooth) var(--spring),
+    var(--press-transition),
     box-shadow var(--smooth);
 }
 .mail .popover button:hover:not([aria-pressed='true']) {
@@ -372,7 +378,7 @@
       --drop-tail var(--glide) var(--spring),
       translate var(--smooth) var(--spring),
       left var(--smooth) var(--spring),
-      scale var(--quick) var(--spring),
+      var(--press-transition),
       background-color var(--smooth),
       border-color var(--smooth);
   }

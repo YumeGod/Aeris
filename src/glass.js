@@ -34,7 +34,7 @@ function toolTarget(button, area, offset, point, strength) {
   return lensTarget(aim, [{ x, y, width, height, radius, strength }], true)
 }
 
-export function createGlass(mail) {
+export function createGlass(mail, opaque = false) {
   const q = (s) => mail.querySelector(s),
     canvas = q('.glass-canvas')
   let open = false,
@@ -58,7 +58,7 @@ export function createGlass(mail) {
     join: 1,
     ...timing,
   }
-  const gl = canvas.getContext('webgl', {
+  const gl = opaque ? null : canvas.getContext('webgl', {
     alpha: false,
     antialias: false,
     depth: false,
@@ -96,6 +96,7 @@ export function createGlass(mail) {
   let gazeX = 0,
     gazeY = 0,
     raf = 0,
+    resumeMotion = false,
     until = 0,
     last = 0,
     py = 0,
@@ -117,6 +118,7 @@ export function createGlass(mail) {
     account,
     buffer
   let refreshed,
+    sceneDirty = true,
     buffers = [],
     waveTime = -2000,
     waveX = 0,
@@ -190,6 +192,7 @@ export function createGlass(mail) {
   function buffersForSize() {
     if (!gpu || !refreshed || !width || !height) return
     allocationPending = false
+    sceneDirty = true
     canvas.width = Math.max(1, Math.round(width * ratio))
     canvas.height = Math.max(1, Math.round(height * ratio))
     gl.activeTexture(gl.TEXTURE0)
@@ -295,13 +298,23 @@ export function createGlass(mail) {
         'tailGain',
       ])
         uniforms[k] = gl.getUniformLocation(program, k)
-      return { program, uniforms, drops: bindDrops(gl, program), messages: bindDrops(gl, program, true) }
+      return { uniforms, drops: bindDrops(gl, program), messages: bindDrops(gl, program, true) }
     }
     checkGlass(gl, program)
     checkGlass(gl, present)
     refreshed = build(program)
     region = gl.getUniformLocation(present, 'region')
     gl.useProgram(program)
+    // Uniforms belong to the program, including across the scaled presentation
+    // pass. Initialize its fixed material and samplers once per GL context.
+    U = refreshed.uniforms
+    gl.uniform1i(U.below, 0)
+    gl.uniform1i(U.wallpaper, 1)
+    gl.uniform1f(U.power, cfg.refraction)
+    gl.uniform1f(U.lift, cfg.depth)
+    gl.uniform1f(U.relief, cfg.relief)
+    gl.uniform1f(U.fluid, 1)
+    gl.uniform1f(U.rounding, cfg.join)
     buffer = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
@@ -337,7 +350,7 @@ export function createGlass(mail) {
       const unit = gl.TEXTURE0 + sky.unit
       sky.texture = imageTexture(unit)
       uploadEnvironment(sky.image, sky.texture, unit)
-      gl.uniform1i(refreshed.uniforms[sky.name], sky.unit)
+      gl.uniform1i(U[sky.name], sky.unit)
     }
     uploadPhoto()
   }
@@ -677,6 +690,12 @@ export function createGlass(mail) {
   }
   function draw(t) {
     raf = 0
+    // Account switches also draw synchronously, outside the browser's
+    // throttled frame queue. Defer them along with ordinary updates.
+    if (document.hidden) {
+      resumeMotion = true
+      return
+    }
     if (allocationPending && gpu) {
       if (!width || !height) return
       buffersForSize()
@@ -835,7 +854,7 @@ export function createGlass(mail) {
     // The login canvas owns the moving light during handoff. The inbox
     // underneath it only needs the frames requested by data or layout changes.
     const arriving = mail.hasAttribute('data-arriving')
-    const moving = () => !arriving && (
+    const moving = () => live && !arriving && (
       t < until || tilt || (gpu && ((folderFocus > 0 && folderFocus < 1) || (headerFocus > 0 && headerFocus < 1))) ||
       (light && (!light.tracking || Math.hypot(light.slipX, light.slipY) > 0.004)) ||
       age < 1 || Number.isFinite(echoMs) || (Math.abs(vy) > 0.2 && rowH)
@@ -843,20 +862,20 @@ export function createGlass(mail) {
     if (gpu) {
       // Sample native transitions so refraction stays registered to the controls.
       const tools = parts.front.querySelector('.tools')
-      gl.uniform1f(refreshed.uniforms.panelAlpha, panelOpacity)
-      gl.uniform1f(refreshed.uniforms.controlAlpha, tools ? Number(getComputedStyle(tools).opacity) : 1)
-      gl.uniform2f(refreshed.uniforms.palette, mist, dusk)
-      gl.uniform1f(refreshed.uniforms.photoMix, imageAmount)
-      const cover = photo ? width / height / (photo.width / photo.height) : 0
-      gl.uniform1i(refreshed.uniforms.wallpaper, 1)
-      gl.uniform1f(refreshed.uniforms.aurora, skies.aurora.ready ? aurora : 0)
-      gl.uniform2f(refreshed.uniforms.skyCrop, ...skyCrop(width, height))
-      gl.uniform2f(refreshed.uniforms.photoRatio, Math.min(cover, 1), cover ? Math.min(1 / cover, 1) : 0)
-      U = refreshed.uniforms
-      gl.useProgram(refreshed.program)
+      if (sceneDirty) {
+        sceneDirty = false
+        const cover = photo ? width / height / (photo.width / photo.height) : 0
+        gl.uniform2f(U.skyCrop, ...skyCrop(width, height))
+        gl.uniform2f(U.photoRatio, Math.min(cover, 1), cover ? Math.min(1 / cover, 1) : 0)
+        gl.uniform2f(U.size, width, height)
+        gl.uniform1f(U.glintGain, highlightStrength / 100)
+      }
+      gl.uniform1f(U.panelAlpha, panelOpacity)
+      gl.uniform1f(U.controlAlpha, tools ? Number(getComputedStyle(tools).opacity) : 1)
+      gl.uniform2f(U.palette, mist, dusk)
+      gl.uniform1f(U.photoMix, imageAmount)
+      gl.uniform1f(U.aurora, skies.aurora.ready ? aurora : 0)
       gl.uniform1f(U.opacity, cfg.opacity)
-      gl.uniform1f(U.glintGain, highlightStrength / 100)
-      gl.uniform2f(U.size, width, height)
       gl.uniform2f(U.pointer, light?.x ?? 0, light?.y ?? 0)
       gl.uniform1f(U.presence, light?.presence ?? 0)
       if (trail) gl.uniform4f(U.glide, trail.x - rect.x, trail.y - rect.y, trail.rx, trail.ry)
@@ -865,23 +884,17 @@ export function createGlass(mail) {
       gl.uniform2f(U.slip, light?.slipX ?? 0, light?.slipY ?? 0)
       gl.uniform1f(U.night, targetNight)
       gl.uniform1f(U.plain, neutral)
-      gl.uniform1f(U.power, cfg.refraction)
       gl.uniform1f(U.frost, cfg.veil)
-      gl.uniform1f(U.lift, cfg.depth)
-      const z = cfg.relief
-      gl.uniform1f(U.relief, z)
-      gl.uniform1f(U.fluid, 1)
       gl.uniform1f(U.bond, bond)
       const tendon = ligament()
       gl.uniform4f(U.neck, tendon.offset, peel, pullSide, tendon.amount)
       gl.uniform2f(U.recovery, returning(), splitSpan)
-      gl.uniform1f(U.rounding, cfg.join)
       const echo = afterWave()
       gl.uniform4f(U.echo, echo.panel, echo.row, splitY - py, echo.strength)
       gl.uniform2f(U.tailGain, echo.panelGain, echo.rowGain)
       const k = live ? cfg.flow : 0
       gl.uniform4f(U.ripple, Math.tanh(vy / 565) * k, tail * k, age, direction * k)
-      const extent = Math.min(1, z) * (overlap ? 1 : 0)
+      const extent = Math.min(1, cfg.relief) * (overlap ? 1 : 0)
       const ledge = 20
       if (expandedRow && !expandedRow.isConnected) expandedRow = null
       const focused = document.activeElement
@@ -1067,7 +1080,6 @@ export function createGlass(mail) {
         gl.uniform1f(U.impact, wave.impact)
         gl.uniform1f(U.travel, wave.travel)
         gl.uniform2f(U.waveCenter, waveX, waveY)
-        gl.uniform1i(U.below, 0)
         // No reader or toolbar in the closed inbox. A single-pane reader
         // likewise has neither a list nor a dock. Skip these passes in pairs
         // to preserve the ping-pong buffer order while a pane opens/closes.
@@ -1084,7 +1096,7 @@ export function createGlass(mail) {
         // across the whole reader even as individual toolbar lenses appear.
         const paneCost = covered || finalLayer === 2 ? 1 : editor ? 1.88 : 1.46
         const cost = paneCost + (modal ? .8 : 0)
-        const scale = live && moving() ? budget.scale(t, W * H, cost) : 1
+        const scale = moving() ? budget.scale(t, W * H, cost) : 1
         const w = Math.max(1, Math.round(W * scale)), h = Math.max(1, Math.round(H * scale))
         const scaled = w !== W || h !== H
         gl.viewport(0, 0, w, h)
@@ -1116,7 +1128,13 @@ export function createGlass(mail) {
     else budget.rest()
   }
   function update(ms = 780) {
-    until = Math.max(until, performance.now() + (animated() ? ms : 0))
+    if (document.hidden) {
+      if (ms > 0) resumeMotion = true
+      return
+    }
+    // A layout-only refresh must not extend an animation. The RAF timestamp
+    // can precede performance.now() even when the scene is already at rest.
+    if (ms > 0 && animated()) until = Math.max(until, performance.now() + ms)
     if (!raf) raf = requestAnimationFrame(draw)
   }
   function measure() {
@@ -1231,6 +1249,7 @@ export function createGlass(mail) {
   }
   function uploadPhoto() {
     if (!gpu) return
+    sceneDirty = true
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, photoTexture)
     if (photo) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photo)
@@ -1289,6 +1308,20 @@ export function createGlass(mail) {
   )
   mail.addEventListener('pointerleave', stopHover, { signal })
   window.addEventListener('blur', stopHover, { signal })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopHover()
+      if (raf) {
+        cancelAnimationFrame(raf)
+        raf = 0
+        resumeMotion = true
+      }
+      budget.rest()
+    } else {
+      update(resumeMotion ? 780 : 0)
+      resumeMotion = false
+    }
+  }, { signal })
   const refocus = (e) => {
     if (e.target.closest('.heading,.front,.row')) update(620)
   }
@@ -1451,6 +1484,7 @@ export function createGlass(mail) {
       loadSky(skies[theme] ?? skies.glow)
       targetVeil = material.frost
       targetFilm = material.opacity
+      if (highlightStrength !== prefs.highlightStrength) sceneDirty = true
       highlightStrength = prefs.highlightStrength
       waveStrength = prefs.waveStrength
       if (!waveStrength) waveTime = -2000
@@ -1490,6 +1524,7 @@ export function createGlass(mail) {
       } else update(moving ? 780 : 0)
     },
     destroy() {
+      mail.classList.remove('optical')
       hover.reset()
       for (const sky of Object.values(skies)) sky.image.onload = null
       events.abort()

@@ -379,13 +379,14 @@ export function AddAccount(props: Options & { onClose: () => void }) {
 }
 
 type WelcomeProps = {
+  prepare: () => void
   reason: string
   boxes: Mailbox[]; ticket?: string; rain: ReactNode; opening: boolean
-  enter: (box: Mailbox) => void; done: () => void; cancel: () => void
+  enter: (box: Mailbox) => void; done?: () => void; cancel: () => void
 }
 
-function LoginFrame({ opening = false, done, rain, title, children }: {
-  opening?: boolean; done?: () => void; rain: ReactNode; title: string; children: ReactNode
+function LoginFrame({ opening = false, waiting = false, done, rain, title, children }: {
+  opening?: boolean; waiting?: boolean; done?: () => void; rain: ReactNode; title: string; children: ReactNode
 }) {
   const root = useRef<HTMLElement>(null)
   const shell = useRef<HTMLDivElement>(null)
@@ -393,13 +394,13 @@ function LoginFrame({ opening = false, done, rain, title, children }: {
   const scheme = matchMedia('(prefers-color-scheme:dark)')
   const [night, setNight] = useState(scheme.matches)
   useReflections(root)
-  usePopupOptics(root)
+  const { opaque } = usePopupOptics(root)
   useLayoutEffect(() => {
-    const gl = optics.current = createLoginOptics(root.current!)
+    const gl = optics.current = opaque ? null : createLoginOptics(root.current!)
     const theme = () => setNight(scheme.matches)
     scheme.addEventListener('change', theme)
-    return () => { scheme.removeEventListener('change', theme); gl.destroy() }
-  }, [])
+    return () => { scheme.removeEventListener('change', theme); gl?.destroy() }
+  }, [opaque])
   useLayoutEffect(() => { optics.current?.refresh() })
   useLayoutEffect(() => {
     if (!opening || !done) return
@@ -454,7 +455,7 @@ function LoginFrame({ opening = false, done, rain, title, children }: {
       } as CSSProperties}>
       <canvas aria-hidden className="login-canvas"/>
       <div aria-hidden className="rain">{rain}</div>
-      <div className="login-scroll">
+      <div className="login-scroll" inert={opening || waiting} aria-busy={waiting || undefined}>
         <div className="login-frame">
           <div ref={shell} className="login-shell liquid-surface" aria-hidden />
           {children}
@@ -485,7 +486,7 @@ export function StartupError({ retry, rain }: { retry: () => Promise<void>; rain
   )
 }
 
-export function Welcome({ boxes, reason, ticket, rain, opening, enter, done, cancel }: WelcomeProps) {
+export function Welcome({ boxes, prepare, reason, ticket, rain, opening, enter, done, cancel }: WelcomeProps) {
   const siteDomain = !runtime.login?.allowImap && !runtime.providers.length && runtime.login?.domain
   const [error, setError] = useState(reason)
   const [pending, setPending] = useState<LoginAction>()
@@ -493,6 +494,9 @@ export function Welcome({ boxes, reason, ticket, rain, opening, enter, done, can
   const [factor, setFactor] = useState<FactorRequired>()
   const [verifying, setVerifying] = useState(!!ticket)
   const canGoBack = useRef(boxes.length > 0)
+  useEffect(() => {
+    if (ticket || pending === 'password') prepare()
+  }, [ticket, pending, prepare])
   useEffect(() => {
     if (!ticket) return
     void finishOAuth(ticket, boxes).then(result => {
@@ -509,7 +513,7 @@ export function Welcome({ boxes, reason, ticket, rain, opening, enter, done, can
     })
   }, [ticket])
   return (
-    <LoginFrame title="登录 Aeris" rain={rain} opening={opening} done={done}>
+    <LoginFrame title="登录 Aeris" rain={rain} opening={opening && !!done} waiting={opening && !done} done={done}>
       <LoginForm boxes={boxes} enter={enter} disabled={opening} initialFactor={factor} enrollment={enrollment}
         pending={pending} setPending={setPending} verifying={verifying}
         clearEnrollment={() => { setEnrollment(undefined); setFactor(undefined); setVerifying(false) }} onStart={() => setError('')}

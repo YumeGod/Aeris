@@ -393,8 +393,8 @@ export function Admin() {
   const [reason, setReason] = useState('')
   const [attempt, retry] = useState(0)
   useReflections(root)
-  usePopupOptics(root)
-  useAdminOptics(root, night)
+  const { opaque } = usePopupOptics(root)
+  useAdminOptics(root, night, opaque)
 
   useEffect(() => {
     const controller = new AbortController()

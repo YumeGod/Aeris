@@ -15,6 +15,10 @@ const csp = "default-src 'self'; img-src 'self' blob: data:; font-src 'self' dat
 // policy also blocks remote images unless the account's reading settings allow them.
 const messageCsp = "sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; img-src blob: data:"
 
+// Only Vite's fingerprinted bundles change URL when their content changes.
+const bundle = /^\/assets\/[\w-]+-[\w-]{8}\.(?:js|css)$/
+const image = /^\/[\w-]+\.(?:jpg|png|svg)$/
+
 export function serveApp(api = createMailApi(), hosted, assets = dist) {
   const server = createServer((req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -43,9 +47,16 @@ export function serveApp(api = createMailApi(), hosted, assets = dist) {
       const url = new URL('.' + path, assets)
       const info = statSync(url, { throwIfNoEntry: false })
       if (!info?.isFile()) return res.writeHead(404).end()
+      res.setHeader('Cache-Control', bundle.test(path) ? 'private, max-age=31536000, immutable' : 'no-cache')
+      if (image.test(path)) {
+        const tag = `"${info.size}-${info.mtimeMs}"`
+        res.setHeader('ETag', 'W/' + tag)
+        const tags = req.headers['if-none-match']
+        if (tags === '*' || tags?.split(',').some(value => value.trim().replace(/^W\//, '') === tag))
+          return res.writeHead(304).end()
+      }
       res.setHeader('Content-Type', types[path.split('.').pop()] ?? 'application/octet-stream')
       res.setHeader('Content-Length', info.size)
-      res.setHeader('Cache-Control', 'no-cache')
       if (req.method === 'HEAD') return res.end()
       createReadStream(url).on('error', () => res.destroy()).pipe(res)
     })

@@ -101,7 +101,7 @@
   color: var(--sub);
   font-size: 13px;
   font-weight: 500;
-  transition: color var(--quick), background-color var(--quick);
+  transition: color var(--quick), background-color var(--quick), var(--press-transition);
 }
 .mail .reading .thread-chip:is(:hover, :focus-visible) {
   color: var(--focus);

@@ -31,7 +31,7 @@
     background-color var(--smooth),
     box-shadow var(--smooth),
     outline-color var(--quick),
-    scale var(--smooth) var(--spring);
+    var(--press-transition);
 }
 .mail :is(.credential, .label-field):is(:hover, :focus-within),
 .mail .connect-body :where(input:not(.register-address input), .port-trigger, .register-address):is(:hover, :focus-within) {
@@ -44,6 +44,26 @@
 .mail .heading h2 {
   flex: 1;
   overflow: visible;
+  container: folder-heading / inline-size;
+}
+/* A tablet's reading pane and the batch actions both take space from
+   the title. Size it from the room left, keeping the buttons full size. */
+@container folder-heading (max-width: 142px) {
+  .mail .heading .current-folder {
+    font-size: clamp(16px, 16cqw, 21px);
+    gap: clamp(3px, 10cqw - 7px, 7px);
+    min-height: 40px;
+  }
+  .mail .heading .current-folder small {
+    font-size: 11px;
+    padding: 2px clamp(1px, 12cqw - 10px, 7px);
+    min-width: clamp(12px, 25cqw - 12px, 17px);
+    text-align: center;
+  }
+  .mail .heading .current-folder svg {
+    width: 13px;
+    height: 13px;
+  }
 }
 .mail .heading .results-title {
   animation: mail-in var(--smooth) var(--ease-out);
@@ -292,7 +312,7 @@
   flex: none;
   gap: 1px;
   color: var(--search-ink);
-  transition: color var(--quick), background-color var(--quick), scale var(--smooth) var(--spring);
+  transition: color var(--quick), background-color var(--quick), var(--press-transition);
 }
 .mail .scope-picker svg { width: 17px; height: 17px; stroke-width: 1.75; }
 .mail .scope-picker svg:last-child {

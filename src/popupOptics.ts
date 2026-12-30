@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from 'react'
+import { useLayoutEffect, useSyncExternalStore, type RefObject } from 'react'
 import { edgeField } from './edgeField'
 import { advanceLight } from './hover'
 import { createLoginOptics, disposeLayer, warmLayer } from './loginOptics'
@@ -45,9 +45,11 @@ function followRim(element: HTMLElement, view?: SVGFEColorMatrixElement) {
     // The caustic leads the image below the bevel. Shift the actual backdrop
     // samples in the opposite direction, without rebuilding a texture.
     const clamp = (v: number) => Math.max(0, Math.min(1, v))
-    const ray = (v: number, slip: number) => (.5 - clamp(v)) * .14 * presence - .054 * slip
-    const matrix = tilt(ray(tailX / box.width, slipX), ray(tailY / box.height, slipY))
-    if (view && view.getAttribute('values') !== matrix) view.setAttribute('values', matrix)
+    if (view) {
+      const ray = (v: number, slip: number) => (.5 - clamp(v)) * .14 * presence - .054 * slip
+      const matrix = tilt(ray(tailX / box.width, slipX), ray(tailY / box.height, slipY))
+      if (view.getAttribute('values') !== matrix) view.setAttribute('values', matrix)
+    }
     element.style.setProperty('--rim-x', (100 * clamp(x / box.width)).toFixed(2) + '%')
     element.style.setProperty('--rim-y', (100 * clamp(y / box.height)).toFixed(2) + '%')
     const speed = Math.hypot(slipX, slipY)
@@ -61,7 +63,7 @@ function followRim(element: HTMLElement, view?: SVGFEColorMatrixElement) {
     if (light && !frame) frame = requestAnimationFrame(draw)
   }
   function follow(e: PointerEvent) {
-    if (quiet.matches || !e.isPrimary) return
+    if (document.hidden || quiet.matches || !e.isPrimary) return
     if (!(e.target instanceof Element) || e.target.closest(popups) !== element) return release()
     // A native dialog also receives events targeting its fullscreen backdrop.
     if (e.target === element) {
@@ -78,6 +80,7 @@ function followRim(element: HTMLElement, view?: SVGFEColorMatrixElement) {
   element.addEventListener('pointercancel', release, options)
   element.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') release() }, options)
   window.addEventListener('blur', release, options)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clear() }, options)
   quiet.addEventListener('change', clear, options)
   return () => { events.abort(); clear() }
 }
@@ -190,15 +193,24 @@ function lens(element: HTMLElement, defs: SVGDefsElement, blur: number) {
   }
 }
 
+// A single preference drives the full-page canvas and all of its popups.
+const transparency = matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)')
+function watchTransparency(update: () => void) {
+  transparency.addEventListener('change', update)
+  return () => transparency.removeEventListener('change', update)
+}
+const isOpaque = () => transparency.matches
+
 export function usePopupOptics(root: RefObject<HTMLElement | null>) {
+  const opaque = useSyncExternalStore(watchTransparency, isOpaque)
   useLayoutEffect(() => {
+    if (opaque) return
     const host = root.current
     // WebKit and Gecko can parse a URL here without applying the SVG to the backdrop.
     if (!host) return
     const refract = /\b(?:Chrome|Chromium)\//.test(navigator.userAgent) &&
       window.ResizeObserver && window.SVGFEDisplacementMapElement &&
       CSS.supports('backdrop-filter', 'url("#lens")')
-    const opaque = matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)')
     const sheet = svg('svg', { class: 'aeris-popup-filters', 'aria-hidden': 'true', focusable: 'false' })
     const defs = svg('defs')
     sheet.append(defs)
@@ -212,7 +224,7 @@ export function usePopupOptics(root: RefObject<HTMLElement | null>) {
         warmup = window.requestIdleCallback(warm)
     }
     function warm() {
-      if (idle.length || active.size || !host?.isConnected || opaque.matches || document.hidden) return
+      if (idle.length || active.size || !host?.isConnected || document.hidden) return
       const layer = document.createElement('canvas')
       try {
         warmLayer(layer, host.dataset.background)
@@ -285,22 +297,15 @@ export function usePopupOptics(root: RefObject<HTMLElement | null>) {
       idle.splice(0).forEach(disposeLayer)
       sheet.remove()
     }
-    const start = () => {
-      if (opaque.matches) return stop()
-      if (refract) {
-        document.body.append(sheet)
-        blur = frost()
-        style.observe(host, { attributeFilter: ['style'] })
-      }
-      tree.observe(host, { childList: true, subtree: true, attributeFilter: ['open', 'data-arriving'] })
-      inspect(host)
-      scheduleWarmup()
+    if (refract) {
+      document.body.append(sheet)
+      blur = frost()
+      style.observe(host, { attributeFilter: ['style'] })
     }
-    start()
-    opaque.addEventListener('change', start)
-    return () => {
-      opaque.removeEventListener('change', start)
-      stop()
-    }
-  }, [root])
+    tree.observe(host, { childList: true, subtree: true, attributeFilter: ['open', 'data-arriving'] })
+    inspect(host)
+    scheduleWarmup()
+    return stop
+  }, [root, opaque])
+  return { opaque }
 }

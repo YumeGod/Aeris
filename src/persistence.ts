@@ -111,9 +111,10 @@ async function restore({ account, profile }: Identity) {
   return { ...box, drafts: merged.drafts.map(restoreDraft) }
 }
 
-export async function bootstrap() {
+export async function bootstrap(onRestore?: () => void) {
   runtime = await request<Runtime>(null, 'bootstrap')
   if (!runtime.hosted) return local.loadAll()
+  if (runtime.accounts.length) onRestore?.()
   const accounts: Mailbox[] = []
   for (const profile of runtime.accounts) {
     try { accounts.push(await restore(profile)) }

@@ -69,7 +69,7 @@ export function warmLayer(canvas: HTMLCanvasElement, background: string = defaul
   const pending = prepare(canvas, gl)
   const sky = new Image(), water = new Image()
   const ready = () => {
-    if (canvas.isConnected || preparing.get(canvas) !== pending || gl.isContextLost()) return
+    if (document.hidden || canvas.isConnected || preparing.get(canvas) !== pending || gl.isContextLost()) return
     if (!sky.naturalWidth || !water.complete) return
     const { parallel, program } = pending
     if (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
@@ -241,8 +241,10 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
   let transit: { source: Map<string, Lens>; start?: number } | undefined
   let scene: ReturnType<typeof build> | undefined
   let shell: HTMLElement | null
+  let viewport: Element | null
   let controls: HTMLElement[]
   let frame = 0, last = 0, animated = false
+  let overPopup = false
   let point: { x: number; y: number } | null = null
   let press: { x: number; y: number; time: number } | undefined
   let light: ReturnType<typeof advanceLight>
@@ -251,6 +253,12 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
   const theme = () => Number(mail.dataset.night === 'true')
   let night = theme()
 
+  // Nested popups have their own canvas. Their moving rims, scroll and
+  // hover transitions must not keep the larger scene underneath awake.
+  function owns(target: EventTarget | null) {
+    return target === host || target === mail || !(target instanceof Element) ||
+      target.closest(popupSurfaces) === (overlay ? host : null)
+  }
   function refresh() {
     if (frame || !scene || signal.aborted || document.hidden) return
     frame = requestAnimationFrame(draw)
@@ -260,16 +268,17 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
     observer.observe(host)
     workspace?.layout(observer)
     shell = workspace ? null : host.querySelector<HTMLElement>('.login-shell')
-    controls = workspace ? [] : [...host.querySelectorAll<HTMLElement>(formControls)]
-      .filter(node => !overlay || node.closest(popupSurfaces) === host)
-    for (const node of [shell, ...controls]) if (node) observer.observe(node)
+    viewport = overlay ? host.querySelector('.aeris-connect .connect-body, .pref-scroll') : null
+    controls = workspace ? [] : [...host.querySelectorAll<HTMLElement>(formControls)].filter(owns)
+    if (shell) controls.unshift(shell)
+    for (const node of controls) observer.observe(node)
     animated = true
     refresh()
   }
   function draw(now: number) {
     frame = 0
     const u = scene
-    if (!u || gl.isContextLost()) return
+    if (!u || document.hidden || gl.isContextLost()) return
     if (overlay) {
       let top = host.scrollTop
       // An absolutely positioned canvas mustn't hold the old scroll range
@@ -368,15 +377,14 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
     }
     const glide = sceneFrame?.drop ?? cursor?.step(stage, dt, reduced.matches)
     let suffix: ReturnType<typeof suffixDrops>
-    const viewport = overlay && host.querySelector('.aeris-connect .connect-body, .pref-scroll')
     const clip = viewport && viewport.getBoundingClientRect()
     // Keep the glass inside the unfolding row, including mid-transition reversals.
     const disclosures = new Map<Element, DOMRect>()
-    for (const control of [shell, ...controls]) {
+    for (const control of controls) {
       if (count === capacity) break
       // Hand the same selected surface to the moving pair while this strip
       // is active. The other strips keep their single quiet, refracting cap.
-      if (!control || control === glide?.permanent) continue
+      if (control === glide?.permanent) continue
       const strip = control.classList.contains('pref-choices')
       const node = strip ? control.querySelector<HTMLElement>('label:has(input:checked)') : control
       if (!node) continue
@@ -495,7 +503,8 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
     const moving = light && (!light.tracking || light.presence < .998 || Math.hypot(light.slipX, light.slipY) > .003)
     const opening = host.hasAttribute('data-opening') && host.dataset.opening !== 'false'
     if (animated && !folding && !pulses.length && !opening) animated = (shell?.parentElement ?? host).getAnimations({ subtree: true }).some(a =>
-      (a.pending || a.playState === 'running') && Number(a.effect?.getComputedTiming().endTime) < 60_000)
+      (a.pending || a.playState === 'running') && Number(a.effect?.getComputedTiming().endTime) < 60_000 &&
+      owns((a.effect as KeyframeEffect | null)?.target ?? null))
     const drifting = Math.abs(gazeX-targetX) + Math.abs(gazeY-targetY) > .001
     const active = animated || folding || pulses.length || press || tilt || moving || glide?.moving || sceneFrame?.moving || focusing ||
       drifting || target !== night || (opening && !reduced.matches)
@@ -525,7 +534,7 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
   }
   let compiling = 0
   function initialize() {
-    if (scene || signal.aborted || gl.isContextLost() || !sky.naturalWidth || !water.complete) return
+    if (scene || signal.aborted || document.hidden || gl.isContextLost() || !sky.naturalWidth || !water.complete) return
     try {
       if (!preparing.has(canvas)) prepare(canvas, gl, !!workspace)
       const { program, parallel } = preparing.get(canvas)!
@@ -546,8 +555,12 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
     refresh()
   }
   function follow(event: PointerEvent) {
-    if ((overlay || workspace) && event.target instanceof Element &&
-      event.target.closest(popupSurfaces) !== (overlay ? host : null)) return release()
+    if (!owns(event.target)) {
+      if (!overPopup) release()
+      overPopup = true
+      return
+    }
+    overPopup = false
     input?.(false, event)
     refresh()
     if (reduced.matches) return
@@ -558,6 +571,8 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
   }
   const observer = new ResizeObserver(refresh)
   const mutations = new MutationObserver(records => {
+    records = records.filter(r => r.attributeName === 'open' || owns(r.target))
+    if (!records.length) return
     if (background !== (mail.dataset.background ?? defaultBackground)) loadSky()
     // A Web Animations reversal has no CSS transitionstart event.
     if (overlay && records.some(r => r.attributeName === 'data-closing' || r.attributeName === 'data-leaving')) animated = true
@@ -576,36 +591,58 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
       }
       animated = true
     }
-    if (records.some(record => record.type === 'childList' || record.attributeName === 'class')) layout()
+    if (records.some(record => record.type === 'childList' || record.attributeName === 'class' || record.attributeName === 'open')) layout()
     else refresh()
   })
   mutations.observe(host, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ['data-night', 'data-opening', 'data-flow', 'class', 'style', 'hidden', 'inert', 'aria-hidden', 'data-resize-by',
+    attributeFilter: ['data-night', 'data-opening', 'data-flow', 'class', 'style', 'hidden', 'inert', 'open', 'aria-hidden', 'data-resize-by',
       'aria-selected', 'aria-pressed', 'data-active', 'data-navigating', ...(folders ? ['data-flowing'] : []),
       ...(overlay ? ['data-closing', 'data-leaving'] : [])] })
   if (overlay) mutations.observe(mail, { attributeFilter: ['data-night', 'style', 'data-background'] })
-  for (const name of ['animationstart', 'transitionrun', 'transitionstart']) {
-    host.addEventListener(name, () => { animated = true; refresh() }, { signal })
+  function refreshOwn(event: Event) {
+    if (owns(event.target)) refresh()
   }
-  for (const name of ['animationend', 'animationcancel', 'transitionend', 'transitioncancel'])
-    host.addEventListener(name, refresh, { signal })
+  for (const name of ['animationstart', 'transitionrun', 'transitionstart']) {
+    host.addEventListener(name, event => {
+      if (!owns(event.target)) return
+      animated = true
+      refresh()
+    }, { signal })
+  }
+  for (const name of ['animationend', 'animationcancel', 'transitionend', 'transitioncancel', 'change', 'focusout'])
+    host.addEventListener(name, refreshOwn, { signal })
   host.addEventListener('pointermove', follow, { signal, passive: true })
-  host.addEventListener('click', event => { cursor?.commit(event.target); refresh() }, { signal, capture: true })
-  host.addEventListener('change', refresh, { signal })
-  host.addEventListener('keydown', () => { input?.(true); refresh() }, { signal, capture: true })
+  host.addEventListener('click', event => {
+    if (!owns(event.target)) return
+    cursor?.commit(event.target)
+    refresh()
+  }, { signal, capture: true })
+  host.addEventListener('keydown', event => {
+    if (!owns(event.target)) return
+    input?.(true)
+    refresh()
+  }, { signal, capture: true })
   host.addEventListener('focusin', e => {
+    if (!owns(e.target)) return
     if (e.target instanceof Element && e.target.matches(':focus-visible')) input?.(true)
+    refresh()
   }, { signal })
-  host.addEventListener('focusin', refresh, { signal })
-  host.addEventListener('focusout', refresh, { signal })
   host.addEventListener('pointerdown', follow, { signal, passive: true })
   host.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') release() }, { signal })
   host.addEventListener('pointerleave', release, { signal })
   host.addEventListener('pointercancel', release, { signal })
-  host.addEventListener('scroll', refresh, { signal, capture: true, passive: true })
+  host.addEventListener('scroll', refreshOwn, { signal, capture: true, passive: true })
   window.addEventListener('blur', release, { signal })
   window.addEventListener('resize', refresh, { signal })
-  document.addEventListener('visibilitychange', release, { signal })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      cancelAnimationFrame(frame)
+      cancelAnimationFrame(compiling)
+      frame = compiling = last = 0
+      budget.rest()
+    } else initialize()
+    release()
+  }, { signal })
   reduced.addEventListener('change', release, { signal })
   canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); preparing.delete(canvas); fallback() }, { signal })
   canvas.addEventListener('webglcontextrestored', initialize, { signal })

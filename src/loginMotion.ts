@@ -166,7 +166,8 @@ export function useLoginMotion(root: RefObject<HTMLElement | null>) {
       play(content, [{ opacity: 0 }, { opacity: 1 }], 310, 0, 'cubic-bezier(.32,.04,.23,1)')
     }
     const home = center.dataset.page === 'login'
-    const focus = home ? trigger.current : center.querySelector<HTMLElement>('.flow-heading h2')
+    const otp = matchMedia('(pointer: fine)').matches ? center.querySelector<HTMLInputElement>('.factor-challenge input') : null
+    const focus = home ? trigger.current : otp ?? center.querySelector<HTMLElement>('.flow-heading h2')
     focus?.focus({ preventScroll: true })
   }
   return change

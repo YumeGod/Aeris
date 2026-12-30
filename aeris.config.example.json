@@ -5,6 +5,7 @@
     "microsoft": false,
     "imap": true
   },
+  "rateLimits": { "registration": 5, "login": 24, "send": 15 },
   "domain": {
     "name": "yumegod.com",
     "imap": { "host": "mail.yumegod.com", "port": 993 },
@@ -14,6 +15,7 @@
     "mailcow": {
       "origin": "https://mail.yumegod.com",
       "apiKey": "",
+      "adminKey": "",
       "recoveryKey": "",
       "quotaMiB": 1024,
       "inviteCode": ""

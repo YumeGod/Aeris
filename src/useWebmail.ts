@@ -1,3 +1,5 @@
+import type { Job, Schedule } from './planner'
+import { applyMailRules, type ApplyExistingRule } from './mailRules'
 import { arrivalText, desktopAvailable, incomingMail, showDesktop } from './incoming'
 import { changedFolders, type FolderAction, type FolderResult } from './folderChanges'
 import { useEffect, useRef, useState } from 'react'
@@ -89,11 +91,16 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
         if (latest) {
           const next = mergeSnapshot(latest, snapshot, limit, active.current === id ? hits.current : undefined)
           edit(applyLabels(next, latest))
+          const automated = await applyMailRules({ ...snapshot, previous: latest.messages }, () => get(id), edit, retireMessage)
+          if (automated.problem && active.current === id) {
+            notify(automated.problem)
+            announced = true
+          }
           const previous = cursors.current.get(id)
           if (snapshot.inboxCursor) cursors.current.set(id, snapshot.inboxCursor)
           else cursors.current.delete(id)
           if (active.current === id && snapshot.inboxCursor) {
-            const incoming = incomingMail(previous, latest, snapshot)
+            const incoming = incomingMail(previous, latest, snapshot).filter(m => !automated.moved.has(m.id))
             const text = arrivalText(latest.prefs, incoming)
             if (text) {
               if (latest.prefs.notifications === 'desktop' && document.hidden) {
@@ -221,6 +228,7 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
       html: message.html, hasRemoteImages: message.hasRemoteImages,
       bcc: prior.folder === 'sent' ? message.bcc ?? prior.bcc : undefined,
       partial: message.partial, cc: message.cc ?? prior.cc, loaded: true,
+      references: message.references ?? prior.references, internetId: message.internetId ?? prior.internetId,
       replyTo: message.replyTo || prior.replyTo,
     }
     edit(patchMessage(latest, item.id, loaded))
@@ -301,6 +309,10 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
           ...(previous ? { previousFolder: previous } : {}) })
         if (updated.drafts.some(d => d.originalId === item.id))
           updated.drafts = updated.drafts.map(d => d.originalId === item.id ? { ...d, originalId: newId } : d)
+        if (updated.prefs.reminders?.some(r => r.messageId === item.id)) {
+          updated.prefs = { ...updated.prefs, reminders: updated.prefs.reminders.map(r =>
+            r.messageId === item.id ? { ...r, messageId: newId } : r) }
+        }
         edit(updated)
       } else {
         edit(withoutMessage(next, item.id))
@@ -325,7 +337,9 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
       if (!latest) return
       if (lastRead.current.get(id) === item.id) lastRead.current.delete(id)
       retireMessage(id, item.id)
-      edit(withoutMessage(latest, item.id))
+      const next = withoutMessage(latest, item.id)
+      if (next.prefs.reminders) next.prefs = { ...next.prefs, reminders: next.prefs.reminders.filter(r => r.messageId !== item.id) }
+      edit(next)
     })
   }
 
@@ -335,12 +349,21 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
     }))
   }
 
-  async function send(draft: Draft): Promise<Delivery> {
+  async function send(draft: Draft): Promise<Delivery>
+  async function send(draft: Draft, schedule: Schedule): Promise<Job>
+  async function send(draft: Draft, schedule?: Schedule): Promise<Delivery | Job> {
     if (sendLock.current) throw new Error('邮件正在发送中。')
     sendLock.current = true
     setSending(true)
     try {
       return await enqueue(async current => {
+        if (schedule) {
+          await store.settle()
+          const job = await request<Job>(current, 'outbox/queue', { draft: await encodeDraft(draft), ...schedule })
+          const latest = get(id)
+          if (latest) edit({ ...latest, drafts: latest.drafts.filter(d => d.id !== draft.id || d.date !== draft.date) })
+          return job
+        }
         const result = await request<Delivery>(current, 'send', { draft: await encodeDraft(draft) })
         // SMTP acceptance is final. A subsequent local storage error may be
         // retried as a local save, never as a second submission.
@@ -355,5 +378,7 @@ export function useWebmail(store: ReturnType<typeof useMailbox>, notify: (text: 
       sendLock.current = false
     }
   }
-  return { ...state, search, manageFolder, sync, disconnect, remove, flag, read, fetchFiles, move, purge, discard, send, sending, report }
+  const applyExistingRule: ApplyExistingRule = (ruleId, ids, progress) => enqueue(current =>
+    applyMailRules({ messages: current.messages }, () => get(id), edit, retireMessage, ruleId, ids, undefined, progress))
+  return { ...state, applyExistingRule, search, manageFolder, sync, disconnect, remove, flag, read, fetchFiles, move, purge, discard, send, sending, report }
 }

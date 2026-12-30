@@ -1,0 +1,19 @@
+.pref-migration .pref-choices {
+  width: 100%;
+}
+.pref-migration .pref-choices label span {
+  min-height: 38px;
+  gap: 7px;
+}
+.pref-migration .pref-choices svg {
+  width: 16px;
+  height: 16px;
+  stroke: none;
+}
+.pref-migration p {
+  overflow-wrap: anywhere;
+}
+.pref-migration p bdi {
+  color: var(--text);
+  font-weight: 510;
+}

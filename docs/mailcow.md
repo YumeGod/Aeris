@@ -67,7 +67,7 @@ dig +short TXT _dmarc.example.com
 }
 ```
 
-保存并重启 Aeris，使用 `alice` 或 `alice@example.com` 和邮箱密码直接登录。Aeris 会连接配置的 IMAP 和 SMTP 服务器验证身份，无需预先建立独立的 Aeris 登录记录。密码由邮件服务器管理，Aeris 不把域名密码写入账户库。先确认读信和保存草稿正常，再考虑开放注册。
+保存并重启 Aeris，使用 `alice` 或 `alice@example.com` 和邮箱密码直接登录。Aeris 会连接配置的 IMAP 和 SMTP 服务器验证身份，无需预先建立独立的 Aeris 登录记录。密码由邮件服务器管理，仅在用户确认[延迟或定时发送](mail-tools.md)后，Aeris 为待发任务临时加密保存密码。配置服务器自动回复请参见[筛选器权限与冲突检查](automation.md#自有域名自动回复)。先确认读信和保存草稿正常，再考虑开放注册。
 
 ### 在 Aeris 内修改密码
 
@@ -94,7 +94,7 @@ dig +short TXT _dmarc.example.com
 
 1. 在 mailcow 管理后台的「System → Configuration → Access → Administrators」下找到 API，为 Aeris 单独创建并启用可写密钥。只允许 Aeris 实际出口 IP 或受控的 CIDR 网段，不跳过来源检查。核对该版本实例的 `/api` 文档是否支持创建邮箱。[mailcow API 密钥管理](https://docs.mailcow.email/manual-guides/mailcow-UI/u_e-mailcow_ui-api/)
 2. 设置 `AERIS_MAILCOW_API_KEY` 和 `AERIS_INVITE_CODE`。托管时填写在受保护的 `/etc/aeris/aeris.env`，本机可用进程环境变量。也能直接写入私有 JSON 的 `domain.mailcow.apiKey` 与 `domain.mailcow.inviteCode`。非空环境变量优先。不要将两者放入公开模板、网页或日志。
-3. **若环境变量和 JSON 中的邀请码均为空，所有能访问站点的人都可以申请真实邮箱。** 建议先设置独立邀请码。当前邀请码由所有获邀者共用，可重复使用。若需停止注册，改回 `closed`，重启 Aeris 并停用不再需要的写入密钥。
+3. **默认跟随配置时，若环境变量和 JSON 中的邀请码均为空，所有能访问站点的人都可以申请真实邮箱。** 建议先设置固定邀请码，此码可重复使用。启用[站长后台](admin.md)后可切换到限时限次邀请、人工审核或暂停注册。若需永久关闭自助注册，将 `domain.registration` 改回 `closed`，重启 Aeris 并停用不再需要的写入密钥。
 4. 将 `domain.registration` 改为 `mailcow`。`domain.mailcow.origin` 只填写 mailcow 的 HTTPS 来源，使用默认 443 端口，省略 `/admin`、`/api` 和其他路径。`quotaMiB` 是分给每个新邮箱的正整数额度，默认 1024。确认没有把 API 指向 Aeris 站点。
 5. 应用配置后，用获准的新地址执行一次注册验收。用户名可包含英文字母、数字、点、下划线和连字符，首尾须为字母或数字，不允许连续点。系统保留地址不可注册。新密码需 12 至 256 个字符，并满足 mailcow 的密码策略。
 
@@ -102,7 +102,7 @@ dig +short TXT _dmarc.example.com
 
 | 现象 | 如何处理 |
 | --- | --- |
-| 注册入口未显示 | 核对配置文件路径、`login.domain` 和 `domain.registration`，确认重启后实际加载了这份配置 |
+| 注册入口未显示 | 核对配置文件路径、`login.domain` 和 `domain.registration`，确认重启后实际加载了这份配置，并检查站长后台是否暂停注册 |
 | 注册服务不可用 | 核对 mailcow HTTPS 证书、可写 API 密钥、出口 IP 白名单、域名和配额 |
 | 无法确认是否创建 | 先用刚设置的密码登录并请管理员核对邮箱列表，避免重复开户 |
 | 已开通但未能连接 | 检查 IMAP、SMTP 访问权限及证书，稍后直接登录，无需再次注册 |

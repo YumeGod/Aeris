@@ -35,7 +35,7 @@ export function serveApp(api = createMailApi(), hosted, assets = dist) {
     }
     api(req, res, () => {
       let path = req.url.split('?')[0]
-      if (path === '/') path = '/index.html'
+      if (path === '/' || path === '/admin' || path === '/admin/') path = '/index.html'
       if (!['HEAD', 'GET'].includes(req.method) || !/^\/[\w./-]+$/.test(path) || path.includes('..') || path.includes('//')) {
         res.writeHead(404).end()
         return

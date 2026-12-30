@@ -1,7 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto'
+import MailComposer from 'nodemailer/lib/mail-composer'
 import { groupedRecipients } from '../server/delivery.mjs'
 import { outgoingHtml, prepareHtml } from '../server/html.mjs'
-import { MailError } from '../server/mime.mjs'
+import { checkSize, MailError } from '../server/mime.mjs'
 import { searchPage, searchScope } from '../server/search.mjs'
 import { folderId, folderIndex, manageFolders, syncFolders, systemFolders } from '../server/folders.mjs'
 
@@ -176,14 +177,16 @@ function mailbox(owner, validity) {
     files = [],
     unread = false,
     starred = false,
+    internetId = '<' + randomUUID() + '@yumegod.com>',
     threadId,
+    references = threadId ? [threadId] : [],
   }) {
     const id = nextId(folder)
-    const internetId = '<' + randomUUID() + '@yumegod.com>'
     messages.set(id, {
       id,
       internetId,
       threadId: threadId || internetId,
+      ...(references.length && { references }),
       folder,
       date,
       from,
@@ -243,7 +246,7 @@ function mailbox(owner, validity) {
 
 // Each preview process owns its own mail. A closed connection releases only
 // that handle. There is no transport, recipient delivery or disk persistence.
-export function createPreviewMail() {
+export function createPreviewMail(findMailbox) {
   const accounts = new Map()
   let validity = randomInt(1, 0x7fffffff)
   return async function connect({ email, name }) {
@@ -274,6 +277,15 @@ export function createPreviewMail() {
     }
     return {
       setName(value) { name = value },
+      async quota() {
+        active()
+        // Read the simulated domain directory on every refresh. An admin can
+        // change a mailbox's allocation while its owner is still signed in.
+        const row = findMailbox?.(key)
+        if (!row) return { usedBytes: 1344 * 1024 ** 2, limitBytes: 5 * 1024 ** 3 }
+        if (!row.quotaMiB) return { unavailable: true }
+        return { usedBytes: row.usedBytes, limitBytes: row.quotaMiB * 1024 ** 2 }
+      },
       async folders(action, id, name) {
         active()
         return manageFolders(directory, await index(), key, action, id, name)
@@ -325,6 +337,32 @@ export function createPreviewMail() {
         if (html) Object.assign(item, prepareHtml(html, outgoingHtml(html, item.files).parts))
         return structuredClone(item)
       },
+      async source(id) {
+        // Preview mail has no IMAP octets. Use stable MIME boundaries so the
+        // exported sample is identical after reconnecting to this mailbox.
+        const item = visible(message(id))
+        const { parts } = outgoingHtml(item.html, item.files)
+        const node = new MailComposer({
+          disableFileAccess: true,
+          disableUrlAccess: true,
+          messageId: item.internetId,
+          baseBoundary: item.internetId.slice(1, 37),
+          date: new Date(item.date),
+          from: { name: item.from, address: item.email },
+          to: item.to, cc: item.cc, bcc: item.bcc,
+          subject: item.subject, text: item.body, html: item.html,
+          inReplyTo: item.references?.at(-1),
+          references: item.references,
+          attachments: item.files.map((file, i) => ({
+            filename: file.name, contentType: file.type, content: Buffer.from(file.base64, 'base64'),
+            cid: parts?.[i].cid,
+          })),
+        }).compile()
+        node.keepBcc = !!item.bcc
+        const raw = await node.build()
+        checkSize(raw.length)
+        return { base64: raw.toString('base64') }
+      },
       async mutate(id, patch) {
         const item = message(id)
         if (Object.hasOwn(patch, 'purge')) {
@@ -363,11 +401,12 @@ export function createPreviewMail() {
           subject,
           body,
           threadId: parent?.threadId || inReplyTo,
+          references: inReplyTo ? [...(parent?.references ?? []), inReplyTo].slice(-32) : [],
           files: files.map(({ name, type, base64 }) => ({ name, type, base64 })),
         }
         const internetId = add({ ...copy, folder: 'sent', bcc: bcc.join(', ') || undefined })
         if ([...to, ...cc, ...bcc].some(address => address.toLowerCase() === key))
-          add({ ...copy, folder: 'inbox', unread: true })
+          add({ ...copy, internetId, folder: 'inbox', unread: true })
         return { internetId, rejected: [], warning: '预览邮件已存入「已发送」，未实际投递。' }
       },
       async close() {

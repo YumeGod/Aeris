@@ -1,3 +1,6 @@
+import { DeliveryTime, type Timing } from './TimePicker'
+import { validTime } from './planner'
+import { LayoutTemplate } from 'lucide-react'
 import { preview } from './preview'
 import {
   useEffect,
@@ -10,7 +13,7 @@ import {
   type DragEvent,
   type ReactNode,
 } from 'react'
-import { ChevronDown, CircleAlert, CornerDownLeft, Paperclip, Send, Trash2, UserRoundPlus, X } from 'lucide-react'
+import { BookUser, ChevronDown, CircleAlert, CornerDownLeft, Paperclip, Trash2, X } from 'lucide-react'
 import type { Draft, Mailbox } from './model'
 import { runtime, vaultUsage, watchDraft } from './persistence'
 import { deliveryError, deliveryGroups, recipientFields, recipientLabels, type RecipientField } from './delivery'
@@ -26,7 +29,7 @@ import {
 } from './recipients'
 import { Attachments, MailDialog } from './Attachments'
 import { SenderFace } from './Controls'
-import { ComposeHeader, DraftStatus } from './ComposeHeader'
+import { ComposeHeader } from './ComposeHeader'
 import { useRichLetter } from './RichLetter'
 import { inlineImage } from './richText'
 import { dismissDialog } from './dialog'
@@ -42,7 +45,8 @@ interface ComposerProps {
   account: Mailbox
   onChange: (next: Draft) => void
   onDiscard: () => void
-  onSend: () => void | Promise<void>
+  onTemplates: () => void
+  onSend: (at?: number) => void | Promise<void>
   sendError?: string
   busy: boolean
 }
@@ -381,14 +385,14 @@ function Recipients({
         type="button"
         className="am-choose"
         aria-label={field === 'to' ? '选择联系人' : '选择' + label + '联系人'}
-        title="选择联系人"
+        data-tip={field === 'to' ? '选择联系人' : '选择' + label + '联系人'}
         aria-expanded={open}
         aria-haspopup="listbox"
         onPointerDown={(e) => e.preventDefault()}
         onClick={choose}
         disabled={busy || !available}
       >
-        <UserRoundPlus aria-hidden />
+        <BookUser aria-hidden />
       </button>
       <span className="am-sr" id={id + '-help'}>
         按回车或逗号确认{label}。按方向键选择联系人，退格编辑上一位，Esc 取消修改。
@@ -432,6 +436,15 @@ function Recipients({
   )
 }
 
+function PaperPlane() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinejoin="round" aria-hidden>
+      <path d="M2 10 21.5 3 16 21l-5-6-3 3v-5.5Z" fill="currentColor" fillOpacity=".09" />
+      <path d="M8 12.5 21.5 3 11 15l-3 3Z" fill="currentColor" fillOpacity=".25" />
+    </svg>
+  )
+}
+
 function DeliverySummary({ draft, sender }: { draft: Draft; sender: string }) {
   const groups = deliveryGroups(draft)
   return (
@@ -472,6 +485,7 @@ export function Composer({
   onBack,
   onChange,
   onDiscard,
+  onTemplates,
   onSend,
   sendError,
   busy: pending,
@@ -491,7 +505,7 @@ export function Composer({
   const copyCount = groups.cc.length + groups.bcc.length
   const copyFields = useDisclosure(expanded)
   const focusCopy = useRef(false)
-  const subject = useRef<HTMLInputElement>(null)
+  const subject = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   useWritingFocus(scroller)
@@ -501,6 +515,7 @@ export function Composer({
   const errorMessage = useDeparture(error?.message, account.id)
   const [dragging, setDragging] = useState(false)
   const [fileNotice, setFileNotice] = useState('')
+  const [timing, setTiming] = useState<Timing>()
   const [confirm, setConfirm] = useState<'discard' | 'send' | null>(null)
   const dragDepth = useRef(0)
   const discard = confirm === 'discard'
@@ -538,7 +553,12 @@ export function Composer({
     if (matchMedia('(pointer: coarse)').matches) return
     const invalid = deliveryError(draft)
     const field = invalid ? recipients[invalid.field].input : !subject.current?.value ? subject : body
-    field.current?.focus({ preventScroll: true })
+    // When resuming a long draft, keep the recipients visible. Some engines
+    // reveal the entire contenteditable even with preventScroll on focus.
+    const area = scroller.current
+    const review = field === body && draft.body && area && area.scrollHeight > area.clientHeight
+    const target = review ? area : field.current
+    target?.focus({ preventScroll: true })
   }, [])
 
   useLayoutEffect(() => {
@@ -632,7 +652,8 @@ export function Composer({
     setSending(true)
     setSubmissionError('')
     try {
-      await onSend()
+      if (timing && !validTime(timing.at)) throw new Error('请重新选择发送时间。')
+      await onSend(timing?.at)
     } catch {
       setSubmissionError('未能确认发送结果。草稿已保留，请查看「已发送」后再试。')
     } finally {
@@ -651,6 +672,7 @@ export function Composer({
       return
     }
     setError(undefined)
+    setTiming(undefined)
     setConfirm('send')
   }
 
@@ -730,10 +752,12 @@ export function Composer({
     >
       <ComposeHeader
         title={{ new: '写邮件', forward: '转发', reply: '回复', replyAll: '全部回复' }[draft.mode]}
-        sender={account.email}
+        account={account}
         onBack={onBack}
         busy={busy}
-        sending={sending}
+        status={sending ? '正在发送…' :
+          status === '草稿已保存' && draft.id.startsWith('copy-') ? '草稿副本已保存' : status}
+        onDiscard={() => setConfirm('discard')}
       />
       <div className="am-error" data-open={Boolean(feedback)} aria-hidden={!feedback}>
         <div>
@@ -749,7 +773,7 @@ export function Composer({
           )}
         </div>
       </div>
-      <div className="am-scroll" ref={scroller}>
+      <div className="am-scroll" ref={scroller} role="group" aria-label="邮件内容" tabIndex={-1}>
         <div className="am-editor">
           <div className="am-reflection" aria-hidden="true" />
           {addressRow('to',
@@ -765,7 +789,7 @@ export function Composer({
                 setExpanded(!expanded)
               }}
             >
-              <span>抄送<span className="am-copy-slash">/</span>密送</span>
+              <span>抄送<span className="am-copy-dot" aria-hidden>·</span>密送</span>
               <span className="am-copy-count" data-show={!expanded && copyCount > 0} aria-hidden>
                 <span>{copyCount}</span>
               </span>
@@ -792,21 +816,25 @@ export function Composer({
           <div className="am-error" data-open={Boolean(error)}>
             <div>
               <span id={errorId} role="alert" aria-hidden={!error}>
+                {errorMessage && <CircleAlert aria-hidden />}
                 {errorMessage}
               </span>
             </div>
           </div>
           <label className="am-subject am-field">
-            <span className="am-address-label">主题</span>
-            <input
+            <span className="am-title-size" aria-hidden dir="auto">{draft.subject || '邮件主题'}</span>
+            <textarea
               aria-label="主题"
+              aria-multiline="false"
+              dir="auto"
+              rows={1}
               ref={subject}
               value={draft.subject}
               name="subject"
               enterKeyHint="next"
-              placeholder="邮件标题"
+              placeholder="邮件主题"
               readOnly={busy}
-              onChange={(e) => edit({ subject: e.target.value })}
+              onChange={(e) => edit({ subject: e.target.value.replace(/[\r\n]+/g, ' ') })}
             />
           </label>
           <div
@@ -832,40 +860,45 @@ export function Composer({
             e.target.value = ''
           }}
         />
-        <button
-          type="button"
-          className="am-attach liquid-control"
-          aria-label="添加附件"
-          disabled={busy}
-          onClick={() => picker.current?.click()}
-        >
-          <Paperclip aria-hidden="true" />
-          <span>添加附件</span>
-          {draft.files.length > 0 && (
-            <small key={draft.files.length} aria-hidden="true">
-              {draft.files.length}
-            </small>
-          )}
-        </button>
-        {letter.toggle}
+        <div className="am-insert tools" role="group" aria-label="写信工具">
+          <button
+            type="button"
+            className="ico am-attach liquid-control"
+            aria-label="添加附件"
+            data-tip="添加附件"
+            disabled={busy}
+            onClick={() => picker.current?.click()}
+          >
+            <Paperclip aria-hidden />
+            {draft.files.length > 0 && (
+              <small key={draft.files.length} aria-hidden>
+                {draft.files.length}
+              </small>
+            )}
+          </button>
+          {letter.insertTools}
+          <button type="button" className="ico liquid-control" aria-label="邮件模板" data-tip="邮件模板"
+            aria-haspopup="dialog" disabled={busy} onClick={onTemplates}>
+            <LayoutTemplate aria-hidden />
+          </button>
+          <span className="am-tool-divider" aria-hidden />
+          {letter.toggle}
+        </div>
         {letter.toolbar}
         <span role="status" className="am-sr">
           {fileNotice}
         </span>
-        <DraftStatus
-          status={sending ? '正在发送…' :
-            status === '草稿已保存' && draft.id.startsWith('copy-') ? '草稿副本已保存' : status}
-        />
         <button
-          type="button"
-          className="am-discard liquid-control"
-          data-tip="丢弃草稿"
-          aria-label="丢弃草稿"
-          disabled={busy}
+          type="submit"
+          className="primary am-send"
+          aria-keyshortcuts="Meta+Enter Control+Enter"
           aria-haspopup="dialog"
-          onClick={() => setConfirm('discard')}
+          data-tip="核对后发送"
+          data-sending={sending}
+          disabled={busy}
         >
-          <Trash2 aria-hidden="true" />
+          <PaperPlane />
+          <span>{sending ? '发送中…' : '发送'}</span>
         </button>
       </footer>
       <div className="am-drop" aria-hidden={!dragging}>
@@ -883,13 +916,15 @@ export function Composer({
           }}
         >
           <h2 className="am-confirm-heading">
-            {discard ? <Trash2 aria-hidden /> : <Send aria-hidden />}
+            {discard ? <Trash2 aria-hidden /> : <PaperPlane />}
             {discard ? '丢弃这封草稿？' : '确认发送这封邮件？'}
           </h2>
           <p id={confirmDescription}>
             {discard ? '草稿和附件将一并删除，无法恢复。' : preview ? '本地模拟只会保存一份已发送副本，不会投递给收件人。' : '确认后，邮件将通过你的邮箱发送给以下收件人。'}
           </p>
           {!discard && <DeliverySummary draft={draft} sender={account.email} />}
+          {!discard && runtime.outbox && <DeliveryTime value={timing} onChange={setTiming}
+            delay={account.prefs.undoSeconds} hostedPassword={!!account.remote?.passwordMode} />}
           <div className="am-confirm-choices">
             <button
               type="button"
@@ -900,7 +935,7 @@ export function Composer({
             <button
               type="button"
               className={discard ? 'am-destructive' : 'panel-primary'}
-              disabled={busy}
+              disabled={busy || (!discard && !!timing && !validTime(timing.at))}
               onClick={(e) =>
                 dismissDialog(e.currentTarget.closest('dialog'), () => {
                   setConfirm(null)
@@ -911,7 +946,7 @@ export function Composer({
                 })
               }
             >
-              {discard ? '确认丢弃' : '确认发送'}
+              {discard ? '确认丢弃' : timing ? '确认定时发送' : '确认发送'}
             </button>
           </div>
         </MailDialog>

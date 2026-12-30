@@ -23,7 +23,7 @@ function configuration(domain) {
   try { base = new URL(origin) } catch { throw unavailable() }
   if (base.protocol !== 'https:' || base.port || !addressDomain.test(base.hostname) ||
       base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw unavailable()
-  return { endpoint: base.origin + '/api/v1/add/mailbox', apiKey, quotaMiB, inviteCode }
+  return { origin: base.origin, apiKey, quotaMiB, inviteCode }
 }
 
 // mailcow write endpoints also report failures inside HTTP 200. Inspect only
@@ -48,15 +48,21 @@ function checkResult(body, address) {
   if (!added && !(body?.type === 'success' && body.msg === 'Task completed')) throw unknown()
 }
 
-export async function createMailbox(domain, { email, name, password, inviteCode } = {}, fetcher = fetch) {
-  const config = configuration(domain)
-  if (config.inviteCode && !timingSafeEqual(digest(config.inviteCode), digest(typeof inviteCode === 'string' ? inviteCode : '')))
-    throw fail('INVALID_INVITE', 403, '邀请码不正确，请向管理员确认。')
+export function mailboxAddress(domain, email, creating = true) {
   if (typeof email !== 'string' || email.length > 254 || !/^[\x21-\x7e]+$/.test(email)) throw invalid()
   const address = email.toLowerCase()
   const [local, host, extra] = address.split('@')
   if (extra !== undefined || host !== domain.name || !localName.test(local) || local.includes('..')) throw invalid()
-  if (reserved.has(local)) throw fail('RESERVED', 400, '该地址为系统保留地址，请换一个用户名。')
+  if (creating && reserved.has(local)) throw fail('RESERVED', 400, '该地址为系统保留地址，请换一个用户名。')
+  return address
+}
+
+export async function createMailbox(domain, { email, name, password, inviteCode } = {}, fetcher = fetch) {
+  const config = configuration(domain)
+  if (config.inviteCode && !timingSafeEqual(digest(config.inviteCode), digest(typeof inviteCode === 'string' ? inviteCode : '')))
+    throw fail('INVALID_INVITE', 403, '邀请码不正确，请向管理员确认。')
+  const address = mailboxAddress(domain, email)
+  const local = address.split('@')[0]
   if (typeof name !== 'string' || !name.trim() || /[\x00-\x1f\x7f]/.test(name) ||
       typeof password !== 'string' || !password) throw fail('INVALID', 400, '请填写显示名称和邮箱密码。')
 
@@ -64,7 +70,7 @@ export async function createMailbox(domain, { email, name, password, inviteCode 
   // or modify an existing address to recover from a failed registration.
   let result
   try {
-    result = await fetcher(config.endpoint, {
+    result = await fetcher(config.origin + '/api/v1/add/mailbox', {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),
@@ -85,7 +91,52 @@ export async function createMailbox(domain, { email, name, password, inviteCode 
   checkResult(body, address)
 }
 
-// Separate opt-in administrator operation, after proof with a recovery key.
+// The mailcow API accepts MiB on writes but returns bytes on reads.
+// Some versions return *all* accessible domains if the filter is unknown.
+// Always recheck both the address and domain before projecting these fields.
+export async function listMailboxes(domain, fetcher = fetch) {
+  const { origin, apiKey } = configuration(domain)
+  const failed = () => fail('MAILBOX_LIST', 502, '无法读取邮箱列表，请检查 mailcow 连接和密钥权限。')
+  let rows
+  try {
+    // Reduced rows preserve usage without expensive per-mailbox ACL lookups.
+    const response = await fetcher(origin + '/api/v1/get/mailbox/reduced/' + domain.name, {
+      method: 'GET', redirect: 'error', signal: AbortSignal.timeout(15_000),
+      headers: { 'X-API-Key': apiKey, Accept: 'application/json' },
+    })
+    if (!response.ok || response.redirected) throw failed()
+    rows = await response.json()
+  } catch { throw failed() }
+  if (!Array.isArray(rows)) throw failed()
+  const mailboxes = []
+  for (const row of rows) {
+    if (!row || typeof row.username !== 'string') throw failed()
+    const email = row.username.toLowerCase()
+    if (row.domain && row.domain !== domain.name) continue
+    if (email.indexOf('@') < 1 || email.split('@').length !== 2 || !email.endsWith('@' + domain.name)) continue
+    if (row.quota == null || row.quota === '') throw failed()
+    const quota = Number(row.quota)
+    const usedBytes = Number(row.quota_used ?? 0)
+    if (!Number.isSafeInteger(quota) || quota < 0 || !Number.isSafeInteger(usedBytes) || usedBytes < 0)
+      throw failed()
+    mailboxes.push({
+      email, name: typeof row.name === 'string' ? row.name : '',
+      quotaMiB: quota / 1024 ** 2, usedBytes, active: Number(row.active_int ?? row.active) === 1,
+    })
+  }
+  return mailboxes
+}
+
+export async function setMailboxQuota(domain, email, quotaMiB, fetcher = fetch) {
+  const config = configuration(domain)
+  const target = mailboxAddress(domain, email, false)
+  if (!Number.isSafeInteger(quotaMiB) || quotaMiB < 1 || quotaMiB > 1048576)
+    throw fail('INVALID', 400, '请设置 1 至 1048576 MiB 的整数配额。')
+  const uncertain = () => fail('QUOTA_UNKNOWN', 502, '无法确认配额是否修改，请刷新邮箱列表核对。')
+  return editMailbox(config, target, { quota: quotaMiB }, uncertain, fetcher)
+}
+
+// Authenticated administrator operation or after proof with a recovery key.
 // Never fall back to the provisioning credential or retry a lost response.
 export async function resetMailboxPassword(domain, email, password, fetcher = fetch) {
   const { origin, apiKey } = domain?.recovery ?? {}
@@ -94,12 +145,16 @@ export async function resetMailboxPassword(domain, email, password, fetcher = fe
       extra !== undefined || host !== domain.name || !localName.test(local) || local.includes('..') ||
       !password) throw fail('MANAGED_PASSWORD', 403, '此邮箱暂不支持重设密码，请联系管理员。')
   const uncertain = () => fail('PASSWORD_UNKNOWN', 502, '无法确认重设结果，恢复密钥已作废。请先尝试用新密码登录，或联系管理员。')
+  return editMailbox(domain.recovery, email, { password, password2: password }, uncertain, fetcher)
+}
+
+async function editMailbox({ origin, apiKey }, email, attr, uncertain, fetcher) {
   let result
   try {
     result = await fetcher(origin + '/api/v1/edit/mailbox', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000),
       headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ items: [email], attr: { password, password2: password } }),
+      body: JSON.stringify({ items: [email], attr }),
     })
   } catch { throw uncertain() }
   if (result?.redirected || !result?.ok) throw uncertain()
@@ -109,7 +164,9 @@ export async function resetMailboxPassword(domain, email, password, fetcher = fe
   const rows = Array.isArray(body) ? body : [body]
   if (rows.length !== 1) throw uncertain()
   const [code, target] = Array.isArray(rows[0]?.msg) ? rows[0].msg : [rows[0]?.msg]
-  if (code === 'password_complexity' || code === 'password_mismatch')
+  if (attr.quota && ['mailbox_quota_exceeded', 'mailbox_quota_left_exceeded'].includes(code))
+    throw fail('MAILBOX_QUOTA', 400, '配额超出可用范围，请检查该域名的剩余容量。')
+  if (attr.password && (code === 'password_complexity' || code === 'password_mismatch'))
     throw fail('PASSWORD_POLICY', 400, '密码未满足邮箱服务的要求，请更换更强的密码。')
   if (rows[0]?.type !== 'success' || code !== 'mailbox_modified' ||
       typeof target !== 'string' || target.toLowerCase() !== email) throw uncertain()

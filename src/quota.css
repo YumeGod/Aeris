@@ -1,0 +1,62 @@
+/* One refreshable row, using the settings dialog's existing travelling lens.
+   Keep its outer dimensions stable for the rows that follow it. */
+.mail .pref-connection button.pref-quota {
+  gap: 12px;
+  min-height: 62px;
+  padding-block: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.pref-quota-info {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  min-width: 0;
+  gap: 4px 8px;
+}
+.pref-quota .pref-quota-title {
+  font-size: 13px;
+  color: var(--focus);
+}
+.pref-quota:is(:hover, :focus-visible) .pref-quota-title { color: var(--title); }
+.pref-quota .pref-quota-reading {
+  font-weight: 450;
+  text-align: right;
+  text-wrap: pretty;
+}
+.pref-quota-capacity {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 450;
+}
+.pref-quota .pref-quota-capacity[data-full='true'] { color: var(--panel-error); }
+.pref-quota-track {
+  flex: 1;
+  height: calc(var(--pref-rail) + 1px);
+  border-radius: 99px;
+  background: var(--hairline);
+  box-shadow: inset 0 1px 1px #10243c12, 0 1px 0 #ffffff29;
+}
+.pref-quota-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(105deg, var(--pref-tint), color-mix(in srgb, var(--accent) 64%, var(--border)));
+  transform-origin: left;
+  transition: transform var(--glide) var(--spring);
+}
+.pref-quota-capacity[data-full='true'] .pref-quota-track > span { background: var(--panel-error); }
+@media (prefers-reduced-motion: no-preference) {
+  .pref-quota-title { transition: color var(--quick); }
+  .pref-quota-reading, .pref-quota-capacity { animation: panel-reveal var(--smooth) var(--ease-out); }
+  .pref-quota > svg { transition: rotate var(--glide) var(--spring), opacity var(--quick); }
+  .pref-quota[aria-busy='true'] > svg { opacity: .58; }
+  @starting-style {
+    .pref-quota-track > span { transform: scaleX(0) !important; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pref-quota-track > span { transition: none; }
+}

@@ -49,7 +49,7 @@ export function bindButtonPress(host: HTMLElement, quiet: MediaQueryList, signal
     const size = item.offsetWidth
     if (!size) return
     running.get(item)?.cancel()
-    const from = item.matches('.batch-button, .am-format button, .address-book button') ? .982 : 1 - Math.min(0.085, 4 / size)
+    const from = item.matches('.batch-button, .am-compose button, .address-book button, .adm button') ? .982 : 1 - Math.min(0.085, 4 / size)
     const animation = item.animate([{ scale: String(from) }, { scale: '1' }], {
       duration: motion.smooth,
       easing: motion.spring,

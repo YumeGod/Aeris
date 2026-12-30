@@ -106,7 +106,9 @@ export function createOAuth({ clients = clientStore(), fetcher = fetch, verify =
     if (client && !validClient(provider, client)) throw fail('本机应用配置无效，请检查客户端 ID 和密钥。')
     return client
   }
-  function start({ provider, setup, expected }, origin, port, binding) {
+  // Only server code can attach an account migration. The ordinary start
+  // endpoint passes untrusted fields as argument one, never as argument five.
+  function start({ provider, setup, expected }, origin, port, binding, migration) {
     const client = clientFor(provider, setup)
     const redirectUri = origin.startsWith('https://')
       ? origin + '/api/mail/oauth/' + provider + '/callback' : redirect(provider, port)
@@ -116,7 +118,7 @@ export function createOAuth({ clients = clientStore(), fetcher = fetch, verify =
     const verifier = nonce()
     const state = nonce()
     const challenge = sha256(verifier).digest('base64url')
-    const flow = { provider, client, redirectUri, binding, origin, verifier, nonce: nonce(),
+    const flow = { provider, client, redirectUri, binding, origin, verifier, nonce: nonce(), migration,
       expected, expires: Date.now() + 600_000 }
     flows.set(state, flow)
     const service = providers[provider]
@@ -190,7 +192,7 @@ export function createOAuth({ clients = clientStore(), fetcher = fetch, verify =
       smtpPort: provider === 'google' ? 465 : 587,
     }
     const id = 'mail-' + sha256([provider, identity.tid || '', identity.sub].join('/')).digest('hex').slice(0, 32)
-    return { id, profile, ...tokenSource(provider, client, tokens) }
+    return { id, profile, ...tokenSource(provider, client, tokens), ...(flow.migration && { migration: flow.migration }) }
   }
 
   // A stored profile has already passed the interactive identity check.

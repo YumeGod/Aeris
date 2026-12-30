@@ -59,15 +59,27 @@ async function destination(client, paths, folder) {
   return paths[folder]
 }
 
-async function openMessage(client, paths, key, writing) {
+async function openMessage(client, paths, key, writing, query = details) {
   const path = paths[key.folder]
   if (!path) throw stale()
   const box = await client.mailboxOpen(path, { readOnly: !writing })
   if (!box || String(box.uidValidity) !== key.validity) throw stale()
   if (writing && box.readOnly) throw new MailError('READ_ONLY', '这个邮件夹是只读的。')
-  const meta = await client.fetchOne(key.uid, writing ? { uid: true, flags: true } : details, byUid)
+  const meta = await client.fetchOne(key.uid, writing ? { uid: true, flags: true } : query, byUid)
   if (meta?.uid !== key.uid || meta.flags?.has('\\Deleted')) throw stale()
   return meta
+}
+
+// Keep export byte-for-byte. Do not recompose decoded MIME or write a Seen
+// flag when someone views the source. Limit even a misreported RFC822.SIZE.
+async function rawMessage(client, key, size) {
+  const tooLarge = () => new MailError('TOO_LARGE', '邮件超过 30 MiB，请在原邮箱下载原始邮件。')
+  if (size > maxBytes) throw tooLarge()
+  const row = await client.fetchOne(key.uid, { uid: true, source: { start: 0, maxLength: maxBytes + 1 } }, byUid)
+  if (row?.uid !== key.uid || !row.source) throw stale()
+  if (row.source.length > maxBytes) throw tooLarge()
+  if (row.source.length < size) throw new MailError('INCOMPLETE', '正文下载不完整，请重新打开邮件。')
+  return row.source
 }
 
 async function loadFolder(client, path, folder, owner, limit, optional) {
@@ -312,25 +324,42 @@ export async function connectMailbox(config) {
     throw safeError(err, service)
   }
 
-  async function run(operation, retry = false) {
+  async function withConnection(operation, retry = false) {
     try {
-      const client = await connect()
-      directory ??= await folderIndex(client, email)
-      return await operation(client, directory)
+      return await operation(await connect())
     } catch (err) {
       // A half-open idle socket may only fail on its next command. Only reads
       // are safe to replay. Never retry an ambiguous MOVE, APPEND or SMTP DATA.
       if (retry && !closed && !(err instanceof MailError) &&
           ['NoConnection', 'EConnectionClosed', 'ECONNRESET', 'EPIPE', 'StateLogout'].includes(err?.code)) {
         imap?.close()
-        return run(operation)
+        return withConnection(operation)
       }
       throw safeError(err, 'IMAP')
     }
   }
 
+  function run(operation, retry) {
+    return withConnection(async client => {
+      directory ??= await folderIndex(client, email)
+      return operation(client, directory)
+    }, retry)
+  }
+
   return {
     setName(name) { config.name = name },
+    async quota() {
+      // Ask for the storage root that applies to INBOX. Do not list folders,
+      // count downloaded messages or reveal any other quota resources.
+      return withConnection(async client => {
+        const result = await client.getQuota('INBOX')
+        // ImapFlow has already converted both STORAGE values to bytes.
+        const { usage: usedBytes, limit: limitBytes } = result?.storage ?? {}
+        if (!Number.isSafeInteger(usedBytes) || usedBytes < 0 ||
+            !Number.isSafeInteger(limitBytes) || limitBytes <= 0) return { unavailable: true }
+        return { usedBytes, limitBytes }
+      }, true)
+    },
     async folders(action, id, name) {
       directory = undefined
       try {
@@ -401,10 +430,16 @@ export async function connectMailbox(config) {
         const meta = await openMessage(client, paths, key, false)
         const message = summary(meta, key.folder, id, email)
         if (meta.size > maxBytes) return largePreview(client, meta, message)
-        const row = await client.fetchOne(key.uid, { uid: true, source: { start: 0, maxLength: maxBytes + 1 } }, byUid)
-        if (row?.uid !== key.uid || !row.source) throw stale()
-        if (row.source.length < meta.size) throw new MailError('INCOMPLETE', '正文下载不完整，请重新打开邮件。')
-        return readMime(message, row.source)
+        return readMime(message, await rawMessage(client, key, meta.size))
+      }, true)
+    },
+    async source(id) {
+      const key = parseId(id)
+      return run(async (client, { paths }) => {
+        // Malformed MIME can still be exported without parsing its structure.
+        const meta = await openMessage(client, paths, key, false, { uid: true, flags: true, size: true })
+        const source = await rawMessage(client, key, meta.size)
+        return { base64: source.toString('base64') }
       }, true)
     },
     async mutate(id, patch) {

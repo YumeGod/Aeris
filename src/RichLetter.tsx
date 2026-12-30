@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
-  Bold, ImagePlus, Italic, Link2, List, ListOrdered, RemoveFormatting, Signature,
-  Strikethrough, Type, Underline, Unlink,
+  Bold, CaseSensitive, ChevronUp, Image as ImageIcon, Italic, Link2, List, ListOrdered,
+  RemoveFormatting, Signature, Strikethrough, Underline, Unlink,
 } from 'lucide-react'
 import { MailDialog } from './Attachments'
 import { dismissDialog } from './dialog'
@@ -125,6 +125,28 @@ export function useRichLetter(
   const drawer = useDisclosure(open)
   const toolbarId = useId()
 
+  // Make room for the formatting strip as it rises. Follow only the
+  // currently visible caret, leaving a manually scrolled draft in place.
+  useLayoutEffect(() => {
+    const root = body.current
+    const area = root?.closest<HTMLElement>('.am-scroll')
+    if (!root || !area) return
+    let height = area.clientHeight
+    const observe = new ResizeObserver(() => {
+      const before = height
+      height = area.clientHeight
+      if (height >= before || !root.isConnected) return
+      const range = selected(root)
+      if (!range) return
+      const end = range.getBoundingClientRect().bottom - area.getBoundingClientRect().top
+      if (end > height - 10 && end <= before + 1) {
+        area.scrollTop += Math.min(before - height, Math.ceil(end - height + 10))
+      }
+    })
+    observe.observe(area)
+    return () => observe.disconnect()
+  }, [])
+
   function pictureUrl(file: File) {
     let url = urls.current.get(file)
     if (!url) {
@@ -202,9 +224,21 @@ export function useRichLetter(
     edit({ ...text, files })
   }
 
+  // A toolbar command can run while focus is still in the envelope.
+  // Use only a range in this draft, falling back to its end if detached.
+  function insertionPoint() {
+    const root = body.current!
+    const range = selected(root) ?? caret.current
+    if (range && root.contains(range.commonAncestorContainer)) return range.cloneRange()
+    const end = document.createRange()
+    end.selectNodeContents(root)
+    end.collapse(false)
+    return end
+  }
+
   function run(command: string, value?: string, files?: File[]) {
     if (busy || !body.current) return
-    restore(selected(body.current) ?? caret.current)
+    restore(insertionPoint())
     // Native editing commands participate in Undo. Some emit a synchronous
     // input event, others emit none. Commit exactly once, including files.
     running.current = true
@@ -223,8 +257,8 @@ export function useRichLetter(
   }
 
   function chooseLink() {
-    const range = selected(body.current) ?? caret.current
-    linkSelection.current = range?.cloneRange()
+    const range = insertionPoint()
+    linkSelection.current = range
     setLink(currentLink(range)?.href || '')
   }
 
@@ -299,11 +333,25 @@ export function useRichLetter(
         {link !== undefined && <LinkDialog initial={link} finish={finishLink} />}
       </div>
     ),
+    insertTools: (
+      <>
+        <button type="button" className="ico liquid-control" disabled={busy} aria-label="插入图片" data-tip="插入图片"
+          onMouseDown={e => e.preventDefault()} onClick={() => picker.current?.click()}><ImageIcon aria-hidden /></button>
+        <input type="file" aria-label="选择正文图片" hidden ref={picker} disabled={busy}
+          accept="image/png,image/jpeg,image/gif,image/webp" onChange={e => {
+            if (e.target.files?.length) addPicture(e.target.files)
+            e.target.value = ''
+          }} />
+        <button type="button" className="ico liquid-control" disabled={busy} aria-label="插入链接" data-tip="插入链接"
+          aria-keyshortcuts="Meta+K Control+K" aria-haspopup="dialog"
+          onMouseDown={e => e.preventDefault()} onClick={chooseLink}><Link2 aria-hidden /></button>
+      </>
+    ),
     toggle: (
-      <button type="button" className="am-format-toggle liquid-control" disabled={busy}
+      <button type="button" className="ico am-format-toggle liquid-control" disabled={busy}
         aria-label="文字格式" data-tip="文字格式" aria-controls={toolbarId} aria-expanded={open}
         onMouseDown={e => e.preventDefault()} onClick={() => setOpen(!open)}>
-        <Type aria-hidden />
+        <CaseSensitive aria-hidden /><ChevronUp aria-hidden />
       </button>
     ),
     toolbar: (
@@ -314,15 +362,6 @@ export function useRichLetter(
             <FormatMarks editor={body} run={run} />
             <button type="button" className="liquid-control" aria-label="清除格式" data-tip="清除格式"
               onClick={() => run('removeFormat')}><RemoveFormatting aria-hidden /></button>
-            <button type="button" className="liquid-control" aria-label="插入链接" data-tip="插入链接"
-              aria-keyshortcuts="Meta+K Control+K" aria-haspopup="dialog" onClick={chooseLink}><Link2 aria-hidden /></button>
-            <button type="button" className="liquid-control" aria-label="插入图片" data-tip="插入图片"
-              onClick={() => picker.current?.click()}><ImagePlus aria-hidden /></button>
-            <input type="file" aria-label="选择正文图片" hidden ref={picker}
-              accept="image/png,image/jpeg,image/gif,image/webp" onChange={e => {
-                if (e.target.files?.length) addPicture(e.target.files)
-                e.target.value = ''
-              }} />
             {signature?.trim() && <button type="button" className="liquid-control" disabled={!!signed}
               aria-label="插入签名" data-tip={signed ? '已包含签名' : '插入签名'}
               onClick={insertSignature}>

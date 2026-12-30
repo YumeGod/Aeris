@@ -625,7 +625,7 @@
   to { --fade-after: 0px; }
 }
 @supports (animation-timeline: scroll(self)) and (animation-range: 0px 12px) {
-  .mail :is(.reading, .pref-scroll, .label-list, .list, .nav-tags) {
+  .mail :is(.reading, .am-scroll, .pref-scroll, .label-list, .list, .nav-tags) {
     mask-image: linear-gradient(
       transparent, black var(--fade-before), black calc(100% - var(--fade-after)), transparent
     );

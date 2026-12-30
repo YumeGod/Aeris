@@ -48,6 +48,9 @@ export async function request<T>(box: Pick<Mailbox, 'id' | 'email'> | null, op: 
   } catch (error) {
     if (error instanceof MailError) throw error
     if (op === 'folders') throw new MailError('未能确认文件夹操作结果，请同步后再检查。', 'FOLDER_UNKNOWN')
+    if (op === 'outbox/queue') throw new MailError('未收到排队结果。请先在「发送与提醒」核对，避免重复投递。', 'SEND_UNKNOWN')
+    if (op === 'outbox/cancel') throw new MailError('未能确认撤销结果。请在「发送与提醒」核对，已撤销的邮件可取回草稿。')
+    if (op === 'outbox/dismiss') throw new MailError('未能确认记录是否已清除，请刷新发送记录。')
     if (op === 'send') throw new MailError('未收到发送结果。请先核对已发送，避免重复投递。', 'SEND_UNKNOWN')
     if (op === 'account/password') throw new MailError('未收到修改结果，请用新密码重新登录确认。', 'PASSWORD_UNKNOWN')
     if (op === 'account/recover') throw new MailError('未收到重设结果，请先尝试用新密码登录。', 'PASSWORD_UNKNOWN')
@@ -92,6 +95,7 @@ export function mergeSnapshot(box: Mailbox, snapshot: Snapshot, limit: number, h
     old.delete(item.id)
     const m = decodeMessage(item)
     if (!prior) return m
+    if (!m.references && prior.references) m.references = prior.references
     if (prior.loaded && !m.loaded) {
       m.loaded = true
       m.body = prior.body

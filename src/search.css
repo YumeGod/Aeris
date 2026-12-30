@@ -17,7 +17,7 @@
   --well-edge: none;
 }
 .mail .heading .find,
-.mail :is(.credential, .am-field, .label-field),
+.mail :is(.credential, .label-field),
 .mail .connect-body :where(input:not(.register-address input), .port-trigger, .register-address) {
   background:
     radial-gradient(ellipse 40% 16% at var(--shine-x) 0, var(--glass-side), transparent),
@@ -33,11 +33,11 @@
     outline-color var(--quick),
     scale var(--smooth) var(--spring);
 }
-.mail :is(.credential, .am-field, .label-field):is(:hover, :focus-within),
+.mail :is(.credential, .label-field):is(:hover, :focus-within),
 .mail .connect-body :where(input:not(.register-address input), .port-trigger, .register-address):is(:hover, :focus-within) {
   background-color: var(--search-hover);
 }
-.mail :is(.credential, .am-field, .label-field):focus-within,
+.mail :is(.credential, .label-field):focus-within,
 .mail .connect-body :where(input:not(.register-address input), .port-trigger, .register-address):focus-within {
   box-shadow: var(--search-focus);
 }

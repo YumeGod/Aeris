@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   Archive,
   ArchiveRestore,
@@ -17,11 +17,11 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react'
-import { Attachments } from './Attachments'
+import { Conversation, MessageBody } from './Conversation'
+import { conversation } from './conversations'
 import { Icon, SenderFace } from './Controls'
 import { restoreFolder, timeLabel } from './mail'
 import { replyAllRecipients } from './delivery'
-import { HtmlMessage } from './HtmlMessage'
 import { useReversal } from './transitions'
 import type { Mailbox, Message, Folder } from './model'
 import './addresses.css'
@@ -348,19 +348,7 @@ function Letter({ msg, box, onMailto, ...state }: { msg: Message; box: Mailbox; 
       {msg.loaded === false ? (
         <PendingBody {...state} />
       ) : (
-        <>
-          <div className="copytext">
-            {msg.partial && <small role="status" className="remote-empty remote-preview">{msg.partial}</small>}
-            {msg.html ? <HtmlMessage key={msg.id} message={msg} prefs={box.prefs} onMailto={onMailto} /> : msg.body.trim() ? (
-              <p dir="auto" className="remote-body">
-                {msg.body}
-              </p>
-            ) : (
-              !msg.files.length && <small className="remote-empty">这封邮件没有正文。</small>
-            )}
-          </div>
-          <Attachments key={msg.id} files={msg.files} />
-        </>
+        <MessageBody msg={msg} box={box} onMailto={onMailto} />
       )}
     </section>
   )
@@ -413,16 +401,9 @@ export function Reader({
     deleted = m.folder === 'trash',
     own = m.email.toLowerCase() === box.email.toLowerCase()
   const pending = m.loaded === false
-  const thread = box.messages
-    .filter(
-      (item) =>
-        m.threadId &&
-        item.id !== m.id &&
-        item.threadId === m.threadId &&
-        item.folder !== 'trash' && (item.folder === 'junk') === junk &&
-        item.loaded !== false,
-    )
-    .sort((a, b) => a.date - b.date)
+  const thread = useMemo(() => conversation(box.messages, m), [box.messages, m])
+  const lastReply = scrollToReply && thread.filter(item =>
+    item.id !== m.id && item.folder === 'sent' && item.loaded !== false).at(-1)
   const all = replyAllRecipients(m, box.email)
   const name = own ? m.to || m.cc || '' : m.from || m.email
   const replyLabel = (resume ? '继续回复 ' : '回复 ') + name
@@ -471,6 +452,9 @@ export function Reader({
           <h1 className="remote-subject" title={m.subject}>
             {m.subject || '（无主题）'}
           </h1>
+          {thread.length > 1 && (
+            <Conversation key={box.id + m.id} msg={m} messages={thread} box={box} onMailto={onMailto} />
+          )}
           <Letter
             msg={m}
             onMailto={onMailto}
@@ -480,14 +464,10 @@ export function Reader({
             onRetry={onRetry}
             retryLabel={retryLabel}
           />
-          {!pending && !deleted && thread.length > 0 && (
-            <section className="thread" aria-label="同一会话">
-              <h3>
-                {own ? '同一会话' : '回复'} · {thread.length}
-              </h3>
-              {thread.map((item) => (
-                <Letter key={item.id} msg={item} box={box} onMailto={onMailto} />
-              ))}
+          {lastReply && (
+            <section className="thread" aria-label="我的回复">
+              <h3>我的回复</h3>
+              <Letter key={lastReply.id} msg={lastReply} box={box} onMailto={onMailto} />
             </section>
           )}
         </div>

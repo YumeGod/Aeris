@@ -53,19 +53,19 @@ function folderChoice(selected: Element, area: DOMRect, offset: number) {
 // One pair per surface. The fixed drop stays on the selected option while
 // the second one follows the pointer. Without a nearby selection the first
 // drop briefly trails the second. Springs live in content coordinates.
-export function menuLens(host: HTMLElement) {
+export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' | 'rows') {
   const contacts = host.matches('.am-contacts')
   const dialog = host.matches('dialog')
   const form = dialog || host.matches('.login-page')
   const actions = `:is(${dialog ? dialogActions : loginActions}):not(:disabled, [inert] *)`
   const toolbar = host.matches('.am-format,.batch-options')
-  const scope = toolbar || host.matches('.scope')
+  const scope = toolbar || host.matches('.scope') || layout === 'horizontal' || layout === 'vertical'
   const routing = host.matches('.routing')
-  const messages = host.matches('.list')
+  const messages = layout === 'rows' || host.matches('.list')
   const select = host.matches('.pop-select')
   const folders = host.matches('.pop-folders')
   const popover = select || host.matches('.pop-folders,.pop-filter,.pop-accounts,.pop-more,.pop-scope,.pop-move')
-  const selectable = toolbar ? 'button:enabled' : select ? 'button[role=option]' : 'button[aria-pressed]'
+  const selectable = toolbar || layout ? 'button:enabled' : select ? 'button[role=option]' : 'button[aria-pressed]'
   const multi = host.matches('.pop-more')
   const hover = form ? actions + ':is(:hover,:active)' : 'button:enabled:is(:hover,:active)'
   const focus = form ? actions + ':is(:focus-visible,:has(:focus-visible))' : 'button:focus-visible'
@@ -168,7 +168,7 @@ export function menuLens(host: HTMLElement) {
     if (from && !choice) {
       const area = list.getBoundingClientRect()
       const box = (folders ? folderChoice(from, area, list.scrollTop)?.box : undefined) ?? measure(from, area, list.scrollTop)
-      choice = advanceChoice(undefined, from, scope || !!group, 0, false, box)
+      choice = advanceChoice(undefined, from, (scope && layout !== 'vertical') || !!group, 0, false, box)
     }
     if (touch) {
       tapped = hit
@@ -201,7 +201,7 @@ export function menuLens(host: HTMLElement) {
     }
     hold = Math.max(0, hold - dt)
     if (!tapped?.isConnected || (hold === 0 && !(folders && tapped.closest('.rail-group[data-flowing]')))) tapped = null
-    let node = blocked ? null : messages ? row ?? null : explored()
+    let node = blocked ? null : messages && layout !== 'rows' ? row ?? null : explored()
     if (folders) {
       // The pointer or touch target may still refer to an inert row for a
       // frame. Don't let its fading trail land on a newly exposed tag.
@@ -216,7 +216,7 @@ export function menuLens(host: HTMLElement) {
     if (form && group?.isConnected === false) reset()
     if (!node && !lens && !scope && !routing) return reset()
     if (node) locate(node)
-    const across = scope || !!group
+    const across = (scope && layout !== 'vertical') || !!group
     const area = list.getBoundingClientRect()
     const offset = list.scrollTop
     const inner = (routing ? host.closest('.reading') : clip)?.getBoundingClientRect()
@@ -243,7 +243,7 @@ export function menuLens(host: HTMLElement) {
         bounds.width = box.width
         bounds.radius = 23
       }
-      const jump = !across && choice && (!folders || choice.button !== selected) &&
+      const jump = !scope && !across && choice && (!folders || choice.button !== selected) &&
         Math.abs(choice.y - bounds.y - bounds.height / 2) > lensJumpLimit
       if (jump) reset()
       choice = advanceChoice(choice, selected, across, dt, !reduced && !multi, bounds)
@@ -277,13 +277,14 @@ export function menuLens(host: HTMLElement) {
       lens = handoff.lens
       resumed = !!handoff.resumed
     } else outgoing = receding = undefined
-    wake = free && (routing || popover || form || toolbar) ? dropWake(wake, lens, target, switched, dt) : undefined
+    wake = free && (routing || popover || form || toolbar || (layout && scope))
+      ? dropWake(wake, lens, target, switched, dt) : undefined
     if (node) previousNode = node
     const remnant = wake && { x: wake.x, y: wake.y, rx: wake.width, ry: wake.height,
       radius: Math.min(wake.radius, wake.width, wake.height) }
     // A continuous strip can be much wider than the jump cut-off for lists.
     const contact = (bridge?.contact ?? 0) * (wake || outgoing ? .42 : 1)
-    if (!resumed) lens = advanceLens(reduced ? undefined : lens, target, reduced ? 1 : dt, contact, across && !!choice)
+    if (!resumed) lens = advanceLens(reduced ? undefined : lens, target, reduced ? 1 : dt, contact, (across || scope) && !!choice)
     if (!lens && !((scope || routing) && choice)) return reset()
     if (outgoing && lens) lens = fitRow(outgoing, lens)
     const anchor = choice ?? outgoing?.tip ?? remnant

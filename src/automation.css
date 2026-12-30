@@ -1,0 +1,122 @@
+.automation-content,
+.rule-list,
+.rule-confirm {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.automation-content .pref-line {
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--title);
+}
+.automation-content .pref-choices {
+  min-width: 0;
+}
+.mail .pref-password .credential.rule-keyword {
+  grid-template-columns: 17px minmax(0, 1fr);
+}
+.mail .rule-choice .glass-select {
+  flex: 0 1 auto;
+  padding-inline: 12px 8px;
+  min-height: 38px;
+  max-width: 74%;
+  font-size: 13px;
+  border-radius: var(--field-radius);
+  color: var(--title);
+  font-weight: 490;
+  transition: color var(--smooth);
+}
+.mail .rule-choice .glass-select:is(:hover, [aria-expanded='true']) {
+  color: var(--focus);
+}
+.automation-content .rule-list .rule-entry {
+  width: auto;
+  text-align: start;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 17px;
+  margin-inline: -8px;
+  color: var(--title);
+  font-size: 13px;
+  transition: color var(--smooth);
+}
+.rule-entry > svg:first-child {
+  color: var(--focus);
+}
+.rule-entry > span {
+  flex: 1;
+  min-width: 0;
+}
+.rule-entry bdi,
+.pref-scroll .rule-entry small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rule-entry bdi {
+  font-weight: 510;
+}
+.pref-scroll .rule-entry small {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.automation-content .aeris-panel-actions {
+  margin: 0;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.automation-content .aeris-panel-actions button {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.automation-content .aeris-panel-actions .panel-danger {
+  margin-right: auto;
+}
+.automation-content .aeris-panel-actions svg {
+  height: 16px;
+  width: 16px;
+}
+.automation-content .rule-apply {
+  width: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 10px;
+  margin-inline: -8px;
+  min-height: 38px;
+  border-radius: 16px;
+}
+.mail .automation-content .rule-notice {
+  color: var(--focus);
+  font-size: 12.5px;
+}
+.automation-content .aeris-panel-actions .rule-notice {
+  margin-inline-end: 5px;
+}
+@media (max-width: 465px) {
+  .mail .pref-password .automation-content .rule-keyword {
+    font-size: 16px;
+  }
+  .mail .rule-keyword input::placeholder {
+    font-size: 13px;
+  }
+  .mail .automation-content .aeris-panel-actions button {
+    padding-inline: 9px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .automation-content .rule-list,
+  .automation-content .rule-confirm,
+  .automation-content .rule-notice {
+    animation: panel-reveal var(--smooth) var(--ease-out);
+  }
+}

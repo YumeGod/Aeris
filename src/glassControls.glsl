@@ -45,6 +45,7 @@ vec3 lensSurface(vec2 p,vec3 under,vec3 field,vec2 local,float level){
    float falloff=line(d+1.9-1.4*facing,4.+2.*depth);
    float contact=line(d+.55,.96);
    float shadow=.046*falloff+.069*contact+.036*line(d+2.7,7.)*depth;
+   shadow*=smoothstep(-12.,-8.,-field.z);
    behind=under*(1.-shadow*(.79-.43*facing)*vec3(.98,.81,.57)*(1.+.57*night));
    if(d<-.8)return behind;
  }

@@ -1,0 +1,67 @@
+.mail.adm > .adm-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  visibility: hidden;
+}
+.mail.adm.adm-optical > .adm-canvas {
+  visibility: visible;
+}
+
+/* CSS provides a complete surface before texture upload and when WebGL
+   is unavailable. Switch the whole stack together to avoid doubled rims. */
+.mail.adm:not(.adm-optical) [data-adm-panel] {
+  background:
+    linear-gradient(144deg, var(--glass-side), transparent 49%, var(--bend)),
+    color-mix(in srgb, var(--pane-wash) 50%, transparent);
+  backdrop-filter: blur(7px) saturate(1.08);
+  box-shadow: var(--popup-shadow);
+}
+.mail.adm:not(.adm-optical) :is([data-adm-lens], .adm-tools button.glass-select, [data-adm-flow] > button[aria-pressed='true']) {
+  background:
+    radial-gradient(ellipse 55% 48% at var(--shine-x, 42%) 0%, var(--glint), transparent),
+    linear-gradient(161deg, var(--glass-side), transparent 52%, var(--bend)),
+    var(--control-fill);
+  box-shadow: var(--control-shadow);
+}
+.mail.adm:not(.adm-optical) [data-adm-flow] > button:is(:enabled:hover, :focus-visible) {
+  background-color: var(--hover);
+}
+.mail.adm:not(.adm-optical) [data-adm-lens='field']:focus-within {
+  box-shadow: var(--field-focus-shadow);
+}
+.mail.adm.adm-optical :is([data-adm-panel], [data-adm-lens], [data-adm-lens='field'] button,
+  .adm-tools button.glass-select, [data-adm-flow] > button) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.mail.adm.adm-optical :is([data-adm-lens], [data-adm-lens='field'] button, [data-adm-flow] > button)[data-glimmer]::before {
+  content: none;
+}
+.mail.adm [data-adm-flow] > button[aria-pressed='true'] {
+  color: var(--focus);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mail.adm button:enabled:is(:active, [data-tap]) {
+    scale: .982;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .mail.adm:not(.adm-optical) [data-adm-panel] {
+    background: var(--pane-wash);
+    backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  .mail.adm > .adm-canvas {
+    display: none;
+  }
+  .mail.adm [data-adm-flow] > button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}

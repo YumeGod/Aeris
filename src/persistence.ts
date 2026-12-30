@@ -13,12 +13,14 @@ export type LoginPolicy = {
   domainRecovery?: boolean
   registration: boolean
   inviteRequired: boolean
+  approvalRequired?: boolean
+  generatedInvite?: boolean
   allowImap: boolean
   allowCustom: boolean
   presets: Record<string, Pick<MailProfile, 'imapHost' | 'smtpHost' | 'imapPort' | 'smtpPort'>>
 }
 export type Enrollment = { enroll: string; email: string }
-type Runtime = { login?: LoginPolicy; hosted: boolean; domains: string[] | null; providers: Provider[]; accounts: Identity[]; vaultFileRefs?: boolean }
+type Runtime = { outbox?: boolean; login?: LoginPolicy; hosted: boolean; domains: string[] | null; providers: Provider[]; accounts: Identity[]; vaultFileRefs?: boolean }
 type Revision = {
   version: number
   previous: Mailbox
@@ -329,8 +331,28 @@ export async function passwordLogin(config: ConnectionConfig, boxes: Mailbox[], 
   const result = await request<Identity>(box, 'connect', { config })
   return complete(runtime.hosted ? result : { account: box.id, profile: box.remote! }, boxes)
 }
+type PendingLogin = { challenge: string; email: string }
+export class FactorRequired extends Error {
+  private pending: PendingLogin
+  private boxes: Mailbox[]
+  constructor(pending: PendingLogin, boxes: Mailbox[]) {
+    super('请完成双重验证。')
+    this.pending = pending
+    this.boxes = boxes
+  }
+  get email() { return this.pending.email }
+  async verify(code: string) {
+    const identity = await request<Identity>(null, 'account/verify', { challenge: this.pending.challenge, code })
+    return complete(identity, this.boxes)
+  }
+  cancel() {
+    void request(null, 'account/cancel', { challenge: this.pending.challenge }).catch(() => {})
+  }
+}
+
 export async function finishOAuth(ticket: string, boxes: Mailbox[]) {
-  const result = await request<Identity | Enrollment>(null, 'oauth/finish', { ticket })
+  const result = await request<Identity | Enrollment | PendingLogin>(null, 'oauth/finish', { ticket })
+  if ('challenge' in result) throw new FactorRequired(result, boxes)
   if ('enroll' in result) return result
   return complete(result, boxes)
 }
@@ -341,7 +363,8 @@ export async function signIn(action: 'login' | 'create' | 'link' | 'authorize' |
   const email = (input.includes('@') ? input : input + '@' + runtime.login?.domain).toLowerCase()
   if (email && boxes.some(box => box.email.toLowerCase() === email && box.id !== current?.id))
     throw new Error('该邮箱已登录，请通过账户菜单切换。')
-  const result = await request<Identity>(current ?? null, 'account/' + action, data)
+  const result = await request<Identity | PendingLogin>(current ?? null, 'account/' + action, data)
+  if ('challenge' in result) throw new FactorRequired(result, boxes)
   return complete(result, boxes)
 }
 export function selectOnLogin(box: Mailbox) {

@@ -1,72 +1,78 @@
-/* One writing surface, with the envelope and the letter on the same plane. */
+/* Keep the envelope quiet, with the subject as the title of the letter. */
 .am-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
+  min-height: 44px;
   flex: none;
 }
-.am-head .am-back {
+.am-head :is(.am-back,.am-discard) {
   width: 38px;
   height: 38px;
-  margin-inline-start: -9px;
-  border-radius: 50%;
   flex: none;
-  color: var(--text);
+  color: var(--sub);
+  border-radius: 50%;
 }
-.am-head .am-back:hover {
-  background-color: var(--hover);
-  color: var(--title);
-}
+.am-head .am-back { margin-inline-start: -6px; }
+.am-head .am-discard { margin-inline-end: -4px; }
 .am-head .am-back svg {
   width: 21px;
   height: 21px;
   transition: transform var(--smooth) var(--spring);
 }
-.am-back:hover svg {
-  transform: translateX(-2px);
-}
-.am-identity {
-  flex: 1;
-  min-width: 0;
-}
-.am-identity h1 {
+.am-back:hover svg { transform: translateX(-2px); }
+.am-head .am-discard svg { width: 17px; height: 17px; }
+.am-head h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 590;
+  font-size: 16px;
+  font-weight: 570;
   color: var(--title);
-  letter-spacing: -0.02em;
-  line-height: 1.4;
+  line-height: 1.35;
+  letter-spacing: .015em;
 }
-.am-identity span {
-  display: block;
-  font-size: 12px;
-  line-height: 1.45;
-  margin-top: 1px;
+.am-sender {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 12.5px;
+  letter-spacing: .005em;
+  line-height: 1.5;
   color: var(--sub);
+}
+.am-sender > div { min-width: 0; }
+.am-sender bdi {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.am-head .am-send {
+.mail .am-sender .owner {
+  width: 39px;
+  height: 39px;
+  font-size: 17px;
+}
+.am-actions .am-send.primary {
+  margin-inline-start: auto;
   flex: none;
-  min-height: 38px;
-  padding: 0 16px;
-  gap: 7px;
-  border-radius: 22px;
-  font-size: 13.5px;
+  height: 44px;
+  min-width: 112px;
+  gap: 9px;
+  padding-inline: 20px;
+  font-size: 14px;
+  letter-spacing: .05em;
   font-weight: 550;
+  border-radius: 24px;
   white-space: nowrap;
 }
-.am-head .am-send svg {
-  width: 16px;
-  height: 16px;
+.am-actions .am-send svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.55;
 }
-.am-head .am-send[data-sending='true'] {
+.am-actions .am-send[data-sending='true'] {
   cursor: progress;
-  opacity: 0.8;
-}
-.am-head .am-send[data-remote='true'] {
-  min-width: 108px;
+  opacity: .8;
 }
 .am-send-error {
   display: flex;
@@ -82,23 +88,26 @@
   overflow: auto;
   scrollbar-width: thin;
 }
-.am-status span {
-  animation: tool-in var(--smooth) var(--ease-out);
+@media (prefers-reduced-motion: no-preference) {
+  .am-status span { animation: tool-in var(--smooth) var(--ease-out); }
 }
 .am-status {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 6px;
+  flex: none;
+  /* Reserve the saved label before the first edit, including for long senders. */
+  min-width: calc(7em + 22px);
   margin-inline-start: auto;
-  color: var(--sub);
+  color: var(--am-quiet);
   font-size: 12px;
   line-height: 1.4;
   transition: color var(--quick);
 }
-.am-actions .am-status svg {
-  width: 14px;
-  height: 14px;
+.am-head .am-status svg {
+  width: 16px;
+  height: 16px;
   stroke-width: 1.7;
   flex: none;
 }
@@ -113,6 +122,9 @@
   color: var(--am-red);
 }
 .am-compose {
+  --am-inset: 14px;
+  --am-rule: color-mix(in srgb, var(--sub) 16%, transparent);
+  --am-quiet: color-mix(in srgb, var(--sub) 82%, transparent);
   container-type: inline-size;
   position: relative;
   display: flex;
@@ -121,6 +133,14 @@
   min-width: 0;
   min-height: 0;
 }
+/* The reader has a deep page margin. Bring the composition controls
+   closer to the list header and keep that extra space for the letter. */
+@container (min-width: 1000px) {
+  .mail .front:has(> .am-compose) { padding-block: clamp(18px, 3dvh, 31px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mail .am-compose button:enabled:active { scale: .982; }
+}
 .am-scroll {
   position: relative;
   flex: 1;
@@ -128,12 +148,18 @@
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   /* Leave room for the recipient lens above the first scrollable line. */
-  margin: clamp(8px, 2.8vh - 6px, 22px) -10px 0;
+  margin: clamp(8px, 2.4dvh - 4px, 22px) -10px 0;
   padding: 6px 10px 8px;
   scrollbar-width: thin;
   scroll-padding-block: 10px;
+}
+.mail .am-scroll:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--focus) 45%, transparent);
+  outline-offset: -1px;
+  border-radius: 22px;
 }
 .am-editor {
   flex: 1 0 auto;
@@ -147,46 +173,49 @@
   align-items: center;
   flex: none;
   gap: 9px;
-  padding-inline: 14px;
+  padding-inline: var(--am-inset);
   position: relative;
   min-width: 0;
-  min-height: clamp(48px, 6.25vh, 55px);
-  border-radius: 21px;
+  min-height: clamp(46px, 5.9dvh, 52px);
+  border-radius: 20px;
   cursor: text;
-  --shine-x: inherit;
+  transition: background-color var(--smooth);
 }
-.am-copy-fields .am-field, .am-subject, .am-letter {
-  margin-top: 10px;
+/* One seam separates addressing from writing. It shares the glow of
+   the moving surface instead of drawing a border around every field. */
+.am-copy-fields .am-field { margin-top: 3px; }
+.am-subject { margin-top: 10px; }
+.am-subject::before {
+  content: '';
+  position: absolute;
+  height: 1px;
+  inset: -5px var(--am-inset) auto;
+  background: linear-gradient(90deg, var(--am-rule), var(--am-rule) 78%, transparent);
+  transition: opacity var(--smooth) var(--ease-out);
+  pointer-events: none;
 }
-/* The envelope and message share the same writing surface. Keep a quiet
-   well at rest; the active line receives the moving light on the canvas. */
-.mail .am-editor .am-field {
-  background: var(--well);
-  box-shadow: none;
+.am-subject:focus-within::before { opacity: .38; }
+.am-subject::after {
+  content: '';
+  position: absolute;
+  height: 1px;
+  inset: -4px var(--am-inset) auto;
+  background: radial-gradient(ellipse 54% 1px at var(--shine-x) center, var(--glint), transparent);
+  transition: opacity var(--smooth) var(--ease-out);
+  pointer-events: none;
+  opacity: .45;
 }
-.mail .am-editor .am-field:focus-within {
-  background-color: var(--search-hover);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--focus) 13%, transparent);
-}
-/* The optical pass supplies one moving rim across the envelope and letter. */
-.mail.optical .am-editor .am-field:is(:hover, :focus-within) {
-  box-shadow: none;
-  background: transparent;
+.am-subject:focus-within::after { opacity: 1; }
+.mail:not(.optical) .am-editor .am-field:is(:hover, :focus-within) {
+  background: radial-gradient(ellipse 60% 130% at var(--shine-x) 0, var(--glint), transparent),
+    var(--search-hover);
 }
 .mail.optical .am-reflection {
   display: none;
 }
-.am-actions::before {
-  content: '';
-  position: absolute;
-  inset: 0 -5px auto;
-  height: 1px;
-  background: linear-gradient(to right, transparent, var(--hairline) 5% 90%, transparent);
-  pointer-events: none;
-}
 .am-address-label {
   font-size: 13.5px;
-  font-weight: 470;
+  font-weight: 480;
   line-height: 1.4;
   white-space: nowrap;
   color: var(--sub);
@@ -203,7 +232,7 @@
   text-overflow: ellipsis;
 }
 .am-recipient {
-  padding-block: 6px;
+  padding-block: 4px;
 }
 .am-recipient .am-address-label {
   cursor: text;
@@ -255,9 +284,17 @@
   margin-inline-end: -5px;
   flex: none;
 }
-.am-choose:hover,
-.am-choose[aria-expanded='true'] {
-  background: var(--hover);
+.mail .am-recipient .am-choose:is(:hover, :focus-visible) {
+  color: var(--focus);
+}
+.am-recipient .am-choose > svg { width: 17px; height: 17px; }
+@media (hover: hover) and (pointer: fine) {
+  .am-copy-fields .am-choose {
+    transition: opacity var(--quick), color var(--quick), scale var(--smooth) var(--spring);
+  }
+  .am-copy-fields .am-recipient:not(:hover, :focus-within) .am-choose {
+    opacity: 0;
+  }
 }
 .am-recipient .am-choose.am-copy-toggle {
   width: auto;
@@ -268,8 +305,8 @@
   font-weight: 480;
   white-space: nowrap;
 }
-.am-copy-slash {
-  margin-inline: 3px;
+.am-copy-dot {
+  margin-inline: 4px;
   opacity: .68;
 }
 .am-copy-toggle .am-copy-count {
@@ -282,6 +319,18 @@
 .am-copy-count > span {
   min-width: 0;
   overflow: hidden;
+  line-height: 1.5;
+  font-size: 11px;
+  font-weight: 570;
+  border-radius: 8px;
+  background: var(--action);
+  text-align: center;
+}
+.am-copy-count > span::before,
+.am-copy-count > span::after {
+  content: '';
+  display: inline-block;
+  width: 5px;
 }
 .am-copy-toggle .am-copy-count[data-show='true'] {
   grid-template-columns: 1fr;
@@ -331,14 +380,15 @@
   align-items: center;
   flex: none;
   max-width: calc(100% - var(--caret-space) - var(--recipient-gap));
-  height: 33px;
+  height: 30px;
   border-radius: 19px;
   gap: 1px;
   color: var(--title);
   cursor: default;
 }
 .mail .am-addresses .am-token {
-  background: color-mix(in srgb, var(--focus) 8%, transparent);
+  background: linear-gradient(108deg, var(--glint), transparent 70%),
+    color-mix(in srgb, var(--sub) 7%, transparent);
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -353,19 +403,19 @@
 .am-token .am-token-name {
   padding: 0 2px 0 12px;
   gap: 7px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 490;
 }
 .am-token .am-token-name:has(.face) {
-  padding-left: 5px;
+  padding-left: 4px;
 }
 .am-token button:last-child {
   flex: none;
-  height: 26px;
-  width: 26px;
+  height: 24px;
+  width: 24px;
   margin-right: 3px;
   border-radius: 50%;
-  color: var(--sub);
+  color: var(--am-quiet);
 }
 .am-token button:last-child:hover {
   color: var(--am-red);
@@ -379,9 +429,9 @@
   height: 14px;
 }
 .mail .am-token .face {
-  width: 23px;
-  height: 23px;
-  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
 }
 .mail .am-token .face svg:not(.path) {
   width: 13px;
@@ -392,10 +442,21 @@
 .am-error {
   color: var(--am-red);
 }
-.mail .am-editor .am-recipient.am-field[data-invalid='true'] {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--am-red) 66%, transparent),
-    0 0 0 3px color-mix(in srgb, var(--am-red) 7%, transparent);
+.am-recipient::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: auto var(--am-inset) 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--am-red), transparent 75%);
+  transform-origin: left;
+  transform: scaleX(.4);
+  opacity: 0;
+  transition: transform var(--smooth) var(--ease-out), opacity var(--quick);
+}
+.am-recipient[data-invalid='true']::after {
+  opacity: .64;
+  transform: scaleX(1);
 }
 .am-error {
   flex: none;
@@ -414,9 +475,12 @@
   min-height: 0;
 }
 .am-error > div > span {
-  display: block;
-  padding: 7px 6px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px var(--am-inset) 2px;
 }
+.am-compose .am-error > div > span svg { width: 15px; height: 15px; }
 .am-error[data-open='false'] {
   /* Finish collapsing before useDeparture removes the text. */
   transition-duration: var(--quick);
@@ -427,22 +491,54 @@
   transform: translateY(0);
 }
 
-.am-subject input {
-  flex: 1;
-  min-width: 0;
-  font-size: 15.5px;
-  line-height: 1.6;
-  font-weight: 515;
+/* The mirror wraps like the textarea even without field-sizing support.
+   The subject remains a single mail header, including on multiline paste. */
+.am-subject.am-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  font-size: clamp(20px, 4.25cqw, 27px);
+  font-weight: 580;
+  letter-spacing: -.018em;
+  line-height: 1.42;
   color: var(--title);
-  text-overflow: ellipsis;
+  padding-block: clamp(9px, 1.7dvh, 16px) clamp(7px, 1.35dvh, 13px);
 }
-.am-subject input:focus {
-  text-overflow: clip;
+.am-subject :is(textarea,.am-title-size) {
+  grid-area: 1 / 1;
+  min-width: 0;
+  width: 100%;
+  max-height: max(6lh, 36dvh);
+  min-height: 1lh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+  scrollbar-width: thin;
+  overflow-y: auto;
+}
+.am-title-size {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.am-subject textarea {
+  align-self: stretch;
+  resize: none;
+}
+@supports (field-sizing: content) {
+  .am-title-size { display: none; }
+  .am-subject textarea { field-sizing: content; }
+}
+.mail .am-subject textarea::placeholder {
+  font-weight: 510;
+  color: color-mix(in srgb, var(--sub) 73%, transparent);
+  opacity: 1;
 }
 .am-letter {
   position: relative;
   display: flex;
   flex: 1 0 auto;
+  margin-top: 6px;
   min-height: 140px;
   border-radius: 21px;
   transition: font-size var(--quick);
@@ -452,12 +548,12 @@
   min-width: 0;
   cursor: text;
 }
-/* The optical layer measures just the written lines. The space below them
-   remains a click target without adding a second, hidden copy of the text. */
+/* Empty space belongs to the letter. Its click handler moves the caret
+   to the end while the entire writing area keeps the same soft light. */
 .am-body {
-  padding: 10px 14px;
-  min-height: calc(1.9em + 20px);
-  line-height: 1.9;
+  padding: 6px var(--am-inset) 12px;
+  min-height: calc(1.8em + 24px);
+  line-height: 1.8;
   letter-spacing: 0.012em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -495,20 +591,20 @@
 .mail .am-body::before,
 .mail .am-editor input::placeholder {
   opacity: 1;
-  color: color-mix(in srgb, var(--sub) 81%, transparent);
-  font-weight: 405;
+  font-size: 14.5px;
+  color: var(--am-quiet);
+  font-weight: 400;
   transition: color var(--smooth);
 }
 .mail .am-body:focus::before,
 .mail .am-editor input:focus::placeholder {
-  color: color-mix(in srgb, var(--sub) 68%, transparent);
+  color: color-mix(in srgb, var(--sub) 67%, transparent);
 }
-.mail .am-editor :is(input, .am-body):focus-visible {
+.mail .am-editor :is(input, textarea, .am-body):focus-visible {
   outline: 0;
-  caret-color: var(--title);
+  caret-color: var(--focus);
 }
-/* The body reflection follows the written lines. The header fields
-   receive their own focus feedback and don't need a second highlight. */
+/* Soft fallback for browsers without the optical pass. */
 .am-editor {
   position: relative;
   isolation: isolate;
@@ -551,14 +647,14 @@
     height var(--smooth) var(--ease-out);
 }
 .mail .am-editor:has(.am-letter:focus-within) .am-reflection::before {
-  opacity: 0.34;
+  opacity: 0.28;
 }
 @media (forced-colors: active) {
   .am-field {
     outline: 1px solid ButtonText;
   }
   .am-field:focus-within,
-  .mail .am-editor .am-body:focus-visible,
+  .mail .am-editor :is(textarea, .am-body):focus-visible,
   .am-contacts [aria-selected='true'] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
@@ -648,9 +744,9 @@
   flex: none;
   width: 100%;
   flex-wrap: wrap;
-  gap: 0 7px;
-  margin-top: 6px;
-  padding-top: 10px;
+  gap: 0 13px;
+  margin-top: 4px;
+  padding: 6px 3px 0;
   color: var(--sub);
 }
 .am-format-drawer {
@@ -676,14 +772,21 @@
 }
 .am-format {
   display: flex;
-  flex-wrap: wrap;
   gap: 2px;
-  padding: 2px 3px 7px;
+  width: min(100%, 304px);
+  max-width: 100%;
+  padding: 3px 3px 8px;
 }
-.mail .am-format button {
+.am-format:has(.lucide-signature) { width: min(100%, 346px); }
+.mail .am-actions .am-format button {
+  flex: 1 1 39px;
   padding: 0;
-  min-width: 38px;
+  min-width: 34px;
   min-height: 38px;
+}
+.mail .am-format button:nth-of-type(5),
+.mail .am-format button:nth-of-type(7) {
+  margin-left: 7px;
 }
 .mail .am-format svg {
   width: 17px;
@@ -716,19 +819,55 @@
 .am-confirm p.am-url-help[data-error='true'] {
   color: var(--am-red);
 }
-.am-actions .am-attach {
-  padding-inline: 11px;
-  margin-inline-start: -5px;
-  gap: 7px;
-  font-size: 13.5px;
+/* Use the reader's shared moving tool lens and only one refracted
+   surface around the whole insert group. */
+.am-insert {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 25px;
+  gap: 1px;
+}
+.mail .am-insert.tools .ico {
+  width: 41px;
+  min-width: 0;
+  height: 37px;
+  min-height: 0;
+  padding: 0;
   color: var(--text);
 }
-.am-actions .am-discard {
-  margin-inline-end: -7px;
-  flex: none;
+.mail .am-insert .ico:is(:hover, :focus-visible) { color: var(--focus); }
+.mail .am-insert .ico svg {
+  width: 18px;
+  height: 18px;
 }
-.am-attach {
-  position: relative;
+.am-tool-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--hairline);
+  margin-inline: 5px;
+}
+.mail .am-insert.tools .am-format-toggle {
+  width: 57px;
+  gap: 3px;
+}
+.mail .am-insert .am-format-toggle svg:first-child {
+  width: 22px;
+  height: 22px;
+}
+.mail .am-insert .am-format-toggle svg:last-child {
+  width: 13px;
+  height: 13px;
+  transition: rotate var(--smooth) var(--spring);
+}
+.am-format-toggle[aria-expanded='true'] svg:last-child { rotate: 180deg; }
+.am-attach { position: relative; }
+.mail .am-insert.tools .am-attach:has(small) {
+  width: auto;
+  padding-inline: 10px 9px;
+  gap: 5px;
 }
 .am-actions button,
 .am-page-controls button,
@@ -750,7 +889,7 @@
   cursor: pointer;
 }
 .am-attach small {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--focus);
   font-weight: 550;
   font-variant-numeric: tabular-nums;
@@ -773,7 +912,7 @@
   stroke-width: 1.7;
   pointer-events: none;
 }
-.am-actions button.am-discard:is(:hover, :focus-visible, :active) {
+.am-head button.am-discard:is(:hover, :focus-visible, :active) {
   color: var(--am-red);
 }
 .am-drop {
@@ -844,9 +983,9 @@
 }
 .mail .front .header .back,
 .mail .am-head .am-back,
-.mail .am-actions button:is(.am-attach, .am-discard),
+.mail .am-head .am-discard,
 .mail .am-actions .am-format button:not([aria-pressed='true']),
-.mail .am-actions .am-format-toggle[aria-expanded='false'] {
+.mail .am-actions .am-insert .ico:not([aria-expanded='true']) {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -866,7 +1005,7 @@
 .mail .am-head .am-back:is(:hover, :focus-visible) {
   color: var(--focus);
 }
-.mail .am-actions button.am-discard:is(:hover, :focus-visible, :active) {
+.mail .am-head button.am-discard:is(:hover, :focus-visible, :active) {
   background-color: color-mix(in srgb, var(--am-red) 8%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1255,7 +1394,7 @@
   }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .am-head .am-send svg,
+  .am-head .am-discard svg,
   :is(.am-actions, .am-chip, .am-preview-top, .am-page-controls) :is(svg, .am-badge) {
     transition:
       transform var(--smooth) var(--spring),
@@ -1288,62 +1427,82 @@
     transform: scale(1.08);
   }
 }
-@container (max-width: 390px) {
+@container (max-width: 450px) {
+  .am-head { gap: 6px; }
+  .am-sender { font-size: 12px; gap: 9px; }
+  .mail .am-sender .owner { width: 36px; height: 36px; font-size: 16px; }
+  .am-actions .am-send.primary { min-width: 90px; padding-inline: 15px; height: 44px; }
+  .am-actions { gap: 0 5px; padding-inline: 0; }
+  .am-format, .am-format:has(.lucide-signature) { width: 100%; }
   .am-recipient .am-choose.am-copy-toggle {
     padding-inline: 4px 2px;
     font-size: 12px;
     gap: 1px;
   }
-  .am-copy-slash {
-    margin-inline: 1px;
+  .am-copy-dot { margin-inline: 2px; }
+  .am-editor { --am-inset: 8px; }
+  .am-field { gap: 6px; }
+  .am-address-label { flex-basis: 3.65em; font-size: 13px; }
+  .am-addresses { --caret-space: 8px; --recipient-gap: 4px; }
+  .am-addresses .am-token-name { font-size: 13px; gap: 5px; }
+  .am-token .am-token-name:has(.face) { padding-left: 3px; }
+  .am-addresses .am-token button:last-child { width: 24px; margin-right: 1px; }
+  .mail .am-insert.tools .ico { width: 38px; height: 38px; }
+  .mail .am-insert.tools .am-format-toggle { width: 51px; }
+  .am-tool-divider { margin-inline: 2px; }
+  .mail .am-format button:is(:nth-of-type(5), :nth-of-type(7)) { margin-left: 1px; }
+  .am-status { min-width: 16px; gap: 4px; }
+  .am-status:not([data-failed='true']) span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
   }
+  .am-status[data-failed='true'] { font-size: 11px; }
+  .am-status[data-failed='true'] svg { display: none; }
 }
 @container (max-width: 335px) {
   .am-head {
     gap: 5px;
   }
-  .am-head .am-send {
-    padding-inline: 12px;
-  }
-  .am-identity h1 {
-    font-size: 18px;
-  }
-  .am-field {
-    gap: 6px;
+  .am-actions .am-send.primary {
+    min-width: 74px;
     padding-inline: 10px;
+    font-size: 13px;
+    gap: 6px;
   }
-  .am-address-label {
-    flex-basis: 3.35em;
-  }
-  /* Let the caret wrap instead of squeezing a name between the two actions. */
-  .am-recipient[data-recipient='to'] .am-token {
-    max-width: 100%;
-  }
-  .am-recipient[data-recipient='to'] .am-token .face {
-    display: none;
-  }
+  .am-actions .am-send[data-sending='true'] svg { display: none; }
+  .am-editor { --am-inset: 6px; }
+  .am-field { gap: 5px; }
+  .am-recipient .am-choose.am-copy-toggle { padding-inline: 3px; }
+  .am-recipient .am-choose.am-copy-toggle svg { display: none; }
 }
-@container (max-width: 405px) {
+@container (max-width: 300px) {
+  .am-sender { gap: 7px; }
+  .mail .am-sender .owner { width: 32px; height: 32px; font-size: 15px; }
+  .am-recipient[data-recipient='to'] .am-token .face { display: none; }
+  .am-recipient[data-recipient='to'] .am-token-name { padding-left: 8px; }
+  .am-address-label { flex-basis: 3.45em; }
+  .am-recipient .am-choose:not(.am-copy-toggle) { width: 32px; }
+  .mail .am-insert.tools .ico:not(.am-format-toggle, :has(small)) { width: 35px; }
+  .mail .am-insert.tools .am-attach:has(small) { padding-inline: 5px; gap: 2px; }
+  .mail .am-insert.tools .am-format-toggle { width: 43px; }
+  .am-insert .am-tool-divider { margin-inline: 0; }
+}
+@container (max-width: 355px) {
   .am-format {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-  }
-  .mail .am-format button {
-    min-height: 43px;
-  }
-}
-@container (max-width: 345px) {
-  .am-actions .am-attach span {
-    display: none;
+    overflow-x: auto;
+    scrollbar-width: thin;
   }
 }
 @media (pointer: coarse), (max-width: 685px) {
-  .am-editor :is(.am-addresses, .am-subject) input {
+  .am-editor .am-addresses input {
     font-size: 16px;
   }
 }
 @media (pointer: coarse) {
-  .am-head :is(.am-back, .am-send) {
+  .am-head :is(.am-back, .am-discard) {
     min-height: 44px;
     min-width: 44px;
   }
@@ -1351,6 +1510,8 @@
     width: 42px;
     height: 42px;
   }
+  .mail .am-insert.tools .ico { height: 42px; }
+  .mail .am-actions .am-format button { min-height: 42px; }
   .am-token {
     height: 36px;
   }
@@ -1422,9 +1583,8 @@
   .am-scroll {
     margin-top: 0;
   }
-  .am-copy-fields .am-field, .am-subject, .am-letter {
-    margin-top: 7px;
-  }
+  .am-letter { margin-top: 3px; }
+  .am-subject.am-field { padding-block: 6px 4px; font-size: 20px; }
   .am-field {
     min-height: 40px;
   }

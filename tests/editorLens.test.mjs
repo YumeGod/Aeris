@@ -6,13 +6,17 @@ import { surfaceContact } from '../src/contact.ts'
 function fixture() {
   const stage = { top: 70, left: 30 }
   const rect = (y, height) => ({ top: y + stage.top, bottom: y + height + stage.top, left: 50, width: 320, height })
-  const state = { focus: 'to', scroll: 0, recipients: 48, copies: 0, lines: 42, error: 0 }
+  const state = { focus: 'to', scroll: 0, recipients: 48, copies: 0, subject: 48, lines: 42, error: 0, attachments: 0 }
   const field = (key, y, height) => ({
     matches: selector => (selector === ':focus-within' ? state.focus : state.hover) === key,
     getBoundingClientRect: () => rect(y() - state.scroll, height()),
   })
   const top = () => 36 + state.recipients
   const y = () => top() + state.copies + 10 + state.error
+  const letterTop = () => y() + state.subject + 6
+  // The letter fills the remaining space, with an 8px bottom inset. A long
+  // message pushes attachments down and scrolls together with the envelope.
+  const letterHeight = () => Math.max(94, 372 - state.attachments - letterTop(), state.lines)
   const recipients = [
     field('to', () => 36, () => state.recipients),
     field('cc', () => top() + 10, () => 48),
@@ -25,9 +29,8 @@ function fixture() {
     },
     get '.am-contacts'() { return state.contacts },
     get '.am-token:hover,.am-choose:hover'() { return state.token },
-    '.am-subject': field('subject', y, () => 48),
-    '.am-letter': field('body', () => y() + 58, () => Math.max(270, state.lines)),
-    '.am-measure > div': { getBoundingClientRect: () => rect(0, state.lines) },
+    '.am-subject': field('subject', y, () => state.subject),
+    '.am-letter': field('body', letterTop, letterHeight),
   }
   const lens = editorLens({
     getBoundingClientRect: () => rect(30, 350),
@@ -177,44 +180,93 @@ test('回拢中再次划回收件人，主题水滴继续融合，停止后正�
   assert.equal(still.moving, false)
 })
 
-test('正文镜像、收件人换行和滚动确定真实高度，不在附件区延伸', () => {
+test('正文反射铺满书写区，换行、删除和软换行不会挪动下沿或启动动画', () => {
   const { state, step } = fixture()
   state.focus = 'body'
   const body = step(1).fixed
-  assert.equal(body.ry * 2, 48)
   assert.equal(body.x, 180)
-  state.lines = 126
-  const multiline = step(1).fixed
-  assert.equal(multiline.ry * 2, 126)
-  assert.equal(multiline.y - multiline.ry, body.y - body.ry)
+  assert.equal(body.y - body.ry, 148)
+  assert.equal(body.y + body.ry, 372)
+  for (const height of [78, 126, 204, 42, 50]) {
+    state.lines = height
+    const frame = step()
+    assert.deepEqual(frame.fixed, body)
+    assert.equal(frame.moving, false)
+  }
+})
+
+test('主题换行与缩回时玻璃上沿固定，正文和交界随标题同步移动', () => {
+  const { state, step, input } = fixture()
+  input(true)
+  state.focus = 'subject'
+  state.hover = 'body'
+  const initial = step(1)
+  for (const height of [82, 116, 150, 116, 48]) {
+    state.subject = height
+    const pair = step()
+    assert.equal(pair.fixed.y - pair.fixed.ry, 94)
+    assert.equal(pair.fixed.ry * 2, height)
+    assert.equal(pair.y - pair.ry, 94 + height + 6)
+    assert.equal(pair.y + pair.ry, 372)
+    assert.equal(pair.fixed.alpha, initial.fixed.alpha)
+    assert.ok(joined(pair))
+  }
+})
+
+test('收件人换行、抄送展开和附件增减时正文反射始终贴合剩余空间', () => {
+  const { state, step } = fixture()
+  state.focus = 'body'
+  const body = step(1).fixed
   state.recipients += 39
-  assert.equal(step(1).fixed.y, multiline.y + 39)
+  for (const copies of [0, 20, 46, 32, 29, 37, 0]) {
+    state.copies = copies
+    const { y, ry } = step().fixed
+    assert.equal(y - ry, body.y - body.ry + 39 + copies)
+    assert.equal(y + ry, 372)
+  }
+  state.attachments = 65
+  const withFiles = step().fixed
+  assert.equal(withFiles.y + withFiles.ry, 307)
+  state.attachments = 0
+  state.recipients -= 39
+  assert.deepEqual(step().fixed, body)
+})
+
+test('长正文粘贴和滚动时光晕边缘留在视口外，滚动到附件区后消退', () => {
+  const { state, step } = fixture()
+  state.focus = 'body'
+  const body = step(1).fixed
   state.lines = 5200
+  const pasted = step()
+  assert.equal(pasted.fixed.y - pasted.fixed.ry, body.y - body.ry)
+  assert.equal(pasted.fixed.y + pasted.fixed.ry, pasted.bottom + 32)
   state.scroll = 800
-  const scrolling = step(1)
+  const scrolling = step()
   assert.equal(scrolling.fixed.y - scrolling.fixed.ry, scrolling.top - 32)
   assert.equal(scrolling.fixed.y + scrolling.fixed.ry, scrolling.bottom + 32)
   state.scroll = 5410
   assert.equal(step(1), undefined)
 })
 
-test('正文换行时只延展下沿，大段粘贴、滚动和减少动效不拖住光标', () => {
-  const { state, step } = fixture()
+test('正文反射比信封字段更轻，悬停和换焦仍保留主题与正文之间的液桥', () => {
+  const { state, step, input } = fixture()
+  input(true)
+  const recipient = step(1).fixed
+  state.token = true
+  const nested = step(1).fixed
+  assert.ok(nested.alpha > 0 && nested.alpha < recipient.alpha)
+  state.token = false
+  state.focus = 'subject'
+  step(1)
+  state.hover = 'body'
+  const hover = step(1)
+  assert.ok(joined(hover))
   state.focus = 'body'
-  const initial = step(1).fixed
-  state.lines = 78
-  const growing = step()
-  assert.ok(growing.moving)
-  assert.ok(growing.fixed.ry > initial.ry && growing.fixed.ry < 39)
-  assert.equal(growing.fixed.y - growing.fixed.ry, initial.y - initial.ry)
-  for (let i = 0; i < 30; i++) step()
-  assert.equal(step().fixed.ry, 39)
-  state.lines = 48
-  assert.ok(step().fixed.ry > 24)
-  assert.equal(step(.016, true).fixed.ry, 24)
-  state.lines = 900
-  const pasted = step(.016)
-  assert.equal(pasted.fixed.y + pasted.fixed.ry, pasted.bottom + 32)
+  state.hover = 'subject'
+  const focused = step(1)
+  assert.ok(joined(focused))
+  assert.ok(hover.alpha > 0 && hover.alpha < focused.fixed.alpha)
+  assert.ok(focused.fixed.alpha < focused.alpha && focused.alpha < hover.fixed.alpha)
 })
 
 test('联系人、校验错误和确认框不会被液桥穿过，减少动态时切换即稳定', () => {
@@ -234,7 +286,8 @@ test('联系人、校验错误和确认框不会被液桥穿过，减少动态�
   const quiet = step(.016, true)
   assert.equal(quiet.moving, false)
   assert.equal(quiet.alpha, 0)
-  assert.equal(quiet.fixed.ry, 24)
+  assert.equal(quiet.fixed.y - quiet.fixed.ry, 148 + state.error)
+  assert.equal(quiet.fixed.y + quiet.fixed.ry, 372)
   state.drag = true
   assert.equal(step(), undefined)
 })

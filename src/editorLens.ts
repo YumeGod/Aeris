@@ -1,22 +1,21 @@
-import { advanceBridge, returnMotion, spring } from './hover.ts'
+import { advanceBridge, returnMotion } from './hover.ts'
 import type { menuLens } from './menuLens.ts'
 
 type EditorDrop = ReturnType<ReturnType<typeof menuLens>['step']>
 type Field = {
-  node: Element; fill: number; hold: number; opacity: number; height?: number; velocity?: number
+  node: Element; fill: number; hold: number; opacity: number
   retreat?: number; returning?: { fill: number; rate: number; age: number }
 }
 
 const ease = (value: number) => value * value * (3 - 2 * value)
 
-// The fields have very different heights. Keep both reflections anchored to
-// their text instead of sliding a single rectangle through the intervening lines.
+// Anchor each reflection to its own field. The entire writing area shares
+// a quiet reflection, even when the draft occupies a single line.
 export function editorLens(editor: HTMLElement) {
   const recipients = Array.from(editor.querySelectorAll('.am-recipient'))
   const copies = editor.querySelector('.am-copy-fields')
   const subject = editor.querySelector('.am-subject')!
   const letter = editor.querySelector('.am-letter')!
-  const lines = editor.querySelector('.am-measure > div')!
   const fields = [...recipients, subject, letter]
   let pointer = false
   let current: Field | undefined
@@ -53,6 +52,12 @@ export function editorLens(editor: HTMLElement) {
     const top = view.top - stage.top
     const bottom = Math.min(view.bottom, contacts?.getBoundingClientRect().top ?? Infinity) - stage.top
     let moving = false
+    function intensity(node: Element) {
+      if (node === letter) return node === focus ? .075 : .04
+      if (node === subject) return node === focus ? .2 : .12
+      if (recipients.includes(node) && (contacts || nested)) return .12
+      return node === focus ? .27 : .16
+    }
     function update(field: Field | undefined) {
       if (!field) return
       const node = field.node
@@ -60,8 +65,7 @@ export function editorLens(editor: HTMLElement) {
       // A second reversal can put a recovering field back on the trailing
       // side. Finish its motion during the hold, unless a third field enters.
       if (wanted || (field.returning && bridge && first && !second)) {
-        const strength = !wanted ? field.opacity :
-          recipients.includes(node) && (contacts || nested) ? .24 : node === focus ? .56 : .40
+        const strength = wanted ? intensity(node) : field.opacity
         field.opacity = !field.fill || reduced ? strength :
           strength + (field.opacity - strength) * Math.exp(-dt * 19)
         if (field.retreat && field.fill > .04) {
@@ -93,27 +97,13 @@ export function editorLens(editor: HTMLElement) {
       }
 
       const rect = node.getBoundingClientRect()
-      // The mirror includes wrapping, padding and the final blank caret line.
-      // Keep the rim offscreen when reading through a very long draft.
-      const target = node === letter ? Math.min(rect.height,
-        Math.max(subject.getBoundingClientRect().height, lines.getBoundingClientRect().height)) : rect.height
-      // Follow soft wraps and new lines with the lower rim. Keep layout,
-      // scrolling and the insertion point independent of the spring.
-      const delta = (field.height ?? target) - target
-      if (node === letter && !reduced && Math.abs(delta) < 48 && Math.abs(delta) > .05) {
-        const [offset, velocity] = spring(delta, field.velocity ?? 0, dt, 33)
-        field.height = Math.min(rect.height, target + offset)
-        field.velocity = velocity
-        moving ||= Math.abs(offset) > .05
-      } else {
-        field.height = target
-        field.velocity = 0
-      }
+      // Keep the rim beyond the scroll viewport for long drafts. The letter
+      // already fills the available space and ends before the attachments.
       const start = Math.max(top - 32, rect.top - stage.top)
       // The copy rows stay mounted during a reversal. Clip their reflections
       // to the animated disclosure so they never cross the moving subject.
       const edge = copies?.contains(node) ? copies.getBoundingClientRect().bottom - stage.top : Infinity
-      const end = Math.min(bottom + 32, rect.top - stage.top + field.height, edge)
+      const end = Math.min(bottom + 32, rect.bottom - stage.top, edge)
       if (end <= top || start >= bottom || !rect.width) return
       if (end <= start) return
       const gain = ease(field.fill) * ease(Math.min(1, (end - start) / 32))

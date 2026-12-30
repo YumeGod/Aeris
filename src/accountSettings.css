@@ -1,4 +1,4 @@
-/* Keep both pages in the same optical surface, under one stationary header. */
+/* One stationary header and a shared glass surface for all settings. */
 .aeris-settings .pref-sections {
   flex: none;
   margin: 0 var(--panel-pad) 14px;
@@ -40,7 +40,46 @@
     visibility 0s var(--quick);
 }
 .pref-pages > .pref-appearance-page[inert] { translate: 10px 0; }
+/* Only the active page contributes to the shared scroll range. */
+.aeris-settings .pref-pages { position: relative; }
+.aeris-settings .pref-pages > div[inert] {
+  position: absolute;
+  inset: 0;
+  max-height: 100%;
+  overflow: clip;
+}
+.pref-pages:has(> .pref-general-page:not([inert])) > .pref-account-page[inert] {
+  translate: 10px 0;
+}
 .pref-pages .pref-connection { grid-template-columns: minmax(0, 1fr) auto; }
+.pref-connection > .pref-rule { grid-column: 1 / -1; }
+.pref-general-page .pref-connection {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.mail .aeris-settings .pref-connection > .pref-password-toggle {
+  justify-content: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text);
+  transition: color var(--quick);
+}
+.mail .aeris-settings .pref-password-toggle > svg {
+  width: 17px;
+  height: 17px;
+  color: var(--sub);
+  transition: color var(--quick);
+}
+.mail .aeris-settings .pref-password-toggle:is(:enabled:hover, :focus-visible, [aria-expanded='true']),
+.mail .aeris-settings .pref-password-toggle:is(:enabled:hover, :focus-visible, [aria-expanded='true']) > svg {
+  color: var(--focus);
+}
+.aeris-settings .pref-password-toggle > span {
+  margin-left: auto;
+  font-weight: 430;
+}
+.pref-password-toggle .lucide-chevron-down { opacity: .75; }
 .pref-pages .pref-password-toggle > span {
   min-width: 0;
   max-width: 62%;
@@ -146,7 +185,9 @@
 .pref-logins li { min-height: 38px; }
 @media (max-width: 400px) {
   .pref-device-list li { gap: 6px; }
-  .pref-pages .pref-password-toggle > span { max-width: 58%; }
+  .pref-pages .pref-password-toggle > span { max-width: 54%; }
+  .aeris-settings .pref-body > .pref-sections .pref-choices label span { font-size: 12px; }
+  .mail .aeris-settings .pref-connection > .pref-password-toggle { gap: 7px; font-size: 13.5px; }
   .pref-pages .pref-password-footer { grid-template-columns: minmax(0, 1fr); }
   .pref-pages .pref-password-footer p:empty { display: none; }
   .pref-pages .pref-password .aeris-panel-actions button {

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, Check, LoaderCircle, LockKeyhole, Mail, X } from 'lucide-react'
 import { PasswordEye } from './PasswordEye'
+import { FactorChallenge } from './FactorChallenge'
 import { Recovery } from './Recovery'
 import { Connect } from './Connect'
 import { Icon } from './Controls'
@@ -9,10 +10,10 @@ import { loginAddress, loginSuffixes } from './mailSuffix'
 import { useSuffixMotion } from './useSuffixMotion'
 import { dismissDialog, useDialog } from './dialog'
 import { motionStyle } from './motion'
-import { finishOAuth, hasProtectedDrafts, signIn, runtime, type Enrollment } from './persistence'
+import { FactorRequired, finishOAuth, hasProtectedDrafts, signIn, runtime, type Enrollment } from './persistence'
 import { MailError, request } from './remote'
 import { defaultPreferences, type Mailbox, type Provider } from './model'
-import { useLoginMotion } from './loginMotion'
+import { useLoginMotion, type ChangeStep } from './loginMotion'
 import { StepAction, StepFeedback, StepHeader } from './LoginStep'
 import { useReflections } from './surfaces'
 import { createLoginOptics } from './loginOptics'
@@ -22,7 +23,7 @@ import './login.css'
 
 type LoginAction = Provider | 'password' | undefined
 const labels = { google: 'Google', microsoft: 'Microsoft' }
-function ProviderIcon({ provider }: { provider: Provider }) {
+export function ProviderIcon({ provider }: { provider: Provider }) {
   return provider === 'google' ? (
     <svg aria-hidden viewBox="0 0 24 24">
       <path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09Z"/>
@@ -43,12 +44,14 @@ type Options = {
   enter: (box: Mailbox) => void
   beforeLeave?: () => Promise<void>
   disabled?: boolean
+  initialFactor?: FactorRequired
   enrollment?: Enrollment
   clearEnrollment?: () => void
   onStart?: () => void
 }
 
-function Registration({ enrollment, close, submit }: {
+function Registration({ enrollment, close, submit, changeStep }: {
+  changeStep: ChangeStep
   enrollment?: Enrollment
   close: () => void
   submit: (data: { email?: string; name?: string; password: string; inviteCode?: string }) => Promise<void>
@@ -57,12 +60,29 @@ function Registration({ enrollment, close, submit }: {
   const [problem, setProblem] = useState('')
   const [complete, setComplete] = useState(false)
   const login = runtime.login!
+  const review = !enrollment && login.approvalRequired
+  const [approved, setApproved] = useState(false)
+  const applying = review && !approved
+  const [submitted, setSubmitted] = useState(false)
   const back = () => { if (!busy) close() }
   async function register(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (busy) return
-    if (complete) return back()
+    if (complete || submitted) return back()
     const form = new FormData(e.currentTarget)
+    const email = String(form.get('username')).trim() + '@' + login.domain
+    const name = String(form.get('name') || '').trim()
+    if (applying) {
+      setBusy(true)
+      try {
+        const result = await request<{ submitted:boolean }>(null, 'account/apply', { email, name })
+        if (!result?.submitted) throw Error('未能确认申请状态，请稍后再试。')
+        changeStep('return', () => setSubmitted(true))
+      } catch (err) {
+        setProblem((err as Error).message)
+      } finally { setBusy(false) }
+      return
+    }
     const password = String(form.get('password'))
     if (Array.from(password).length < 12 || !password.trim()) return setProblem('请设置至少 12 个字符的密码。')
     if (password !== form.get('confirm')) return setProblem('两次输入的密码不一致。')
@@ -70,8 +90,7 @@ function Registration({ enrollment, close, submit }: {
     setProblem('')
     try {
       await submit({ password, ...(!enrollment && {
-        email: String(form.get('username')).trim() + '@' + login.domain,
-        name: String(form.get('name') || '').trim(), inviteCode: String(form.get('inviteCode') || ''),
+        email, name, inviteCode: String(form.get('inviteCode') || ''),
       }) })
     } catch (err) {
       if (err instanceof MailError && ['CREATED','REGISTER_UNKNOWN','OAUTH','ACCOUNT_EXISTS'].includes(err.code))
@@ -80,12 +99,12 @@ function Registration({ enrollment, close, submit }: {
       setBusy(false)
     }
   }
-  const title = enrollment ? '设置 Aeris 密码' : '创建邮箱'
+  const title = enrollment ? '设置 Aeris 密码' : submitted ? '申请已提交' : applying ? '申请邮箱' : '创建邮箱'
   return (
     <form aria-label={title} onSubmit={register} method="post" onChange={() => { if (!complete) setProblem('') }}>
       <StepHeader title={title} back={back} busy={busy}>{enrollment?.email}</StepHeader>
       <div className="connect-body connect-second">
-        {!enrollment && <>
+        {submitted ? <p role="status">请联系站长领取审核通过后的专属邀请码，再回来完成注册。</p> : !enrollment && <>
           <label>邮箱账号
             <span className="register-address" data-track="first">
               <input name="username" defaultValue={preview?.newUser} autoComplete="username" required spellCheck={false} maxLength={64}
@@ -94,28 +113,35 @@ function Registration({ enrollment, close, submit }: {
             </span>
           </label>
           <label>显示名称<input data-track="second" name="name" autoComplete="name" placeholder="选填" maxLength={80} readOnly={busy}/></label>
-          {login.inviteRequired && <label>邀请码<input name="inviteCode" defaultValue={preview?.invite} required type="password"
+          {!applying && login.inviteRequired && <label>邀请码<input name="inviteCode" defaultValue={login.generatedInvite ? '' : preview?.invite} required type="password"
             placeholder="管理员提供的邀请码" autoComplete="off" maxLength={256} readOnly={busy}/></label>}
         </>}
-        <label>{enrollment ? 'Aeris 登录密码' : '邮箱密码'}
+        {!applying && <><label>{enrollment ? 'Aeris 登录密码' : '邮箱密码'}
           <input name="password" type="password" data-track={enrollment ? 'first' : undefined} defaultValue={preview?.password} autoComplete="new-password" placeholder="至少 12 个字符"
             required maxLength={256} readOnly={busy}/>
         </label>
         <label>确认密码<input name="confirm" type="password" data-track={enrollment ? 'second' : undefined} defaultValue={preview?.password} autoComplete="new-password" required
-          placeholder="再次输入密码" maxLength={256} readOnly={busy}/></label>
-        {preview ? <p>本地模拟 · 已填入测试资料，请勿使用真实密码。</p>
+          placeholder="再次输入密码" maxLength={256} readOnly={busy}/></label></>}
+        {applying && !submitted ? <p>站长审核通过后会提供专属邀请码，届时再设置邮箱密码。</p>
+          : !submitted && preview ? <p>本地模拟 · 已填入测试资料，请勿使用真实密码。</p>
           : enrollment && <p>授权信息将加密保存。下次可以用邮箱地址和此密码直接登录。</p>}
       </div>
       <StepFeedback inline message={problem}/>
       <StepAction busy={busy}>
-        {complete ? '返回登录' : enrollment ? '设置并登录' : '创建并登录'}
+        {complete || submitted ? '返回登录' : applying ? '提交申请' : enrollment ? '设置并登录' : '创建并登录'}
       </StepAction>
+      {review && !complete && !submitted && <div className="account-links">
+        <button type="button" disabled={busy} onClick={() => changeStep(approved ? 'return' : 'expand', () => {
+          setProblem('')
+          setApproved(!approved)
+        })}>{approved ? '还没有邀请码，先申请' : '已有邀请码，完成注册'}</button>
+      </div>}
     </form>
   )
 }
 
 type Screen = 'recover' | 'create' | 'connect' | 'repair' | 'password'
-function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrollment, onStart,
+function LoginForm({ boxes, enter, beforeLeave, disabled, initialFactor, enrollment, clearEnrollment, onStart,
   pending, setPending, header, footer, verifying = false, embedded = false }: Options & {
   pending: LoginAction
   setPending: (action: LoginAction) => void
@@ -150,7 +176,13 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
   const suffixMotion = useSuffixMotion(explicit, suffix)
   const address = loginAddress(email, suffix)
   const ownMailbox = login.domain && (explicit ? address.toLowerCase().endsWith('@' + login.domain) : suffix === login.domain)
-  const page = enrollment ? 'authorize' : sheet ?? 'login'
+  const [factor, setFactor] = useState<FactorRequired>()
+  useEffect(() => {
+    if (!initialFactor) return
+    const frame = requestAnimationFrame(() => changeStep('expand', () => setFactor(initialFactor)))
+    return () => cancelAnimationFrame(frame)
+  }, [initialFactor])
+  const page = factor ? 'factor' : enrollment ? 'authorize' : sheet ?? 'login'
   const open = (next: Screen) => {
     setVisible(false)
     changeStep('expand', () => {
@@ -159,6 +191,7 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
     })
   }
   const dismiss = () => changeStep('return', () => {
+    setFactor(undefined)
     if (sheet === 'password') clear()
     setSheet(undefined)
     clearEnrollment?.()
@@ -208,6 +241,11 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
       enter(box)
     } catch (err) {
       setPending(undefined)
+      if (err instanceof FactorRequired) {
+        if (secret.current) secret.current.value = ''
+        changeStep('expand', () => setFactor(err))
+        return
+      }
       setRepair(manual && err instanceof MailError && err.code === 'RELINK')
       setProblem((err as Error).message)
     }
@@ -284,7 +322,8 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
           {footer}
         </div>
         {page !== 'login' && <div className="login-detail">
-          {page === 'recover' ? <Recovery address={address} back={() => changeStep('return', () => setSheet(oauthOnly ? 'password' : undefined))}
+          {factor ? <FactorChallenge challenge={factor} enter={enter} back={dismiss}/> :
+          page === 'recover' ? <Recovery address={address} back={() => changeStep('return', () => setSheet(oauthOnly ? 'password' : undefined))}
             done={value => changeStep('return', () => {
               setEmail(value)
               setRecovered(true)
@@ -298,15 +337,20 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, enrollment, clearEnrol
             <div className="account-links">{forgot}</div>
             {preview && <p className="preview-note">本地模拟 · 请勿使用真实密码</p>}
           </> : page === 'connect' || page === 'repair' ? (
-            <Connect changeStep={changeStep} onClose={dismiss} repairEmail={page === 'repair' ? address : undefined}
+            <Connect changeStep={changeStep} onClose={dismiss} onVerified={enter} repairEmail={page === 'repair' ? address : undefined}
               onConnect={async (config, password) => {
                 await beforeLeave?.()
                 enter(await signIn(page === 'repair' ? 'update' : 'link', {config, password}, boxes))
               }}/>
           ) : (
-            <Registration enrollment={enrollment} close={dismiss} submit={async data => {
+            <Registration enrollment={enrollment} close={dismiss} changeStep={changeStep} submit={async data => {
               await beforeLeave?.()
-              enter(await signIn(enrollment ? 'authorize' : 'create', { ...data, ticket: enrollment?.enroll }, boxes))
+              try {
+                enter(await signIn(enrollment ? 'authorize' : 'create', { ...data, ticket: enrollment?.enroll }, boxes))
+              } catch (err) {
+                if (!(err instanceof FactorRequired)) throw err
+                changeStep('expand', () => setFactor(err))
+              }
             }}/>
           )}
         </div>}
@@ -446,6 +490,7 @@ export function Welcome({ boxes, reason, ticket, rain, opening, enter, done, can
   const [error, setError] = useState(reason)
   const [pending, setPending] = useState<LoginAction>()
   const [enrollment, setEnrollment] = useState<Enrollment>()
+  const [factor, setFactor] = useState<FactorRequired>()
   const [verifying, setVerifying] = useState(!!ticket)
   const canGoBack = useRef(boxes.length > 0)
   useEffect(() => {
@@ -456,15 +501,18 @@ export function Welcome({ boxes, reason, ticket, rain, opening, enter, done, can
         setVerifying(false)
       } else enter(result)
     }, e => {
-      setVerifying(false)
-      setError(e.message)
+      if (e instanceof FactorRequired) setFactor(e)
+      else {
+        setVerifying(false)
+        setError(e.message)
+      }
     })
   }, [ticket])
   return (
     <LoginFrame title="登录 Aeris" rain={rain} opening={opening} done={done}>
-      <LoginForm boxes={boxes} enter={enter} disabled={opening} enrollment={enrollment}
+      <LoginForm boxes={boxes} enter={enter} disabled={opening} initialFactor={factor} enrollment={enrollment}
         pending={pending} setPending={setPending} verifying={verifying}
-        clearEnrollment={() => setEnrollment(undefined)} onStart={() => setError('')}
+        clearEnrollment={() => { setEnrollment(undefined); setFactor(undefined); setVerifying(false) }} onStart={() => setError('')}
         header={<>
           <h1>Aeris</h1>
           <p className="login-subtitle">{opening ? '登录成功' : verifying ? '正在验证邮箱…' : siteDomain || '登录你的邮箱'}</p>

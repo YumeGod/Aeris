@@ -102,9 +102,11 @@
 .aeris-settings .pref-body {
   display: flex;
   flex-direction: column;
-  max-height: calc(var(--panel-height) - 2px);
+  height: min(566px, var(--panel-height) - 2px);
 }
 .aeris-settings .pref-scroll {
+  flex: 1;
+  min-height: 0;
   overflow: hidden auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
@@ -524,18 +526,18 @@
   color: var(--sub);
   font-size: 13px;
 }
-.pref-connection [role='status'] {
+.pref-connection > [role='status'] {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
 }
-.pref-connection [role='status'] span {
+.pref-connection > [role='status'] span {
   border-inline-start: 1px solid var(--hairline);
   padding-inline-start: 8px;
   font-size: 12px;
 }
-.pref-connection [role='status']::before {
+.pref-connection > [role='status']::before {
   content: '';
   flex: none;
   width: 7px;
@@ -544,10 +546,10 @@
   background-color: color-mix(in srgb, currentColor 56%, transparent);
   transition: background-color var(--smooth);
 }
-.pref-connection [data-online='true']::before {
+.pref-connection > [data-online='true']::before {
   background-color: #20866e;
 }
-.mail[data-night='true'] .pref-connection [data-online='true']::before {
+.mail[data-night='true'] .pref-connection > [data-online='true']::before {
   background-color: #81d9c0;
 }
 .pref-connection > button {

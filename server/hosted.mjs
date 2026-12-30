@@ -1,3 +1,4 @@
+import { rulesSchema } from './mail-rules.mjs'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { address } from './delivery.mjs'
@@ -52,7 +53,18 @@ const file = z.strictObject({
     && Buffer.from(s, 'base64').toString('base64') === s),
 })
 const percent = z.number().min(0).max(100)
+const uniqueIds = list => new Set(list.map(item => item.id)).size === list.length
 const preferences = z.strictObject({
+  undoSeconds: z.union([z.literal(0), z.int().min(5).max(30)]).optional(),
+  rules: rulesSchema.optional(),
+  templates: z.array(z.strictObject({
+    id, name: z.string().trim().min(1).max(60), subject: z.string().max(998),
+    body: z.string().max(50000), html: z.string().max(150000).optional(),
+  })).max(60).refine(uniqueIds).optional(),
+  reminders: z.array(z.strictObject({
+    id, messageId: id, internetId: z.string().max(1000).optional(),
+    subject: z.string().max(256), from: z.string().max(128), at: z.int().positive().max(8640000000000000),
+  })).max(200).refine(uniqueIds).optional(),
   theme: z.enum(['light','dark','system']), background: z.enum(['glow','aurora','mist','dusk','plain','wallpaper']),
   fontSize: z.number().min(12).max(24), density: z.enum(['comfortable','compact']), rain: z.boolean(),
   signature: z.string().max(2000).optional(), signatureReplies: z.boolean().optional(),

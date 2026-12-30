@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from 'react'
+import { useLayoutEffect, useSyncExternalStore, type RefObject } from 'react'
 import { inertia, playInertia, sampleInertia, type Inertia } from './inertia.ts'
 import { motion } from './motion.ts'
 
@@ -45,13 +45,29 @@ export function dismissDialog(dialog: HTMLDialogElement | null, action: () => vo
   moveDialog(dialog, false, action)
 }
 
+// Keep transient alerts queued while any dialog, including one owned by
+// a nested reader or an attachment preview, covers the inbox.
+const dialogs = new Set<HTMLDialogElement>()
+const listeners = new Set<() => void>()
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+export function useModalOpen() {
+  return useSyncExternalStore(subscribe, () => dialogs.size > 0)
+}
+
 export function presentDialog(dialog: HTMLDialogElement) {
   delete dialog.dataset.closing
   dialog.showModal()
+  dialogs.add(dialog)
+  listeners.forEach(listener => listener())
   moveDialog(dialog, true)
   return () => {
     active.get(dialog)?.release()
     dialog.close()
+    dialogs.delete(dialog)
+    listeners.forEach(listener => listener())
   }
 }
 

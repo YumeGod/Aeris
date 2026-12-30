@@ -1,6 +1,6 @@
 import { useDisclosure } from './transitions'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Check, ChevronDown, LoaderCircle } from 'lucide-react'
+import { Check, ChevronDown, KeySquare, LoaderCircle } from 'lucide-react'
 import { PasswordEye } from './PasswordEye'
 import type { Mailbox } from './model'
 import { preview } from './preview'
@@ -121,7 +121,7 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
   return <>
     <button type="button" ref={trigger} aria-label="修改密码" className="pref-link pref-edit-connection pref-password-toggle"
       disabled={disabled} aria-expanded={open} aria-controls={id} onClick={toggle} onKeyDown={cancel}>
-      修改密码
+      <KeySquare aria-hidden />修改密码
       <span aria-live="polite">
         {saved ? <><Check aria-hidden/>密码已修改</> : verified ? provider + ' 已验证' : mailbox ? '邮箱密码' : account.remote?.passwordMode !== 'unavailable' && 'Aeris 密码'}
         <ChevronDown aria-hidden/>

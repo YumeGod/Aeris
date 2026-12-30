@@ -14,6 +14,20 @@ import fragment from './login.frag?raw'
 const capacity = 12
 const flowDuration = 750
 type Lens = { w: number; h: number; curve: number; focus: number }
+type Sheet = [number, number, number, number, number, number]
+// A two-pane surface can share the environment, pointer simulation and
+// adaptive renderer while supplying its own scroll-clipped geometry.
+export interface GlassWorkspace {
+  canvas: HTMLCanvasElement
+  layout: (observer: ResizeObserver) => void
+  input: (keyboard: boolean, event?: PointerEvent) => void
+  step: (stage: DOMRect, dt: number, reduced: boolean, fade: (el: HTMLElement) => number,
+    targets: { boxes: Float32Array; profiles: Float32Array; limits: Float32Array; sides: Float32Array }) => {
+      count: number; moving: boolean; panels: Sheet[]
+      drop: ReturnType<ReturnType<typeof menuLens>['step']>
+      dropSides: [number, number]
+    }
+}
 const formShader = [
   '#define LENS_COUNT ' + capacity,
   '#define FIELD_ROLE ' + controlRole.field + '.0',
@@ -34,9 +48,9 @@ const preparing = new WeakMap<HTMLCanvasElement, {
   program: WebGLProgram
 }>()
 
-function prepare(canvas: HTMLCanvasElement, gl: WebGLRenderingContext) {
+function prepare(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, workspace = false) {
   const parallel = gl.getExtension('KHR_parallel_shader_compile')
-  const program = linkGlass(gl, formShader)
+  const program = linkGlass(gl, workspace ? '#define WORKSPACE\n' + formShader : formShader)
   const pending = { gl, parallel, program }
   preparing.set(canvas, pending)
   return pending
@@ -175,6 +189,7 @@ function build(gl: WebGLRenderingContext, program: WebGLProgram, sky: HTMLImageE
       pointer: uniform('pointer'), slip: uniform('slip'), presence: uniform('presence'),
       tilt: uniform('tilt'), waveCenter: uniform('waveCenter'), travel: uniform('travel'), impact: uniform('impact'),
       shell: uniform('shell'), pane: uniform('pane'), flow: uniform('flow'), bounds: uniform('bounds'),
+      wing: uniform('wing'), wingPane: uniform('wingPane'), sides: uniform('sides[0]'), dropSides: uniform('dropSides'),
       lenses: uniform('lenses[0]'), profiles: uniform('profiles[0]'), count: uniform('count'),
     }
   } catch (err) {
@@ -195,13 +210,13 @@ export function disposeLayer(layer: HTMLCanvasElement) {
   cached.delete(layer)
 }
 
-export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) {
+export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, workspace?: GlassWorkspace) {
   const overlay = !!layer
   const mail = host.closest<HTMLElement>('.mail') ?? host
   let background = mail.dataset.background ?? defaultBackground
   const glint = () => Number(mail.style.getPropertyValue('--interaction-light') || defaultPreferences.highlightStrength / 100)
   const waveStrength = () => Number(mail.style.getPropertyValue('--wave-strength') || defaultPreferences.waveStrength)
-  const element = layer ?? host.querySelector<HTMLCanvasElement>('canvas.login-canvas')
+  const element = layer ?? workspace?.canvas ?? host.querySelector<HTMLCanvasElement>('canvas.login-canvas')
   const context = element && surfaceContext(element, overlay)
   if (!element || !context) return { refresh() {}, destroy() {} }
   const canvas = element, gl = context
@@ -216,6 +231,9 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   const sky = new Image(), water = new Image()
   const profiles = new Float32Array(4 * capacity), boxes = new Float32Array(4 * capacity)
   const limits = new Float32Array(2 * capacity)
+  const targets = workspace && { boxes, profiles, limits, sides: new Float32Array(2 * capacity) }
+  const input = workspace?.input ?? cursor?.input
+  const opticalClass = workspace ? 'adm-optical' : 'login-optical'
   const focus = new WeakMap<HTMLElement, number>()
   const pulses: { start: number; direction: number }[] = []
   // Carry only glass geometry through a form swap, never field values.
@@ -240,8 +258,9 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   function layout() {
     observer.disconnect()
     observer.observe(host)
-    shell = host.querySelector<HTMLElement>('.login-shell')
-    controls = [...host.querySelectorAll<HTMLElement>(formControls)]
+    workspace?.layout(observer)
+    shell = workspace ? null : host.querySelector<HTMLElement>('.login-shell')
+    controls = workspace ? [] : [...host.querySelectorAll<HTMLElement>(formControls)]
       .filter(node => !overlay || node.closest(popupSurfaces) === host)
     for (const node of [shell, ...controls]) if (node) observer.observe(node)
     animated = true
@@ -325,7 +344,29 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
       radius = parseFloat(getComputedStyle(host).borderTopLeftRadius) || 18
       gl.uniform4f(u.shell, width / 2, height / 2, width / 2, height / 2)
     }
-    const glide = cursor?.step(stage, dt, reduced.matches)
+    const sceneFrame = targets && workspace?.step(stage, dt, reduced.matches, fade, targets)
+    if (sceneFrame) {
+      const [primary, secondary] = sceneFrame.panels
+      if (primary) {
+        gl.uniform4f(u.shell, primary[0], primary[1], primary[2], primary[3])
+        radius = primary[4]
+        opacity = primary[5]
+      }
+      if (secondary) {
+        gl.uniform4f(u.wing, secondary[0], secondary[1], secondary[2], secondary[3])
+        gl.uniform2f(u.wingPane, secondary[4], secondary[5])
+      } else gl.uniform2f(u.wingPane, 0, 0)
+      gl.uniform2f(u.dropSides, ...sceneFrame.dropSides)
+      gl.uniform2fv(u.sides, targets.sides)
+      count = sceneFrame.count
+      for (let i = 0; i < count * 4; i += 4) {
+        left = Math.min(left, boxes[i] - boxes[i + 2])
+        right = Math.max(right, boxes[i] + boxes[i + 2])
+        top = Math.min(top, boxes[i + 1] - boxes[i + 3])
+        bottom = Math.max(bottom, boxes[i + 1] + boxes[i + 3])
+      }
+    }
+    const glide = sceneFrame?.drop ?? cursor?.step(stage, dt, reduced.matches)
     let suffix: ReturnType<typeof suffixDrops>
     const viewport = overlay && host.querySelector('.aeris-connect .connect-body, .pref-scroll')
     const clip = viewport && viewport.getBoundingClientRect()
@@ -450,22 +491,22 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
     gl.uniform1i(u.count, count)
     gl.uniform4fv(u.lenses, boxes)
     gl.uniform4fv(u.profiles, profiles)
-    if (overlay) gl.uniform2fv(u.limits, limits)
+    if (overlay || workspace) gl.uniform2fv(u.limits, limits)
     const moving = light && (!light.tracking || light.presence < .998 || Math.hypot(light.slipX, light.slipY) > .003)
     const opening = host.hasAttribute('data-opening') && host.dataset.opening !== 'false'
     if (animated && !folding && !pulses.length && !opening) animated = (shell?.parentElement ?? host).getAnimations({ subtree: true }).some(a =>
       (a.pending || a.playState === 'running') && Number(a.effect?.getComputedTiming().endTime) < 60_000)
     const drifting = Math.abs(gazeX-targetX) + Math.abs(gazeY-targetY) > .001
-    const active = animated || folding || pulses.length || press || tilt || moving || glide?.moving || focusing ||
+    const active = animated || folding || pulses.length || press || tilt || moving || glide?.moving || sceneFrame?.moving || focusing ||
       drifting || target !== night || (opening && !reduced.matches)
     const scale = active && !reduced.matches ? budget.scale(now, w * h) : 1
     if (!u.render(w, h, scale)) return fallback()
-    if (overlay ? !host.hasAttribute('data-control-optics') : !host.classList.contains('login-optical')) {
+    if (overlay ? !host.hasAttribute('data-control-optics') : !host.classList.contains(opticalClass)) {
       // render() already checks framebuffer completeness on allocation.
       // A synchronous getError here waits for the first two full draws.
       if (gl.isContextLost()) return fallback()
       if (overlay) host.setAttribute('data-control-optics', '')
-      else host.classList.add('login-optical')
+      else host.classList.add(opticalClass)
     }
     if (active) refresh()
     else {
@@ -480,13 +521,13 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
     scene?.dispose()
     scene = undefined
     if (overlay) host.removeAttribute('data-control-optics')
-    else host.classList.remove('login-optical')
+    else host.classList.remove(opticalClass)
   }
   let compiling = 0
   function initialize() {
     if (scene || signal.aborted || gl.isContextLost() || !sky.naturalWidth || !water.complete) return
     try {
-      if (!preparing.has(canvas)) prepare(canvas, gl)
+      if (!preparing.has(canvas)) prepare(canvas, gl, !!workspace)
       const { program, parallel } = preparing.get(canvas)!
       if (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
         if (!compiling) compiling = requestAnimationFrame(() => { compiling = 0; initialize() })
@@ -505,8 +546,9 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
     refresh()
   }
   function follow(event: PointerEvent) {
-    if (overlay && event.target instanceof Element && event.target.closest(popupSurfaces) !== host) return release()
-    cursor?.input(false, event)
+    if ((overlay || workspace) && event.target instanceof Element &&
+      event.target.closest(popupSurfaces) !== (overlay ? host : null)) return release()
+    input?.(false, event)
     refresh()
     if (reduced.matches) return
     point = { x: event.clientX, y: event.clientY }
@@ -550,9 +592,9 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement) 
   host.addEventListener('pointermove', follow, { signal, passive: true })
   host.addEventListener('click', event => { cursor?.commit(event.target); refresh() }, { signal, capture: true })
   host.addEventListener('change', refresh, { signal })
-  host.addEventListener('keydown', () => { cursor?.input(true); refresh() }, { signal, capture: true })
+  host.addEventListener('keydown', () => { input?.(true); refresh() }, { signal, capture: true })
   host.addEventListener('focusin', e => {
-    if (e.target instanceof Element && e.target.matches(':focus-visible')) cursor?.input(true)
+    if (e.target instanceof Element && e.target.matches(':focus-visible')) input?.(true)
   }, { signal })
   host.addEventListener('focusin', refresh, { signal })
   host.addEventListener('focusout', refresh, { signal })

@@ -19,11 +19,19 @@ const mailcow = z.strictObject({
     return !!match && publicName(match[1]) && URL.canParse(value)
   }).transform(value => new URL(value).origin),
   recoveryKey: z.string().optional(),
+  adminKey: z.string().optional(),
   apiKey: z.string().optional(),
   quotaMiB: z.int().positive().max(Math.floor(Number.MAX_SAFE_INTEGER / 1024 ** 2)).default(1024),
   inviteCode: z.string().optional(),
 })
+const rates = z.strictObject({
+  registration: z.int().min(1).max(1000).default(5),
+  login: z.int().min(1).max(1000).default(24),
+  send: z.int().min(1).max(1000).default(15),
+})
+export const defaultRateLimits = Object.freeze(rates.parse({}))
 const schema = z.strictObject({
+  rateLimits: rates.optional(),
   login: z.strictObject({
     domain: z.boolean(),
     google: z.boolean(),
@@ -53,6 +61,13 @@ function ownDomain(domain, env) {
     name: domain.name, registration: domain.registration, passwordRecovery: domain.passwordRecovery,
     imapHost: domain.imap.host, imapPort: domain.imap.port,
     smtpHost: domain.smtp.host, smtpPort: domain.smtp.port,
+  }
+  // Keep explicit management access independent of public registration.
+  const adminKey = env.AERIS_MAILCOW_ADMIN_KEY || domain.mailcow?.adminKey
+  if (adminKey) {
+    if (!domain.mailcow || typeof adminKey !== 'string' || !/^[!-~]{1,1024}$/.test(adminKey))
+      throw new Error('请检查 domain.mailcow.origin、adminKey 或 AERIS_MAILCOW_ADMIN_KEY。')
+    entry.management = { origin: domain.mailcow.origin, quotaMiB: domain.mailcow.quotaMiB, apiKey: adminKey }
   }
   if (domain.registration === 'mailcow') {
     if (!domain.mailcow) throw new Error('开启注册需要配置 domain.mailcow。')
@@ -119,6 +134,7 @@ export function parseConfig(rawObject, env = process.env) {
   }
   const providers = [...credentials.keys()]
   return {
+    rateLimits: parsed.data.rateLimits ?? defaultRateLimits,
     domain, allowImap: login.imap, allowExternal: login.imap || providers.length > 0,
     allowCustom, presets, providers,
     clients: { get: provider => credentials.get(provider) },
@@ -160,4 +176,26 @@ export function readConfig(env = process.env) {
   try { raw = JSON.parse(text) }
   catch { throw new Error('Aeris 配置文件不是有效的 JSON。') }
   return parseConfig(raw, oauthEnv(env))
+}
+
+// Also used by the deployment preflight without opening an account database.
+export function adminSettings(policy, env = process.env) {
+  const adminKey = env.AERIS_ADMIN_KEY || undefined
+  if (adminKey && !/^[a-f0-9]{64}$/i.test(adminKey))
+    throw Error('AERIS_ADMIN_KEY 须为独立生成的 32 字节随机密钥（64 位十六进制）。')
+  if (adminKey) {
+    const { domain, providers, clients } = policy
+    const existing = [domain?.management?.apiKey, domain?.recovery?.apiKey,
+      domain?.mailcow?.apiKey, domain?.mailcow?.inviteCode, ...providers.map(p => clients.get(p)?.secret)]
+    if (existing.some(value => value?.toLowerCase() === adminKey.toLowerCase()))
+      throw Error('AERIS_ADMIN_KEY 不能复用 mailcow、OAuth 密钥或邀请码。')
+  }
+  const backupAt = env.AERIS_BACKUP_AT ? Date.parse(env.AERIS_BACKUP_AT) : null
+  if (backupAt !== null && (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(env.AERIS_BACKUP_AT) ||
+    !Number.isFinite(backupAt) || backupAt <= 0 || backupAt > Date.now() ||
+    new Date(backupAt).toISOString().slice(0, 19) !== env.AERIS_BACKUP_AT.slice(0, 19)))
+    throw Error('AERIS_BACKUP_AT 须为最近一次完成备份的 UTC 时间，例如 2026-01-01T00:00:00Z。')
+  if (adminKey && Buffer.from(adminKey, 'hex').toString('base64') === env.AERIS_MASTER_KEY)
+    throw Error('AERIS_ADMIN_KEY 不能与账户库主密钥相同。')
+  return { adminKey, backupAt }
 }

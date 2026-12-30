@@ -1,0 +1,219 @@
+.mail .aeris-panel.letter-sheet {
+  width: min(716px, calc(100vw - 24px));
+  overflow: hidden;
+}
+.letter-sheet-frame {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  height: min(708px, var(--panel-height) - 2px);
+}
+.letter-sheet .aeris-panel-head p,
+.conversation-byline :is(small, bdi) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.letter-sheet .aeris-panel-actions {
+  padding: 14px var(--panel-pad);
+}
+.letter-sheet .aeris-panel-actions button,
+.letter-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.letter-sheet .aeris-panel-actions svg,
+.mail .reading .thread-chip svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.7;
+}
+.letter-sheet-scroll,
+.letter-pending {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+  padding: 18px var(--panel-pad);
+  border-block: 1px solid var(--hairline);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.letter-pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--sub);
+  font-size: 14px;
+}
+.letter-source {
+  margin: 0;
+  white-space: pre-wrap;
+  font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  tab-size: 4;
+  font-variant-ligatures: none;
+}
+.letter-pager {
+  margin-right: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+.mail .letter-sheet .letter-pager .ico {
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+}
+.letter-print-copy {
+  font-size: var(--body-size, 16px);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.letter-print-copy dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 1em;
+  color: var(--sub);
+  font-size: .85em;
+}
+.letter-print-copy dd {
+  margin: 0;
+}
+.letter-print-copy p {
+  margin-block: 1.5em;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.letter-print-copy footer {
+  font-size: .875em;
+  color: var(--sub);
+}
+
+.mail .reading .thread-chip {
+  width: max-content;
+  max-width: 100%;
+  gap: 7px;
+  padding: 7px 10px 7px 13px;
+  margin: 12px 0;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+  transition: color var(--quick), background-color var(--quick);
+}
+.mail .reading .thread-chip:is(:hover, :focus-visible) {
+  color: var(--focus);
+}
+.mail .reading .thread-chip svg:last-child {
+  width: 13px;
+  transition: transform var(--smooth) var(--spring);
+}
+.mail .reading .thread-chip:hover svg:last-child {
+  transform: translateX(2px);
+}
+.conversation-list {
+  position: relative;
+  padding: 4px calc(var(--panel-pad) - 10px);
+}
+.conversation-row + .conversation-row {
+  border-top: 1px solid var(--hairline);
+}
+.mail .conversation-row > .pref-expand {
+  padding: 12px 10px;
+  border-radius: 16px;
+}
+.mail .conversation-row .face {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+}
+.conversation-byline {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.conversation-byline > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--title);
+}
+.conversation-byline > span small {
+  flex: none;
+  color: var(--focus);
+  font-size: 11px;
+}
+.conversation-row time {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sub);
+}
+.conversation-content {
+  padding: 0 10px 22px;
+  overflow-wrap: anywhere;
+}
+.conversation-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--sub);
+  margin-bottom: 14px;
+}
+.conversation-content .copytext .remote-body {
+  color: var(--text);
+  font-size: var(--body-size, 16px);
+  line-height: 1.85;
+  white-space: pre-wrap;
+  text-wrap: wrap;
+  unicode-bidi: plaintext;
+  tab-size: 4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .letter-source,
+  .conversation-content .copytext {
+    animation: letter-appear var(--smooth) var(--ease-out);
+  }
+}
+@keyframes letter-appear {
+  from { opacity: 0; translate: 0 4px; }
+}
+@media (max-width: 420px) {
+  .mail .conversation-row > .pref-expand { gap: 7px; }
+  .conversation-row time { max-width: 6em; }
+  .letter-sheet .aeris-panel-actions { padding-inline: 10px; }
+  .letter-pager { gap: 2px; }
+}
+@media (max-height: 430px) {
+  .letter-sheet :is(.aeris-panel-head, .aeris-panel-actions) { padding-block: 6px; }
+}
+
+.aeris-print-page {
+  display: none;
+}
+@media print {
+  html:has(.aeris-print-page),
+  body:has(> .aeris-print-page) {
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  body:has(> .aeris-print-page) > :not(.aeris-print-page),
+  body:has(> .aeris-print-page) dialog,
+  body:has(> .aeris-print-page) dialog::backdrop {
+    display: none !important;
+  }
+  body > .aeris-print-page {
+    --sub: #333;
+    display: block;
+    background: white;
+    color: #111;
+    font: 12pt/1.65 system-ui, sans-serif;
+  }
+  .aeris-print-page :is(h2, dl) { break-after: avoid; }
+  .aeris-print-page p { orphans: 3; widows: 3; }
+}

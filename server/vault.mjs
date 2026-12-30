@@ -1,6 +1,7 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   createHmac,
   hkdfSync,
   randomBytes,
@@ -11,6 +12,9 @@ import { closeSync, constants, fchmodSync, lstatSync, mkdirSync, openSync } from
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
+import { createAdminStore } from './admin-store.mjs'
+import { createOutboxStore } from './outbox-store.mjs'
+import { address } from './delivery.mjs'
 
 const limit = 36 * 1024 ** 2
 const retention = 30 * 24 * 60 * 60 * 1000
@@ -81,7 +85,7 @@ async function passwordHash(password, salt) {
   }
 }
 
-function logins(db, key, credentials) {
+function logins(db, key, credentials, initialDirectory) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS logins (
       login BLOB PRIMARY KEY CHECK (length(login) = 32),
@@ -167,6 +171,26 @@ function logins(db, key, credentials) {
     return replace(id, row, serialize({ ...record, refreshToken: token }))
   }
 
+  // A migrated account retains its original snapshot key. Bind subsequent
+  // grants to the provider subject separately, even when the email matches.
+  function reauthorizeAccount(login, subject, refreshToken, provider) {
+    let account
+    const saved = updateToken(login, refreshToken, record => {
+      if (!valid(subject) || (record.oauthId ?? record.id) !== subject ||
+          !['google', 'microsoft'].includes(record.profile?.provider) ||
+          (provider && record.profile.provider !== provider)) return false
+      account = record.id
+      return valid(account)
+    })
+    return saved ? account : undefined
+  }
+
+  // Hold only a version marker during the redirect. A password change,
+  // repair, removal or second migration invalidates the original proof.
+  const versionOf = row => createHash('sha256').update(row.sealed).digest('hex')
+  const manual = (record, account, email) => record.id === account &&
+    record.profile?.email === email && !record.profile.provider && !record.refreshToken && !!record.password
+
   function identityData(login, changes) {
     const id = lookup(login)
     const context = Buffer.concat([Buffer.from('aeris/vault/identity/v1'), id])
@@ -205,6 +229,22 @@ function logins(db, key, credentials) {
     })
   }
 
+  // One-time upgrade. Older domain identities contain no reversible address
+  // and will join the directory on their next successful sign-in.
+  if (initialDirectory) {
+    for (const row of db.prepare('SELECT * FROM logins').iterate()) {
+      let record
+      try { record = decode(row.login, row) } catch { continue }
+      const { id, profile } = record
+      if (!address(profile?.email) || !/^mail-[a-f0-9-]{32,36}$/i.test(id)) continue
+      const login = 'external/' + profile.email.toLowerCase()
+      if (!timingSafeEqual(lookup(login), row.login)) continue
+      const { history, name } = identityData(login)
+      initialDirectory.user({ id, email: profile.email, name: name ?? profile.name,
+        provider: profile.provider || 'imap', lastLogin: history?.[0]?.createdAt })
+    }
+  }
+
   return {
     identityData,
     removeIdentity(login, account, external) {
@@ -218,6 +258,8 @@ function logins(db, key, credentials) {
         db.prepare('DELETE FROM identities WHERE login = ?').run(id)
         db.prepare('DELETE FROM snapshots WHERE account = ?').run(account)
         db.prepare('DELETE FROM deliveries WHERE account = ?').run(account)
+        db.prepare('DELETE FROM outbox WHERE account = ?').run(account)
+        db.prepare('DELETE FROM admin_directory WHERE account = ?').run(account)
       })
     },
     // Only after the account layer verified an independent recovery proof.
@@ -244,31 +286,55 @@ function logins(db, key, credentials) {
     async loginWithPassword(login, password) {
       return (await authenticate(login, password)).record
     },
+    // Called only by the worker with the identity sealed at enqueue time.
+    // Never return the verifier, expose an arbitrary identity record, or
+    // reuse the account that subsequently registered a released address.
+    deliveryLogin(login, account) {
+      if (!valid(login) || !login.startsWith('external/')) throw denied()
+      const id = lookup(login)
+      const row = get.get(id)
+      if (!row) throw denied()
+      const record = decode(id, row)
+      if (record.id !== account || 'external/' + record.profile?.email !== login) throw denied()
+      return record
+    },
     async changePassword(login, currentPassword, newPassword, validate) {
       if (!valid(newPassword) || currentPassword === newPassword) throw invalid()
       const { id, row: verified } = await authenticate(login, currentPassword)
       await setPassword(login, id, verified, newPassword, validate)
     },
-    async replaceLogin(login, password, record) {
+    async replaceLogin(login, password, record, validate) {
       const text = serialize(record)
       const { id, row } = await authenticate(login, password)
+      validate?.()
+      if (!replace(id, row, text)) throw conflict()
+    },
+    async migrationVersion(login, password, account, email) {
+      const { row, record } = await authenticate(login, password)
+      if (!manual(record, account, email)) throw conflict()
+      return versionOf(row)
+    },
+    migrateLogin(login, version, { id: account, profile, oauthId, refreshToken }) {
+      const id = lookup(login)
+      const row = get.get(id)
+      if (!row || versionOf(row) !== version || !manual(decode(id, row), account, profile.email))
+        throw conflict()
+      if (!['google', 'microsoft'].includes(profile.provider) || !valid(oauthId) ||
+          typeof refreshToken !== 'string' || !refreshToken) throw invalid()
+      const text = serialize({ id: account, profile, oauthId, refreshToken })
       if (!replace(id, row, text)) throw conflict()
     },
     rotateToken(login, oldToken, newToken) {
       return updateToken(login, newToken, (record) => record.refreshToken === oldToken)
     },
+    reauthorizeAccount,
     reauthorize(login, id, refreshToken) {
-      return updateToken(
-        login,
-        refreshToken,
-        (record) =>
-          valid(id) && record.id === id && ['google', 'microsoft'].includes(record.profile?.provider),
-      )
+      return !!reauthorizeAccount(login, id, refreshToken)
     },
   }
 }
 
-function deliveries(db, key) {
+function deliveries(db, key, outbox) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS deliveries (
       account TEXT NOT NULL,
@@ -322,10 +388,14 @@ function deliveries(db, key) {
   }
 
   return {
-    beginDelivery(account, request, digest) {
+    deliveryResult(account, request, digest) {
+      return change(account, request, digest, previous => previous ? JSON.parse(previous) : undefined)
+    },
+    beginDelivery(account, request, digest, queued = false) {
       return change(account, request, digest, (previous, write) => {
         if (previous === '') return { fresh: false }
         if (previous !== undefined) return { fresh: false, result: JSON.parse(previous) }
+        outbox.checkSubmission(account, request, digest, queued)
         write('')
         return { fresh: true }
       })
@@ -382,8 +452,20 @@ export function createVault({ directory, masterKey }) {
       }
     }
     if (!healthy()) throw new Error('账户库主密钥不匹配或验证信息已损坏。')
-    const accounts = logins(db, key, credentials)
-    const receipts = deliveries(db, key)
+    const existing = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='admin_directory'").get()
+    const admin = createAdminStore(db, directory, {
+      encode: (aad, data) => seal(key, aad, JSON.stringify(data)),
+      decode: (aad, value) => JSON.parse(unseal(key, aad, value)),
+      digest: value => createHmac('sha256', credentials.subarray(0, 32)).update('aeris/admin/v1/' + value).digest(),
+    })
+    const accounts = logins(db, key, credentials, !existing && admin)
+    const outbox = createOutboxStore(db, {
+      encode: (aad, data) => seal(key, aad, JSON.stringify(data)),
+      decode: (aad, value) => JSON.parse(unseal(key, aad, value)),
+      owner: email => createHmac('sha256', credentials.subarray(0, 32))
+        .update('aeris/outbox/v1/' + email.toLowerCase()).digest('hex'),
+    })
+    const receipts = deliveries(db, key, outbox)
     const get = db.prepare('SELECT version, sealed FROM snapshots WHERE account = ?')
     const insert = db.prepare('INSERT INTO snapshots VALUES (?, 1, ?) ON CONFLICT(account) DO NOTHING')
     const update = db.prepare(
@@ -414,7 +496,7 @@ export function createVault({ directory, masterKey }) {
       return { version: next }
     }
 
-    return { read, save, ...receipts, ...accounts, healthy, close }
+    return { read, save, ...receipts, ...accounts, admin, outbox, healthy, close }
   } catch (error) {
     close()
     throw error

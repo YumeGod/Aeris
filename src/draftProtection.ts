@@ -175,6 +175,19 @@ function mergeContacts(base: Contact[] = [], mine: Contact[] = [], theirs: Conta
   return [...new Map([...result.values()].map(c => [c.email.toLowerCase(), c])).values()]
 }
 
+// Merge individual entries across tabs without reviving deleted items.
+function mergeEntries<T extends { id: string }>(base: T[] = [], mine: T[] = [], theirs: T[] = []) {
+  const old = byId(base), remote = byId(theirs)
+  const rows: T[] = []
+  for (const item of mine) {
+    const prior = old.get(item.id), other = remote.get(item.id)
+    if (!prior || other) rows.push(other && JSON.stringify(item) === JSON.stringify(prior) ? other : item)
+    remote.delete(item.id)
+  }
+  for (const item of remote.values()) if (!old.has(item.id)) rows.push(item)
+  return rows
+}
+
 export function mergeData(base: VaultData, mine: VaultData, theirs: VaultData, editor?: string) {
   const { drafts, conflict } = mergeDrafts(base.drafts, mine.drafts, theirs.drafts, editor)
   const prefs = { ...theirs.prefs }
@@ -182,6 +195,9 @@ export function mergeData(base: VaultData, mine: VaultData, theirs: VaultData, e
     if (key === 'wallpaper' ? !sameFile(mine.prefs.wallpaper, base.prefs.wallpaper) : mine.prefs[key] !== base.prefs[key])
       Object.assign(prefs, { [key]: mine.prefs[key] })
   }
+  if (mine.prefs.templates) prefs.templates = mergeEntries(base.prefs.templates, mine.prefs.templates, theirs.prefs.templates)
+  if (mine.prefs.rules) prefs.rules = mergeEntries(base.prefs.rules, mine.prefs.rules, theirs.prefs.rules)
+  if (mine.prefs.reminders) prefs.reminders = mergeEntries(base.prefs.reminders, mine.prefs.reminders, theirs.prefs.reminders)
   const tags = mergeTags(base.tags, mine.tags, theirs.tags)
   const labels = mergeLabels(base.labels, mine.labels, theirs.labels, new Set(tags.map(tag => tag.id)))
   const data: VaultData = { drafts, prefs, tags, labels }

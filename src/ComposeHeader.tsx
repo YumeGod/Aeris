@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronLeft, CircleAlert, LoaderCircle, Send } from 'lucide-react'
+import { ChevronLeft, CircleAlert, CloudCheck, LoaderCircle, Trash2 } from 'lucide-react'
+import { Owner } from './Controls'
+import type { Mailbox } from './model'
 
 interface ComposeHeaderProps {
   title: string
-  sender: string
+  account: Mailbox
   busy: boolean
-  sending: boolean
+  status: string
+  onDiscard: () => void
   onBack: () => void
 }
 
-export function ComposeHeader({ title, sender, busy, sending, onBack }: ComposeHeaderProps) {
+export function ComposeHeader({ title, account, busy, status, onBack, onDiscard }: ComposeHeaderProps) {
   return (
     <header className="am-head">
       <button
@@ -22,30 +25,31 @@ export function ComposeHeader({ title, sender, busy, sending, onBack }: ComposeH
       >
         <ChevronLeft aria-hidden />
       </button>
-      <div className="am-identity">
-        <h1>{title}</h1>
-        <span title={sender} aria-label={'发件人 ' + sender}>
-          {sender}
-        </span>
+      <div className="am-sender" title={account.email}>
+        <Owner box={account} />
+        <div>
+          <h1>{title}</h1>
+          <span className="am-sr">发件人</span>
+          <bdi dir="ltr">{account.email}</bdi>
+        </div>
       </div>
+      <DraftStatus status={status} />
       <button
-        type="submit"
-        aria-keyshortcuts="Meta+Enter Control+Enter"
+        type="button"
+        className="am-discard liquid-control"
+        data-tip="丢弃草稿"
+        aria-label="丢弃草稿"
         aria-haspopup="dialog"
-        data-tip="核对后发送"
-        data-remote="true"
         disabled={busy}
-        className="primary am-send"
-        data-sending={busy && sending}
+        onClick={onDiscard}
       >
-        <Send aria-hidden />
-        {busy && sending ? '发送中…' : '发送'}
+        <Trash2 aria-hidden />
       </button>
     </header>
   )
 }
 
-export function DraftStatus({ status }: { status: string }) {
+function DraftStatus({ status }: { status: string }) {
   // Avoid flashing a spinner for autosaves that finish before the next keystroke.
   const [shown, setShown] = useState(status)
   useEffect(() => {
@@ -59,15 +63,15 @@ export function DraftStatus({ status }: { status: string }) {
   const failed = /未保存|失败/.test(shown)
   const saving = shown.includes('正在')
   return (
-    <span role="status" className="am-status" data-failed={failed}>
+    <span role="status" className="am-status" aria-atomic="true" data-failed={failed} title={shown || undefined}>
       {failed ? (
         <CircleAlert />
       ) : saving ? (
         <LoaderCircle className="am-saving" />
       ) : (
-        shown.includes('已保存') && <Check />
+        shown.includes('已保存') && <CloudCheck />
       )}
-      <span>{shown}</span>
+      <span key={shown}>{shown}</span>
     </span>
   )
 }

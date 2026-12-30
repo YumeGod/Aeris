@@ -26,7 +26,7 @@ export const loginActions = '.password-eye, .suffix-trigger, .account-links butt
 // One transient reflection for the whole dialog. Whole rows are hit targets
 // even if their text and trailing icon are separate native buttons.
 export const dialogActions = [
-  loginActions, '.pref-expand', '.pref-value:not([aria-disabled=true])',
+  loginActions, '.plan-entry', '.plan-action', '.plan-row .ico', '.pref-expand', '.pref-value:not([aria-disabled=true])',
   '.aeris-panel-head .ico', '.aeris-panel-actions button', '.label-list li',
   '.pref-connection > button', '.pref-data button', '.pref-default', '.pref-image-actions button',
   '.pref-choices label', '.pref-swatches label', '.label-palette label',

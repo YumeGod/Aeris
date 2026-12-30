@@ -7,6 +7,11 @@ uniform vec2 limits[LENS_COUNT]; // clip at the control's own scroll viewport
 uniform int count;
 uniform vec2 flow;
 uniform vec2 pane; // corner radius, opacity
+#ifdef WORKSPACE
+uniform vec4 wing;
+uniform vec2 wingPane, dropSides;
+uniform vec2 sides[LENS_COUNT];
+#endif
 
 float band(float d, float width) { float a=d/width; return exp(-a*a); }
 vec2 mirrorUV(vec2 p) { return 1.-abs(1.-mod(p,2.)); }
@@ -125,6 +130,10 @@ float lensLevel(vec4 profile) {
   return role==EMBLEM_ROLE?1.06:.72;
 }
 
+float lensCoverage(float edge, float opacity) {
+  return opacity*(.55*(1.-smoothstep(-1.,12.,edge))+.20*(1.-smoothstep(-4.,.5,edge)));
+}
+
 void main() {
   vec2 p=uv*size;
   if(!controlsPass) {
@@ -133,7 +142,13 @@ void main() {
     if (!overlay && pane.y>.001 && shell.z>0. && all(lessThan(abs(p-shell.xy),shell.zw+vec2(58.)))) {
       c=card(p,c,sdf(p,shell,pane.x),shell);
     }
-    gl_FragColor=vec4(mix(base,c,pane.y),1.);
+    c=mix(base,c,pane.y);
+#ifdef WORKSPACE
+    if (wingPane.y>.001 && wing.z>0. && all(lessThan(abs(p-wing.xy),wing.zw+vec2(58.)))) {
+      c=mix(c,card(p,c,sdf(p,wing,wingPane.x),wing),wingPane.y);
+    }
+#endif
+    gl_FragColor=vec4(c,1.);
     return;
   }
 
@@ -141,7 +156,15 @@ void main() {
   vec3 c=under;
   float coverage=0.;
   bool cursor=dropHit(p);
-  if (pane.y>.001 && (cursor || (all(greaterThan(p,bounds.xy)) && all(lessThan(p,bounds.zw))))) {
+#ifdef WORKSPACE
+  // A workspace has two independently entering panes. Each control
+  // already includes the opacity of the pane it belongs to.
+  float visibility=1.;
+  cursor=cursor && p.x>=dropSides.x && p.x<=dropSides.y;
+#else
+  float visibility=pane.y;
+#endif
+  if (visibility>.001 && (cursor || (all(greaterThan(p,bounds.xy)) && all(lessThan(p,bounds.zw))))) {
     // During a form swap, blend the incoming and carried lenses against
     // the same pane. Stacking two refracted highlights would cause a flash.
     float nearest=16., entering=16.;
@@ -152,7 +175,13 @@ void main() {
       vec4 rect=lenses[i];
       if (any(greaterThan(abs(p-rect.xy),rect.zw+vec2(13.))))continue;
       vec4 profile=profiles[i];
+#ifdef WORKSPACE
+      {
+        vec2 side=sides[i];
+        profile.y*=smoothstep(0.,4.,min(p.x-side.x,side.y-p.x));
+#else
       if(overlay){
+#endif
         vec2 clip=limits[i];
         profile.y*=smoothstep(0.,4.,min(p.y-clip.x,clip.y-p.y));
         if(profile.y<.001)continue;
@@ -164,31 +193,37 @@ void main() {
         nearest=d; box=rect; activeProfile=profile;
       }
     }
-    float amount=activeProfile.y;
-    float edge=min(nearest,entering);
-    // An inline action flows inside its field and melts into the existing rim.
-    // Keep other menu droplets outside permanent form controls as usual.
-    if(activeProfile.y>.001 && (!cursor || nearest<=.001 || innerDrop)) {
+    // dropHit is a padded rectangle for culling only. Keep the underlying
+    // control and its shadow even where the rectangle contains no droplet.
+    if(activeProfile.y>.001) {
+      coverage=lensCoverage(nearest,activeProfile.y);
+#ifdef WORKSPACE
+      // An idle selection has the same profile as the fixed half of
+      // a moving pair, so switching between separate strips cannot flash.
+      if(activeProfile.z==5.) {
+        vec2 coating;
+        c=pairedLens(p,under,box,vec4(0.),vec4(activeProfile.x,0.,0.,0.),0.,
+                     activeProfile.y,0.,1.06,vec4(0.),vec2(0.),coating);
+      } else
+#endif
       c=buttonLens(p,under,box,activeProfile.x,lensLevel(activeProfile),activeProfile.y);
     }
     if(cursor && (nearest>.001 || innerDrop)) {
       vec2 coating;
       vec3 drop=controlDrops(p,c,vec4(0.),vec2(0.),coating);
-      if(innerDrop) {
-        c=mix(c,drop,smoothstep(1.,6.,-nearest));
-        amount=max(amount,coating.y);
-      } else {
-        c=drop;
-        edge=coating.x;
-        amount=coating.y;
-      }
+      // Inline actions stay inside their field. Other drops yield to its rim.
+      float mask=innerDrop?smoothstep(1.,6.,-nearest):smoothstep(0.,4.,nearest);
+#ifdef WORKSPACE
+      mask*=smoothstep(0.,4.,min(p.x-dropSides.x,dropSides.y-p.x));
+#endif
+      c=mix(c,drop,mask);
+      coverage=max(coverage,lensCoverage(coating.x,coating.y*mask));
     }
     if(nextProfile.y>.001 && entering<nearest) {
       vec3 fresh=buttonLens(p,under,other,nextProfile.x,lensLevel(nextProfile),1.);
       c=mix(c,fresh,nextProfile.y);
+      coverage=max(coverage,lensCoverage(entering,nextProfile.y));
     }
-    coverage=(1.-smoothstep(-1.,12.,edge))*.55+.20*(1.-smoothstep(-4.,.5,edge));
-    coverage*=max(amount,nextProfile.y);
   }
   if(overlay) {
     // Keep the real, displaced backdrop of floating panels. Only light the
@@ -205,6 +240,6 @@ void main() {
     float a=coverage*.53;
     gl_FragColor=vec4(under+(c-under)/max(.001,a),a);
   } else {
-    gl_FragColor=vec4(mix(under,c,pane.y),1.);
+    gl_FragColor=vec4(mix(under,c,visibility),1.);
   }
 }

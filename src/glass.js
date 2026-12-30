@@ -15,7 +15,7 @@ import './glass.css'
 const detailTargets = [
   '.am-token', '.am-chip:not(.am-leaving)', '.remote-fetch-failed button',
   '.am-choose', '.address', '.am-token button:last-child', '.am-remove',
-  '.am-head .am-back', '.am-actions button:not(.am-format button)', '.header .back', '.tools button', '.bottom button',
+  '.am-head button', '.header .back', '.tools button', '.bottom button',
 ].join(',')
 
 // The field and the hit area stay still. Only their refracted image
@@ -230,6 +230,7 @@ export function createGlass(mail) {
         'searchBox',
         'composeBox',
         'sendBox',
+        'insertBox',
         'listViewport',
         'rowFlow',
         'lastFlow',
@@ -954,7 +955,8 @@ export function createGlass(mail) {
         listAction: action,
         searchBox: searchAlpha > 0.001 ? field : null,
         composeBox: single ? null : composeButton,
-        sendBox: editor && parts.front.querySelector('.am-head .am-send'),
+        sendBox: editor && parts.front.querySelector('.am-actions .am-send'),
+        insertBox: editor && tools,
       }
       // The hover lens is behind the words and foreground actions. During a
       // layout transition the sheet, rather than the pointer, owns the row.
@@ -1436,7 +1438,7 @@ export function createGlass(mail) {
         bodyElement = body
         if (body) {
           contentObserver.observe(body)
-          for (const field of body.querySelectorAll('.am-field, .am-letter, .am-measure > div')) contentObserver.observe(field)
+          for (const field of body.querySelectorAll('.am-field, .am-letter')) contentObserver.observe(field)
         }
       }
       if (expanded) {

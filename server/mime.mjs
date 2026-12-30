@@ -45,6 +45,25 @@ function messageId(value) {
   return typeof value === 'string' ? value.match(/<[^<>\s\x00-\x1f\x7f]{1,990}>/)?.[0] : undefined
 }
 
+// The IMAP query requests just References. Keep the root and the most recent
+// ancestors even if the immediately preceding message is outside the sync window.
+function threadReferences(headers, parent) {
+  const field = headers?.toString('utf8').match(/^references:[^\r\n]*(?:\r?\n[ \t][^\r\n]*)*/im)?.[0] ?? ''
+  const ids = field.match(/<[^<>\s\x00-\x1f\x7f]{1,990}>/g) ?? []
+  const reply = messageId(parent)
+  if (reply) ids.push(reply)
+  if (!ids.length) return []
+  // A list request covers many messages. Bound the extra metadata per row.
+  const tail = []
+  let left = 4096 - ids[0].length
+  for (let i = ids.length - 1; i > 0 && tail.length < 31; --i) {
+    if (ids[i] === ids[0] || tail.includes(ids[i])) continue
+    if ((left -= ids[i].length) < 0) break
+    tail.push(ids[i])
+  }
+  return [ids[0], ...tail.reverse()]
+}
+
 // BODYSTRUCTURE describes parts without fetching any of their contents. Do
 // not treat an attached message's inner text as the containing mail's body.
 export function describeParts(root) {
@@ -105,14 +124,15 @@ export function summary(meta, folder, id, owner) {
     ? (env.bcc ?? []).map(entry => clean(entry.address)).filter(Boolean).join(', ')
     : undefined
   const internetId = messageId(env.messageId)
-  const references = messageId(meta.headers?.toString('utf8'))
+  const references = threadReferences(meta.headers, env.inReplyTo)
   const replyTo = clean(env.replyTo?.[0]?.address)
   const stamp = new Date(env.date ?? meta.internalDate).getTime()
   const flags = new Set(Array.from(meta.flags ?? [], flag => flag.toLowerCase()))
   return {
     id,
-    threadId: String(meta.threadId || references || messageId(env.inReplyTo) || internetId || id),
+    threadId: String(meta.threadId || references[0] || internetId || id),
     internetId,
+    ...(references.length && { references }),
     replyTo: replyTo || undefined,
     from: clean(sender?.name) || email || '未知发件人',
     email,

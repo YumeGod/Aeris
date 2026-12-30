@@ -87,7 +87,7 @@ export function useReflections(root: RefObject<HTMLElement | null>) {
         if (control && control !== panel) next.push(control)
         glass = target.closest<HTMLElement>(smallGlass)
         if (glass?.matches(formControls) && glass.closest('.login-optical,[data-control-optics]')) glass = null
-        if (glass?.matches('.optical :is(.am-scroll .am-token,.am-scroll .am-chip,.reading .am-chip,.remote-fetch-failed button,.bottom .move,.bottom .move .ico,.am-actions .am-attach,.am-actions .am-discard,.am-head .am-back,.front .header .back,.mail-load button,.heading .ico,.search-icon)')) glass = null
+        if (glass?.matches('.optical :is(.am-scroll .am-token,.am-scroll .am-chip,.reading .am-chip,.remote-fetch-failed button,.bottom .move,.bottom .move .ico,.am-insert .ico,.am-head .am-discard,.am-head .am-back,.front .header .back,.mail-load button,.heading .ico,.search-icon)')) glass = null
         if (glass?.matches('.login-optical :is(.password-eye,.suffix-trigger,.login-cancel), .optical :is(.row-actions .ico,.am-choose)')) glass = null
         if (glass?.closest('[data-control-optics]:is(dialog,.popover,.am-contacts,.notice)')) glass = null
         if (glass?.matches('.pref-swatches label')) glass = glass.querySelector('.pref-swatch')
@@ -158,14 +158,13 @@ export function useReflections(root: RefObject<HTMLElement | null>) {
   }, [root])
 }
 
-// The textarea fills the writing surface. Its mirror measures just the lines in use.
+// Mirror the full field bounds when the optical canvas is unavailable.
 export function useWritingFocus(area: RefObject<HTMLDivElement | null>) {
   useLayoutEffect(() => {
     const scroller = area.current
     const editor = scroller?.querySelector<HTMLElement>('.am-editor')
     const light = editor?.querySelector<HTMLElement>('.am-reflection')
-    const lines = editor?.querySelector<HTMLElement>('.am-measure > div')
-    if (!scroller || !editor || !light || !lines) return
+    if (!scroller || !editor || !light) return
     // Keep a soft edge just outside the viewport, even for very long drafts.
     const edge = 32
     let top = 0
@@ -179,9 +178,7 @@ export function useWritingFocus(area: RefObject<HTMLDivElement | null>) {
         ':is(.am-recipient,.am-subject,.am-letter):focus-within',
       )
       if (!field) return
-      const height = field.contains(lines)
-        ? Math.min(field.offsetHeight, lines.offsetHeight)
-        : field.offsetHeight
+      const height = field.offsetHeight
       const visible = Math.min(height, scroller.clientHeight + edge * 2)
       top = editor.offsetTop + field.offsetTop
       travel = height - visible
@@ -190,7 +187,7 @@ export function useWritingFocus(area: RefObject<HTMLDivElement | null>) {
       follow()
     }
     const resize = new ResizeObserver(align)
-    for (const element of [scroller, ...editor.children, lines])
+    for (const element of [scroller, ...editor.children])
       resize.observe(element, { box: 'border-box' })
     editor.addEventListener('focusin', align)
     scroller.addEventListener('scroll', follow, { passive: true })

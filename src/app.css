@@ -541,9 +541,6 @@ nav {
     inset-block: 6px;
     padding-block: 12px;
   }
-  .am-compose .am-scroll textarea {
-    min-height: 94px;
-  }
   .mail .am-compose .am-field {
     min-height: 38px;
   }

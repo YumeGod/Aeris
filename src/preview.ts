@@ -2,7 +2,7 @@
 // parameter nor the normal Vite modes can turn the simulation on.
 export const preview: {
   images: Readonly<Record<string, string>>
-  username: string; password: string; invite: string
+  username: string; password: string; invite: string; adminKey: string
   newUser: string; external: string; appCode: string
 } | undefined = import.meta.env.AERIS_LOCAL_PREVIEW
 

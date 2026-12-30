@@ -1,3 +1,4 @@
+import { Choice } from './Choice'
 import { useDisclosure } from './transitions'
 import {
   useEffect,
@@ -10,7 +11,12 @@ import {
 } from 'react'
 import {
   Check,
+  Bell,
   Brush,
+  MailOpen,
+  Settings2,
+  Signature,
+  Undo2,
   ChevronDown,
   Image as ImageIcon,
   Monitor,
@@ -23,13 +29,17 @@ import {
 } from 'lucide-react'
 import { Icon } from './Controls'
 import { desktopAvailable } from './incoming'
-import { AccountSettings, Row, type AccountConfirmation } from './AccountSettings'
-import { vaultUsage } from './persistence'
+import { AccountSettings, Row, type Controls, type AccountConfirmation } from './AccountSettings'
+import { AutomationSettings } from './AutomationSettings'
+import type { ApplyExistingRule } from './mailRules'
+import { runtime, vaultUsage } from './persistence'
 import { dismissDialog, useDialog } from './dialog'
 import { defaultPreferences, type Mailbox, type Preferences } from './model'
 import './settings.css'
 
 interface SettingsProps {
+  applyExistingRule: ApplyExistingRule
+  openSecurity?: boolean
   account: Mailbox
   managed: boolean
   beforeChange: () => Promise<void>
@@ -110,72 +120,21 @@ export function PanelConfirmation({
   )
 }
 
-function Choice<T extends string>({
-  label,
-  choices,
-  value,
-  onSelect,
-  navigation,
-  disabled,
-}: {
-  label: string
-  choices: [T, string, ReactNode?][]
-  value: T
-  onSelect: (value: T) => void
-  navigation?: boolean
-  disabled?: boolean
-}) {
-  return (
-    <div className={navigation ? 'pref-sections' : 'pref-line'}>
-      {!navigation && <span>{label}</span>}
-      <div
-        className="pref-choices"
-        role="radiogroup"
-        aria-label={label}
-        style={
-          {
-            '--pref-count': choices.length,
-            '--pref-index': choices.findIndex(([key]) => key === value),
-          } as CSSProperties
-        }
-      >
-        <i className="pref-selection" aria-hidden />
-        {choices.map(([key, name, glyph]) => (
-          <label key={key}>
-            <input
-              type="radio"
-              name={label}
-              value={key}
-              checked={value === key}
-              disabled={disabled}
-              onChange={() => onSelect(key)}
-            />
-            <span>
-              {glyph}
-              {name}
-            </span>
-          </label>
-        ))}
-      </div>
-    </div>
-  )
-}
-
+type SettingsPage = 'general' | 'account' | 'appearance'
+export type MailTopic = 'signature' | 'alerts' | 'reading' | 'undo' | 'rules' | 'vacation'
 type Alerts = NonNullable<Preferences['notifications']>
 const alertNames = { off: '关闭', inbox: '站内', desktop: '桌面' }
 
-function MailPreferences({ prefs, disabled, apply }: {
-  prefs: Preferences; disabled: boolean; apply: (patch: Partial<Preferences>) => void
+function MailPreferences({ prefs, controls, apply }: {
+  prefs: Preferences; controls: Controls<MailTopic>; apply: (patch: Partial<Preferences>) => void
 }) {
-  type Section = 'signature' | 'alerts' | 'reading'
+  const { disabled } = controls
   const format = prefs.readingFormat ?? 'html'
   const imageHint = useId()
-  const [section, setSection] = useState<Section>()
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState('')
   const mode = prefs.notifications ?? 'inbox'
   const current = mode === 'desktop' && !desktopAvailable() ? 'inbox' : mode
-  const controls = { section, disabled, toggle: (key: Section) => setSection(section === key ? undefined : key) }
   const active = useRef(false)
   useEffect(() => {
     active.current = true
@@ -198,7 +157,7 @@ function MailPreferences({ prefs, disabled, apply }: {
     apply({ notifications: value })
   }
   return <>
-    <Row controls={controls} name="reading" label="邮件阅读" detail={format === 'plain' ? '纯文本' : 'HTML'}>
+    <Row controls={controls} icon={MailOpen} name="reading" label="邮件阅读" detail={format === 'plain' ? '纯文本' : 'HTML'}>
       <Choice<'html' | 'plain'> label="正文格式" value={format} disabled={disabled}
         choices={[['html', 'HTML'], ['plain', '纯文本']]} onSelect={readingFormat => apply({ readingFormat })} />
       <button type="button" className="pref-line pref-weather" role="switch" aria-describedby={imageHint}
@@ -211,19 +170,7 @@ function MailPreferences({ prefs, disabled, apply }: {
         <span aria-hidden={format !== 'plain'}>纯文本模式不加载图片，仍可查看邮件附件。</span>
       </p>
     </Row>
-    <Row controls={controls} name="signature" label="邮件签名" detail={prefs.signature?.trim() ? '已启用' : '未设置'}>
-      <label className="credential pref-signature-field">
-        <textarea aria-label="签名内容" placeholder="姓名、职务或联系方式" rows={3} maxLength={2000}
-          disabled={disabled} value={prefs.signature ?? ''} dir="auto"
-          onChange={event => apply({ signature: event.target.value })} />
-      </label>
-      <button type="button" className="pref-line pref-weather" role="switch" aria-checked={!!prefs.signatureReplies}
-        disabled={disabled} onClick={() => apply({ signatureReplies: !prefs.signatureReplies })}>
-        <span>回复和转发也添加签名</span><span className="pref-toggle" aria-hidden />
-      </button>
-      <p>自动添加到新邮件末尾。清空签名即可停用，已有草稿保持原样。</p>
-    </Row>
-    <Row controls={controls} name="alerts" label="新邮件通知" detail={alertNames[current]}>
+    <Row controls={controls} icon={Bell} name="alerts" label="新邮件通知" detail={alertNames[current]}>
       <Choice<Alerts> label="提醒方式" value={current} onSelect={select} disabled={disabled || waiting}
         choices={[['off', '关闭'], ['inbox', '站内'], ['desktop', '桌面']]} />
       <p>{waiting ? '请在浏览器中确认通知权限。' : current === 'off' ? '关闭提醒后仍会定期同步邮件。'
@@ -235,6 +182,26 @@ function MailPreferences({ prefs, disabled, apply }: {
         <span>显示发件人和主题</span><span className="pref-toggle" aria-hidden />
       </button>
     </Row>
+    <div className="pref-rule" />
+    <Row controls={controls} icon={Signature} name="signature" label="邮件签名" detail={prefs.signature?.trim() ? '已启用' : '未设置'}>
+      <label className="credential pref-signature-field">
+        <textarea aria-label="签名内容" placeholder="姓名、职务或联系方式" rows={3} maxLength={2000}
+          disabled={disabled} value={prefs.signature ?? ''} dir="auto"
+          onChange={event => apply({ signature: event.target.value })} />
+      </label>
+      <button type="button" className="pref-line pref-weather" role="switch" aria-checked={!!prefs.signatureReplies}
+        disabled={disabled} onClick={() => apply({ signatureReplies: !prefs.signatureReplies })}>
+        <span>回复和转发也添加签名</span><span className="pref-toggle" aria-hidden />
+      </button>
+      <p>自动添加到新邮件末尾。清空签名即可停用，已有草稿保持原样。</p>
+    </Row>
+    {runtime.outbox && <Row controls={controls} icon={Undo2} name="undo" label="撤销发送"
+      detail={prefs.undoSeconds ? prefs.undoSeconds + ' 秒' : '关闭'}>
+      <Choice navigation label="等待时间" disabled={disabled} value={String(prefs.undoSeconds || 0)}
+        choices={[['0','关闭'],['5','5 秒'],['10','10 秒'],['20','20 秒'],['30','30 秒']]}
+        onSelect={value => apply({ undoSeconds: Number(value) })}/>
+      <p>普通邮件在等待结束后投递。期间可以撤销，邮件会回到草稿箱。定时邮件可在指定时间前取消。</p>
+    </Row>}
   </>
 }
 
@@ -306,6 +273,8 @@ function Slider({
 }
 
 export function Settings({
+  applyExistingRule,
+  openSecurity,
   account,
   managed,
   beforeChange,
@@ -330,7 +299,8 @@ export function Settings({
   const input = useRef<HTMLInputElement>(null)
   const imageButton = useRef<HTMLButtonElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
-  const [section, setSection] = useState<'account' | 'appearance'>('account')
+  const [section, setSection] = useState<SettingsPage>(openSecurity ? 'account' : 'general')
+  const [topic, setTopic] = useState<MailTopic>()
   const [accountConfirmation, setAccountConfirmation] = useState<AccountConfirmation>()
   const [expanded, setExpanded] = useState(false)
   const advanced = useDisclosure(expanded)
@@ -401,7 +371,7 @@ export function Settings({
   }
 
   function revealDisclosure(element: HTMLElement) {
-    if (!scroll.current || element.closest('[inert]') || element.contains(document.activeElement)) return
+    if (!scroll.current || !element.matches('.pref-password') || element.closest('[inert]') || element.contains(document.activeElement)) return
     const trigger = element.previousElementSibling
     if (!trigger || trigger.getAttribute('aria-expanded') !== 'true') return
     const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
@@ -444,6 +414,12 @@ export function Settings({
   ]
   if (prefs.wallpaper) backgrounds.push(['wallpaper', '自定'])
 
+  const mailControls: Controls<MailTopic> = {
+    section: topic,
+    disabled: !!pending,
+    toggle: key => setTopic(current => current === key ? undefined : key),
+  }
+
   const loginManagement = (
     <section className="pref-data" aria-label="账户数据">
       <h3>{hosted ? '当前浏览器' : '本地数据'}</h3>
@@ -484,19 +460,18 @@ export function Settings({
           </div>
           <Icon label="关闭设置" icon={X} onClick={onClose} disabled={!!pending} />
         </header>
-        {managed && <Choice<'account' | 'appearance'> navigation label="设置分类" value={section}
+        <Choice<SettingsPage> navigation label="设置分类" value={section}
           disabled={!!pending} choices={[
+            ['general', '常规', <Settings2 aria-hidden/>],
             ['account', '账户与安全', <UserRound aria-hidden/>],
             ['appearance', '外观', <Brush aria-hidden/>],
           ]} onSelect={value => {
             scroll.current?.scrollTo({ top: 0, behavior: 'instant' })
             setExpanded(false)
+            setTopic(undefined)
             setSection(value)
-          }}/>}
-        <div className="pref-scroll" ref={scroll}>
-          <div className={managed ? 'pref-pages' : undefined}>
-          <div className="pref-account-page" inert={managed && section !== 'account'}>
-          <section className="pref-connection" aria-label="邮箱账户"
+          }}/>
+        <div className="pref-scroll" ref={scroll}
             onTransitionEnd={event => {
               if (event.propertyName === 'grid-template-rows' && event.target instanceof HTMLElement)
                 revealDisclosure(event.target)
@@ -507,210 +482,220 @@ export function Settings({
                 if (element instanceof HTMLElement) requestAnimationFrame(() => revealDisclosure(element))
               }
             }}>
-            <span role="status" data-online={connected}>
-              {connected === undefined ? '正在检查连接…' : connected ? '已连接' : '已断开'}
-              {service && <span>{service}</span>}
-            </span>
-            {connected && (
-              <button type="button" disabled={!!pending} onClick={() => void changeAccount('disconnect')}>
-                {pending === 'disconnect' ? '正在断开…' : hosted ? '退出此账户' : '断开连接'}
-              </button>
-            )}
-            {canEditConnection && <button type="button" className="pref-link pref-edit-connection" disabled={!!pending} onClick={onConnect}>
-              修改邮箱连接 <span>IMAP / SMTP</span>
-            </button>}
-            <MailPreferences prefs={prefs} disabled={!!pending} apply={apply} />
-            {managed && (connected || pending === 'account') && <AccountSettings
-              account={account} active={section === 'account'} disabled={!!pending}
-              onRelogin={onRelogin} beforeChange={beforeChange}
-              onRename={onRename} onRemoved={onRemoved} confirm={setAccountConfirmation}
-              onBusy={value => setPending(value ? 'account' : undefined)}
-            />}
-            {!canEditConnection && connected === false && (
-              <button type="button" className="pref-link" disabled={!!pending} onClick={onConnect}>
-                重新连接
-              </button>
-            )}
-            {failure?.action === 'disconnect' && (
-              <p role="alert" className="pref-error pref-account-error">
-                {failure.message}
-              </p>
-            )}
-          </section>
-          {managed && loginManagement}
-          </div>
-          <div className="pref-appearance-page" inert={managed && section !== 'appearance'}>
-          <div className="pref-swatches" role="radiogroup" aria-label="背景">
-            {backgrounds.map(([background, name]) => (
-              <label key={background}>
-                <input
-                  type="radio"
-                  name="background"
-                  value={background}
-                  checked={prefs.background === background}
-                  onChange={() => apply({ background })}
-                />
-                <span className="pref-swatch" data-background={background} data-night={night}>
-                  {background === 'wallpaper' && thumbnail && <img src={thumbnail} alt="" />}
+          <div className="pref-pages">
+            <div className="pref-general-page" inert={section !== 'general'}>
+              <section className="pref-connection" aria-label="常规">
+                <MailPreferences prefs={prefs} controls={mailControls} apply={apply} />
+                <div className="pref-rule" />
+                <AutomationSettings account={account} apply={apply} controls={mailControls}
+                  disabled={!!pending} connected={!!connected} applyExistingRule={applyExistingRule}
+                  onBusy={value => setPending(value ? 'account' : undefined)}/>
+              </section>
+            </div>
+            <div className="pref-account-page" inert={section !== 'account'}>
+              <section className="pref-connection" aria-label="账户与安全">
+                <span role="status" data-online={connected}>
+                  {connected === undefined ? '正在检查连接…' : connected ? '已连接' : '已断开'}
+                  {service && <span>{service}</span>}
                 </span>
-                <span className="pref-caption">
-                  {name}
-                  <Check aria-hidden />
-                </span>
-              </label>
-            ))}
-          </div>
-          <Choice<Preferences['theme']>
-            label="主题"
-            value={prefs.theme}
-            choices={[
-              ['light', '浅色', <Sun />],
-              ['dark', '深色', <Moon />],
-              ['system', '跟随系统', <Monitor />],
-            ]}
-            onSelect={(theme) => apply({ theme })}
-          />
-          <button
-            type="button"
-            role="switch"
-            aria-checked={prefs.rain}
-            className="pref-line pref-weather"
-            aria-label="微雨"
-            aria-describedby="pref-rain-description"
-            onClick={() => apply({ rain: !prefs.rain })}
-          >
-            <span>
-              微雨<small id="pref-rain-description">读信和写信时自动停雨</small>
-            </span>
-            <span className="pref-toggle" aria-hidden />
-          </button>
-          <div className="pref-rule" />
-          <Slider
-            label="正文字号"
-            min={14}
-            max={22}
-            unit=" px"
-            defaultValue={defaultPreferences.fontSize}
-            value={prefs.fontSize}
-            onChange={(fontSize) => apply({ fontSize })}
-          />
-          <Choice<Preferences['density']>
-            label="列表密度"
-            value={prefs.density}
-            choices={[
-              ['comfortable', '舒适'],
-              ['compact', '紧凑'],
-            ]}
-            onSelect={(density) => apply({ density })}
-          />
-          <div className="pref-rule" />
-          <button
-            type="button"
-            className="pref-expand"
-            aria-expanded={expanded}
-            aria-controls="pref-advanced"
-            onClick={() => setExpanded(!expanded)}
-          >
-            高级外观 <ChevronDown />
-          </button>
-          <div
-            id="pref-advanced"
-            className="pref-advanced"
-            ref={advanced}
-            inert={!expanded}
-            onTransitionEnd={(event) => {
-              if (
-                expanded &&
-                event.target === event.currentTarget &&
-                event.propertyName === 'grid-template-rows' &&
-                !event.currentTarget.contains(document.activeElement) &&
-                !event.currentTarget.matches(':active')
-              ) {
-                event.currentTarget.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-              }
-            }}
-          >
-            <div className="pref-advanced-inner">
-              <div className="pref-line pref-wallpaper">
-                <span>自定义壁纸</span>
-                <div className="pref-image-actions">
-                  <input
-                    type="file"
-                    aria-label="选择壁纸"
-                    accept="image/*"
-                    hidden
-                    ref={input}
-                    onChange={(e) => {
-                      const file = e.currentTarget.files?.[0]
-                      e.currentTarget.value = ''
-                      if (file) void chooseImage(file)
-                    }}
-                  />
-                  <button
-                    type="button"
-                    ref={imageButton}
-                    className="pref-image"
-                    onClick={() => input.current?.click()}
-                  >
-                    {thumbnail ? <img src={thumbnail} alt="" /> : <ImageIcon />}
-                    {prefs.wallpaper ? '更换图片' : '选择图片'}
+                {connected && (
+                  <button type="button" disabled={!!pending} onClick={() => void changeAccount('disconnect')}>
+                    {pending === 'disconnect' ? '正在断开…' : hosted ? '退出此账户' : '断开连接'}
                   </button>
-                  {prefs.wallpaper && (
-                    <Icon
-                      icon={Trash2}
-                      className="trash-action"
-                      label="移除壁纸"
-                      onClick={() => {
-                        apply({
-                          wallpaper: undefined,
-                          background: prefs.background === 'wallpaper' ? defaultPreferences.background : prefs.background,
-                        })
-                        imageButton.current?.focus()
-                      }}
+                )}
+                {canEditConnection && <button type="button" className="pref-link pref-edit-connection" disabled={!!pending} onClick={onConnect}>
+                  修改邮箱连接 <span>IMAP / SMTP</span>
+                </button>}
+                {managed && (connected || pending === 'account') && <AccountSettings openSecurity={openSecurity}
+                  account={account} active={section === 'account'} disabled={!!pending}
+                  onRelogin={onRelogin} beforeChange={beforeChange}
+                  onRename={onRename} onRemoved={onRemoved} confirm={setAccountConfirmation}
+                  onBusy={value => setPending(value ? 'account' : undefined)}
+                />}
+                {!canEditConnection && connected === false && (
+                  <button type="button" className="pref-link" disabled={!!pending} onClick={onConnect}>
+                    重新连接
+                  </button>
+                )}
+                {failure?.action === 'disconnect' && (
+                  <p role="alert" className="pref-error pref-account-error">
+                    {failure.message}
+                  </p>
+                )}
+              </section>
+              {loginManagement}
+            </div>
+            <div className="pref-appearance-page" inert={section !== 'appearance'}>
+              <div className="pref-swatches" role="radiogroup" aria-label="背景">
+                {backgrounds.map(([background, name]) => (
+                  <label key={background}>
+                    <input
+                      type="radio"
+                      name="background"
+                      value={background}
+                      checked={prefs.background === background}
+                      onChange={() => apply({ background })}
                     />
-                  )}
-                </div>
+                    <span className="pref-swatch" data-background={background} data-night={night}>
+                      {background === 'wallpaper' && thumbnail && <img src={thumbnail} alt="" />}
+                    </span>
+                    <span className="pref-caption">
+                      {name}
+                      <Check aria-hidden />
+                    </span>
+                  </label>
+                ))}
               </div>
-              {wallError && (
-                <p className="pref-error" role="alert">
-                  {wallError}
-                </p>
-              )}
-              {glassSettings.map(([key, label, step]) => (
-                <Slider
-                  key={key}
-                  label={label}
-                  value={prefs[key]}
-                  step={step}
-                  defaultValue={defaultPreferences[key]}
-                  onChange={(value) => apply({ [key]: value })}
-                />
-              ))}
+              <Choice<Preferences['theme']>
+                label="主题"
+                value={prefs.theme}
+                choices={[
+                  ['light', '浅色', <Sun />],
+                  ['dark', '深色', <Moon />],
+                  ['system', '跟随系统', <Monitor />],
+                ]}
+                onSelect={(theme) => apply({ theme })}
+              />
               <button
                 type="button"
-                className="pref-default"
-                aria-live="polite"
-                onClick={() => {
-                  request.current++
-                  setWallError('')
-                  setRestored(true)
-                  onChange({ ...prefs, ...defaultPreferences, wallpaper: undefined })
+                role="switch"
+                aria-checked={prefs.rain}
+                className="pref-line pref-weather"
+                aria-label="微雨"
+                aria-describedby="pref-rain-description"
+                onClick={() => apply({ rain: !prefs.rain })}
+              >
+                <span>
+                  微雨<small id="pref-rain-description">读信和写信时自动停雨</small>
+                </span>
+                <span className="pref-toggle" aria-hidden />
+              </button>
+              <div className="pref-rule" />
+              <Slider
+                label="正文字号"
+                min={14}
+                max={22}
+                unit=" px"
+                defaultValue={defaultPreferences.fontSize}
+                value={prefs.fontSize}
+                onChange={(fontSize) => apply({ fontSize })}
+              />
+              <Choice<Preferences['density']>
+                label="列表密度"
+                value={prefs.density}
+                choices={[
+                  ['comfortable', '舒适'],
+                  ['compact', '紧凑'],
+                ]}
+                onSelect={(density) => apply({ density })}
+              />
+              <div className="pref-rule" />
+              <button
+                type="button"
+                className="pref-expand"
+                aria-expanded={expanded}
+                aria-controls="pref-advanced"
+                onClick={() => setExpanded(!expanded)}
+              >
+                高级外观 <ChevronDown />
+              </button>
+              <div
+                id="pref-advanced"
+                className="pref-advanced"
+                ref={advanced}
+                inert={!expanded}
+                onTransitionEnd={(event) => {
+                  if (
+                    expanded &&
+                    event.target === event.currentTarget &&
+                    event.propertyName === 'grid-template-rows' &&
+                    !event.currentTarget.contains(document.activeElement) &&
+                    !event.currentTarget.matches(':active')
+                  ) {
+                    event.currentTarget.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                  }
                 }}
               >
-                {restored ? (
-                  <>
-                    <Check /> 已恢复默认外观
-                  </>
-                ) : (
-                  <>
-                    <RotateCcw /> 恢复默认外观
-                  </>
-                )}
-              </button>
+                <div className="pref-advanced-inner">
+                  <div className="pref-line pref-wallpaper">
+                    <span>自定义壁纸</span>
+                    <div className="pref-image-actions">
+                      <input
+                        type="file"
+                        aria-label="选择壁纸"
+                        accept="image/*"
+                        hidden
+                        ref={input}
+                        onChange={(e) => {
+                          const file = e.currentTarget.files?.[0]
+                          e.currentTarget.value = ''
+                          if (file) void chooseImage(file)
+                        }}
+                      />
+                      <button
+                        type="button"
+                        ref={imageButton}
+                        className="pref-image"
+                        onClick={() => input.current?.click()}
+                      >
+                        {thumbnail ? <img src={thumbnail} alt="" /> : <ImageIcon />}
+                        {prefs.wallpaper ? '更换图片' : '选择图片'}
+                      </button>
+                      {prefs.wallpaper && (
+                        <Icon
+                          icon={Trash2}
+                          className="trash-action"
+                          label="移除壁纸"
+                          onClick={() => {
+                            apply({
+                              wallpaper: undefined,
+                              background: prefs.background === 'wallpaper' ? defaultPreferences.background : prefs.background,
+                            })
+                            imageButton.current?.focus()
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                  {wallError && (
+                    <p className="pref-error" role="alert">
+                      {wallError}
+                    </p>
+                  )}
+                  {glassSettings.map(([key, label, step]) => (
+                    <Slider
+                      key={key}
+                      label={label}
+                      value={prefs[key]}
+                      step={step}
+                      defaultValue={defaultPreferences[key]}
+                      onChange={(value) => apply({ [key]: value })}
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    className="pref-default"
+                    aria-live="polite"
+                    onClick={() => {
+                      request.current++
+                      setWallError('')
+                      setRestored(true)
+                      onChange({ ...prefs, ...defaultPreferences, wallpaper: undefined })
+                    }}
+                  >
+                    {restored ? (
+                      <>
+                        <Check /> 已恢复默认外观
+                      </>
+                    ) : (
+                      <>
+                        <RotateCcw /> 恢复默认外观
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-          {!managed && <><div className="pref-rule" />{loginManagement}</>}
-          </div>
           </div>
         </div>
       </div>

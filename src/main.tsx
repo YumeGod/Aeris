@@ -2,6 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { createRoot } from 'react-dom/client'
 import {
   Archive,
+  BellRing,
+  CalendarClock,
+  FileCode2,
+  Printer,
   BookUser,
   ChevronLeft,
   Folder as FolderIcon,
@@ -36,7 +40,13 @@ import { motionStyle } from './motion'
 import { useReflections } from './surfaces'
 import { usePopupOptics } from './popupOptics'
 import { createGlass } from './glass'
+import { UndoLabel } from './TimePicker'
+import { Agenda, Remind, Templates } from './Agenda'
+import { useAgenda, type Section } from './useAgenda'
+import { insertTemplate, reminderMessage, restoreQueued, type Payload, type Job } from './planner'
+import { LetterTools, type LetterTool } from './LetterTools'
 import { Composer } from './Composer'
+import { useSecurityAlerts } from './SecurityAlerts'
 import { PanelConfirmation, Settings } from './Settings'
 import { Connect } from './Connect'
 import { arrivalText } from './incoming'
@@ -57,7 +67,7 @@ import { useFolderRail } from './useFolderRail'
 import { deliveryError } from './delivery'
 import { FolderEditor } from './FolderEditor'
 import { movedKey, type FolderAction } from './folderChanges'
-import { dismissDialog } from './dialog'
+import { dismissDialog, useModalOpen } from './dialog'
 import { popupExitMs, usePopupMotion } from './usePopupMotion'
 import {
   DepartingPane,
@@ -72,7 +82,7 @@ import {
   restoreListPosition,
   type ListPosition,
 } from './transitions'
-import type { CustomFolderId, Draft, Folder, Mailbox, Message, View } from './model'
+import type { CustomFolderId, Draft, Folder, Mailbox, Message, Preferences, Reminder, View } from './model'
 import { glassMaterial } from './appearance'
 import { AddAccount, StartupError, Welcome } from './Login'
 import { preview, previewEntry } from './preview'
@@ -90,6 +100,7 @@ import {
   patchMessage,
   rowsFor,
   changeQuery,
+  localId,
   saveDraft,
   start,
   type Session,
@@ -102,6 +113,7 @@ import './search.css'
 import './popupOptics.css'
 import './railGroups.css'
 import './webmail.css'
+import './planner.css'
 
 const folders = {
   inbox: Inbox,
@@ -135,10 +147,13 @@ const rain = Array.from({ length: 46 }, (_, n) => (
   />
 ))
 interface Notice {
+  job?: Job
+  agenda?: Section
   text: string
   undo?: { id: string; folder: Folder; previousFolder?: Message['previousFolder']; reopen: boolean }
   resumeId?: string
   incoming?: string[]
+  security?: boolean
 }
 function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   initial: Mailbox[]
@@ -163,7 +178,30 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   const night = prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark)
   const [menu, setMenu] = useState<Menu>()
   const [book, setBook] = useState<{ initial?: { name: string; email: string } }>()
-  const [settings, setSettings] = useState(false)
+  async function finishConnection(next:Mailbox) {
+    await store.install(next)
+    sessionEvents?.postMessage({ account: next.id })
+    closeConnection()
+    setSendError(undefined)
+    navigate({ selected: undefined })
+    void web.sync(false, true)
+    setNotice({ text: '邮箱连接已更新' })
+  }
+  const [agenda, setAgenda] = useState<Section>()
+  const [reminding, setReminding] = useState<Reminder>()
+  const [templates, setTemplates] = useState(false)
+  const [letterTool, setLetterTool] = useState<LetterTool>()
+  const [handling, setHandling] = useState(false)
+  const claiming = useRef(false)
+  const activeId = useRef(id)
+  activeId.current = id
+  useEffect(() => {
+    setAgenda(undefined)
+    setTemplates(false)
+    setReminding(undefined)
+  }, [id])
+  useEffect(() => setLetterTool(undefined), [id, message?.id])
+  const [settings, setSettings] = useState<boolean | 'security'>(false)
   const [folderPanel, setFolderPanel] = useState(false)
   const [tags, setTags] = useState(false)
   const [connection, setConnection] = useState<{ account?: Mailbox }>()
@@ -177,6 +215,9 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     setArrivals(previous => ({ account: id, ids: previous?.account === id ? [...previous.ids, ...ids] : ids }))
   })
   const busy = store.busy || web.sending || moving || discarding
+  const plans = useAgenda(box, !!runtime.outbox && !!web.connected && !store.expired, !!agenda, () => void web.sync(false, true))
+  const agendaLabel = runtime.outbox ? '发送与提醒' : '稍后提醒'
+  const alarm = message && prefs.reminders?.find(r => reminderMessage(r, [message]))
   const offline = web.connected === false || store.expired
   const canEditConnection = !!runtime.login?.allowImap && !box.remote?.provider &&
     !(runtime.login.domain && box.email.toLowerCase().endsWith('@' + runtime.login.domain))
@@ -436,7 +477,63 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     navigate({ writing: draft })
     edit(saveDraft(box, draft), draft.files === writing?.files)
   }
-  async function sendDraft() {
+  function editPrefs(patch: Partial<Preferences>) {
+    const current = store.get(id)
+    if (current) edit({ ...current, prefs: { ...current.prefs, ...patch } })
+  }
+  function openAgenda(section?: Section) {
+    setMenu(undefined)
+    setAgenda(!runtime.outbox ? 'reminders' : section ?? (plans.due.length || (prefs.reminders?.length && !plans.jobs.length) ? 'reminders' : 'jobs'))
+  }
+  function setReminder(old: Reminder, item?: Reminder) {
+    const rows = (store.get(id)?.prefs.reminders || []).filter(row => row.id !== old.id)
+    editPrefs({ reminders: item ? [item, ...rows] : rows })
+    if (!agenda) setNotice({ text: item ? '提醒已保存' : '已取消提醒', agenda: 'reminders' })
+  }
+  function remind(item: Message) {
+    setMenu(undefined)
+    if (!alarm && (prefs.reminders?.length || 0) >= 200)
+      return setNotice({ text: '已有 200 条提醒，请先完成部分提醒', agenda: 'reminders' })
+    setReminding(alarm || {
+      id: localId(), messageId: item.id, internetId: item.internetId?.slice(0, 1000),
+      subject: item.subject.slice(0, 256), from: (item.from || item.email).slice(0, 128), at: 0,
+    })
+  }
+  async function handleJob(job: Job, clear = false) {
+    if (claiming.current) return
+    claiming.current = true
+    setHandling(true)
+    try {
+      const payload = { id: job.id }
+      if (!clear) {
+        const { draft } = await request<{ draft: Payload }>(box, 'outbox/cancel', payload)
+        const current = store.get(id)
+        if (!current) return
+        // A cancelled letter remains recoverable until the draft has actually been saved.
+        const key = 'restored-' + job.id.slice(-110)
+        const restored = current.drafts.find(d => d.id === key) || restoreQueued(draft, key)
+        edit(saveDraft(current, restored))
+        await store.settle()
+        if (activeId.current === id) {
+          if (!writing && !busy) navigate({ writing: restored, selected: undefined })
+          if (agenda) dismissDialog(root.current?.querySelector<HTMLDialogElement>('.plan-panel[open]') ?? null, () => setAgenda(undefined))
+          setNotice({ text: job.status === 'pending' ? '已撤销发送，已存入草稿箱' : '已取回草稿' })
+        }
+      }
+      await request(box, 'outbox/dismiss', payload)
+      if (activeId.current === id) plans.change(job.id)
+    } catch (e) {
+      if (activeId.current === id) {
+        plans.refresh()
+        if (agenda) throw e
+        setNotice({ text: errorText(e), agenda: 'jobs' })
+      }
+    } finally {
+      claiming.current = false
+      setHandling(false)
+    }
+  }
+  async function sendDraft(at?: number) {
     if (!writing || busy) return
     setSendError(undefined)
     if (offline) {
@@ -445,6 +542,16 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
       return
     }
     try {
+      if (runtime.outbox && (at || prefs.undoSeconds)) {
+        const job = await web.send(writing, at ? { at } : { delay: prefs.undoSeconds! })
+        if (activeId.current !== id) return
+        plans.change(job.id, job)
+        navigate({ writing: undefined })
+        if (job.status !== 'pending') setNotice({ text: '请核对投递记录', agenda: 'jobs' })
+        else if (at) setNotice({ text: '已安排定时发送', agenda: 'jobs' })
+        else setNotice({ text: prefs.undoSeconds + ' 秒后发送', job })
+        return
+      }
       const result = await web.send(writing)
       void web.sync(false, true)
       navigate({ writing: undefined })
@@ -671,7 +778,9 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
   }, [])
   // Finish the previous action (especially Undo) before showing new mail.
   // Keep only IDs until display so a later privacy change takes effect.
-  const pauseAlerts = !!(notice || busy || failed || book || settings || folderPanel || tags || connection || purging)
+  const modalOpen = useModalOpen()
+  const pauseAlerts = !!(modalOpen || agenda || reminding || templates || letterTool || notice || busy ||
+    failed || book || settings || folderPanel || tags || connection || purging)
   useEffect(() => {
     if (!arrivals) return
     if (arrivals.account !== id || prefs.notifications === 'off') return setArrivals(undefined)
@@ -689,12 +798,33 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
     return () => document.removeEventListener('visibilitychange', show)
   }, [arrivals, id, pauseAlerts, prefs, box.messages])
 
+  const { alert: securityAlert, announce } = useSecurityAlerts(box, !!runtime.login && !!web.connected, !!settings)
+  useEffect(() => {
+    if (!pauseAlerts && !document.hidden && !arriving && !arrivals && !writing) {
+      const text = announce()
+      if (text) setNotice({ text, security: true })
+    }
+  }, [pauseAlerts, arriving, arrivals, writing, announce])
+
+  const announced = useRef(new Map<string, number>())
+  useEffect(() => {
+    if (pauseAlerts || document.hidden || arriving || writing || arrivals) return
+    const fresh = plans.due.filter(r => announced.current.get(id + '/' + r.id) !== r.at)
+    if (fresh.length) {
+      for (const r of fresh) announced.current.set(id + '/' + r.id, r.at)
+      setNotice({ text: fresh.length + ' 封邮件到提醒时间了', agenda: 'reminders' })
+    } else if (plans.activity) {
+      setNotice(plans.activity)
+      plans.clear()
+    }
+  }, [id, pauseAlerts, arriving, writing, arrivals, plans])
+
   // Only hold an actionable notice while it is being used. Its replacement
   // (for example "已撤销移动") always starts with a fresh two seconds.
-  const holdToast = !!(notice?.undo || notice?.resumeId || notice?.incoming) && (hoveredToast === notice || focusedToast === notice)
+  const holdToast = !!(notice?.agenda || notice?.security || notice?.undo || notice?.resumeId || notice?.incoming) && (hoveredToast === notice || focusedToast === notice)
   useEffect(() => {
     if (!notice || holdToast) return
-    const timer = setTimeout(() => setNotice(current => current === notice ? undefined : current), 2000)
+    const timer = setTimeout(() => setNotice(current => current === notice ? undefined : current), notice.job ? Math.max(0, notice.job.at - Date.now()) : 2000)
     return () => clearTimeout(timer)
   }, [notice, holdToast])
   // A horizontal phone dock has different geometry from the desktop rail.
@@ -819,9 +949,10 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
         }
         return
       }
-      if (!field && notice?.undo && !e.shiftKey && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      if (!field && (notice?.undo || notice?.job) && !e.shiftKey && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
-        undo()
+        if (notice.job) void handleJob(notice.job)
+        else undo()
         return
       }
       if (e.metaKey || e.ctrlKey || e.altKey || field) return
@@ -1036,6 +1167,11 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
               </button>
             )
           })}
+          <button className="ico nav-item nav-agenda" type="button" aria-label={agendaLabel}
+            aria-haspopup="dialog" data-tip={agendaLabel} data-due={plans.attention} onClick={() => openAgenda()}>
+            <CalendarClock /><span className="expanded">{agendaLabel}</span>
+            {plans.count > 0 && <span className="expanded total">{plans.count}</span>}
+          </button>
           <div key={id} className="tag-section expanded" inert={split}>
             {directoryGroups(false)}
           </div>
@@ -1049,7 +1185,7 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           />
           <Icon label="通讯录" icon={BookUser} className="contacts-button" aria-haspopup="dialog"
             onClick={() => { setMenu(undefined); setBook({}) }} />
-          <Icon label="设置" icon={Settings2} className="preferences" onClick={() => setSettings(true)} />
+          <Icon label="设置" icon={Settings2} className="preferences" data-alert={securityAlert ? 'unread' : undefined} onClick={() => setSettings(true)} />
         </div>
         <button
           className="account ico"
@@ -1286,11 +1422,12 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
                     ? '正在保存…'
                     : box.drafts.some((d) => d.id === writing.id)
                       ? '草稿已保存'
-                      : '尚未编辑'
+                      : ''
               }
               onBack={back}
               onChange={changeDraft}
               onDiscard={() => discardDraft(writing)}
+              onTemplates={() => setTemplates(true)}
               onSend={sendDraft}
               sendError={sendError}
               busy={busy}
@@ -1392,6 +1529,9 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
                   </button>
                 )
               })}
+              <button onClick={() => openAgenda()} aria-haspopup="dialog">
+                <CalendarClock /><span>{agendaLabel}</span>{plans.count > 0 && <b className="tally">{plans.count}</b>}
+              </button>
               {directoryGroups(true)}
             </>
           ) : (
@@ -1405,6 +1545,15 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
                 >
                   <Mail />
                   标为未读
+                </button>
+                <button onClick={() => remind(message)}><BellRing /><span>{alarm ? '调整提醒' : '稍后提醒'}</span></button>
+                {box.remote && !message.localSent && (
+                  <button onClick={() => { setMenu(undefined); setLetterTool('source') }}>
+                    <FileCode2 /><span>查看原始邮件</span>
+                  </button>
+                )}
+                <button disabled={message.loaded === false} onClick={() => { setMenu(undefined); setLetterTool('print') }}>
+                  <Printer /><span>打印邮件</span>
                 </button>
                 {emailAddress.test(message.email) && message.email.toLowerCase() !== box.email.toLowerCase() && (
                   <button onClick={() => {
@@ -1479,9 +1628,24 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           changeDraft({ ...writing, to: [writing.to.trim(), email].filter(Boolean).join(', '), date: Date.now() })
         }}
       />}
+      {letterTool && message && <LetterTools key={id + message.id} kind={letterTool} message={message}
+        box={box} close={() => setLetterTool(undefined)} />}
+      {templates && writing && <Templates box={box} draft={writing} close={() => setTemplates(false)}
+        save={templates => editPrefs({ templates })} insert={item => changeDraft(insertTemplate(writing, item))} />}
+      {agenda && <Agenda section={agenda} agenda={plans} box={box} select={setAgenda} close={() => setAgenda(undefined)}
+        act={handleJob} busy={handling || busy} updateReminder={setReminder}
+        open={item => {
+          navigate({ ...start, view: item.folder, searchScope: undefined, selected: item.id, writing: undefined })
+          if (item.loaded === false && !offline) void web.read(item)
+          else if (item.unread && !offline) void web.flag(item, 'unread', false)
+        }}/>}
+      {reminding && <Remind item={reminding} close={() => setReminding(undefined)}
+        save={item => setReminder(reminding, item)} />}
       {settings && (
         <Settings
           key={box.id}
+          applyExistingRule={web.applyExistingRule}
+          openSecurity={settings === 'security'}
           managed={!!runtime.login}
           beforeChange={async () => {
             try { await store.settle() }
@@ -1561,15 +1725,9 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
           onClose={closeConnection}
           onConnect={async (config, password) => {
             await store.settle()
-            const next = await signIn('update', { config, password }, boxes, connection.account)
-            await store.install(next)
-            sessionEvents?.postMessage({ account: next.id })
-            closeConnection()
-            setSendError(undefined)
-            navigate({ selected: undefined })
-            void web.sync(false, true)
-            setNotice({ text: '邮箱连接已更新' })
+            await finishConnection(await signIn('update', { config, password }, boxes, connection.account))
           }}
+          onVerified={finishConnection}
         />
       ))}
       {folderPanel && <FolderEditor box={box} close={closeFolders} apply={applyFolder} />}
@@ -1606,8 +1764,19 @@ function Aeris({ initial, arriving, onEmpty, onRelogin }: {
             onFocus={() => setFocusedToast(toast)}
             onBlur={() => setFocusedToast(undefined)}
           >
-            {toast.incoming ? <Mail size={16} aria-hidden /> : <CheckCircle2 size={16} aria-hidden />}
-            <span>{toast.text}</span>
+            {toast.security ? <ShieldAlert size={16} aria-hidden /> : toast.incoming ? <Mail size={16} aria-hidden /> : <CheckCircle2 size={16} aria-hidden />}
+            {toast.job ? <UndoLabel key={toast.job.id} until={toast.job.at} /> : <span>{toast.text}</span>}
+            {toast.agenda && <button type="button" onClick={() => {
+              setNotice(undefined)
+              openAgenda(toast.agenda)
+            }}>查看</button>}
+            {toast.job && <button type="button" disabled={handling} onClick={() => void handleJob(toast.job!)}>
+              {handling ? '正在撤销' : '撤销发送'}
+            </button>}
+            {toast.security && <button type="button" onClick={() => {
+              setNotice(undefined)
+              setSettings('security')
+            }}>查看</button>}
             {toast.incoming && !writing && !batch.active && (
               <button disabled={busy} onClick={() => {
                 const item = toast.incoming?.length === 1
@@ -1692,4 +1861,9 @@ async function boot() {
     app.render(<StartupError rain={rain} retry={boot} />)
   }
 }
-boot()
+if (/^\/admin\/?$/.test(location.pathname)) {
+  document.title = preview ? 'Aeris 站点管理 · 本地模拟' : 'Aeris 站点管理'
+  void import('./admin/Admin').then(({ Admin }) => app.render(<Admin />)).catch(() => {
+    app.render(<main className="mail" style={{ padding: 36 }}>管理界面载入失败，请刷新重试。</main>)
+  })
+} else void boot()

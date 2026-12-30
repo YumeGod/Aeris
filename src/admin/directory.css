@@ -1,0 +1,199 @@
+.adm .adm-directory-tools {
+  flex-wrap: nowrap;
+}
+.adm-directory-tools .adm-search {
+  flex: 1;
+  max-width: 420px;
+}
+.adm .adm-directory-toggle {
+  height: 41px;
+  padding: 0 15px;
+  border-radius: 23px;
+  gap: 8px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 520;
+}
+.adm .adm-directory-toggle:is(:hover, [aria-expanded='true']) {
+  color: var(--focus);
+}
+.adm .adm-directory-filters {
+  justify-content: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding-block: 6px 15px;
+}
+.adm .adm-tools.adm-directory-filters .glass-select {
+  margin-right: 0;
+}
+
+.adm-directory-filters .adm-commands button:disabled {
+  visibility: hidden;
+}
+.adm-directory {
+  container: directory / inline-size;
+  --avatar: 36px;
+  --indent: 12px;
+}
+.adm .adm-directory-row {
+  display: grid;
+  grid-template-columns: var(--avatar) minmax(0, 1fr) minmax(123px, 23%) 66px 16px;
+  gap: var(--indent);
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  min-height: 68px;
+  padding: 10px var(--indent);
+  border-radius: 20px;
+  color: var(--adm-quiet);
+  font-size: 13px;
+}
+.adm .adm-directory-row .face {
+  width: var(--avatar);
+  height: var(--avatar);
+  font-size: 14px;
+}
+.adm-directory-name :is(strong, bdi) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.55;
+}
+.adm-directory-name strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+.adm-directory-name bdi {
+  font-size: 12px;
+  color: var(--sub);
+}
+.adm-directory-row[aria-expanded='true'] .adm-directory-name :is(strong, bdi) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.adm-directory-row > .adm-status {
+  justify-self: end;
+  white-space: nowrap;
+}
+.adm-directory-row > .adm-status::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 100%;
+  background: currentColor;
+}
+:is(.adm-directory-row, .adm-directory-toggle) > .lucide-chevron-down {
+  transition:
+    transform var(--smooth) var(--spring),
+    color var(--quick);
+}
+:is(.adm-directory-row, .adm-directory-toggle)[aria-expanded='true'] > .lucide-chevron-down {
+  transform: rotate(180deg);
+  color: var(--focus);
+}
+.adm-directory-quota {
+  display: block;
+  font-size: 12px;
+}
+.adm-directory-quota > span {
+  display: block;
+  width: min(142px, 100%);
+  height: 4px;
+  border-radius: 8px;
+  margin-top: 6px;
+  background: var(--muted);
+}
+.adm-directory-quota i {
+  display: block;
+  height: 100%;
+  background: var(--adm-domain);
+  border-radius: inherit;
+  transition: width var(--glide) var(--spring);
+}
+.adm-directory-quota i[data-warning='true'] {
+  background: var(--adm-bad);
+}
+
+.adm-directory > .adm-fold:not(:last-child) {
+  border-bottom: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
+}
+.adm-directory-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+  padding: 4px var(--indent) 13px calc(var(--avatar) + 2 * var(--indent));
+}
+.adm-directory-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 18px;
+  color: var(--adm-quiet);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.adm-directory-facts b {
+  font-weight: 510;
+  color: var(--text);
+}
+.adm-directory-mobile {
+  display: none;
+}
+.mail.adm.adm-optical .adm-directory .adm-commands button:hover {
+  background: transparent;
+}
+
+@container directory (max-width: 525px) {
+  .adm .adm-directory-row {
+    grid-template-columns: var(--avatar) minmax(0, 1fr) auto 16px;
+    gap: 8px;
+    padding-inline: 6px;
+  }
+  .adm-directory-summary {
+    display: none;
+  }
+  .adm-directory-mobile {
+    display: inline;
+  }
+  .adm-directory-detail {
+    padding-inline: 6px;
+  }
+  .adm-directory-detail .adm-commands {
+    margin-left: auto;
+  }
+}
+@container directory (max-width: 340px) {
+  .adm .adm-directory-row {
+    --avatar: 30px;
+    padding-inline: 2px;
+    gap: 6px;
+  }
+  .adm-directory-row .adm-status {
+    font-size: 12px;
+  }
+}
+@media (max-width: 540px) {
+  .adm .adm-directory-tools {
+    gap: 8px;
+  }
+  .adm .adm-directory-toggle {
+    padding: 0 11px;
+    gap: 5px;
+  }
+  .adm .adm-directory-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    gap: 5px;
+  }
+  .mail.adm .adm-directory-filters .glass-select {
+    min-width: 0;
+    width: 100%;
+    font-size: 12px;
+    padding-inline: 10px;
+  }
+  .adm .adm-directory-tools .adm-primary {
+    min-width: 0;
+  }
+}

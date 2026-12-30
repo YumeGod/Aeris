@@ -201,7 +201,7 @@ export function useReversal(ref: RefObject<HTMLElement | null>, open: boolean, p
     if (!curve) return
     // Give the chevron, inset and content the same braking interval.
     const trigger = node.id ? node.parentElement?.querySelector('[aria-controls="' + CSS.escape(node.id) + '"]') : null
-    const arrow = trigger?.querySelector('.lucide-chevron-down')
+    const arrow = trigger?.querySelector('.lucide-chevron-down, .lucide-chevron-up')
     const inner = node.querySelector(':scope > .routing-inner > .routing')
     for (const effect of [...transitions, ...(arrow?.getAnimations() ?? []), ...(inner?.getAnimations() ?? [])]) {
       if ('transitionProperty' in effect && ['opacity', 'transform', 'rotate'].includes(String(effect.transitionProperty)))

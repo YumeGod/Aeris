@@ -1,7 +1,7 @@
 varying vec2 uv;
 uniform vec2 photoRatio;
 uniform sampler2D wallpaper,scenery,waterLight,rainVeil,eveningTide;
-uniform vec4 shell,searchBox,composeBox,sendBox;
+uniform vec4 shell,searchBox,composeBox,sendBox,insertBox;
 uniform vec4 maildropFixed,maildropCursor,maildropShape,maildropLight;
 uniform vec4 maildropLast,maildropLastLight;
 uniform vec4 rowFlow,lastFlow,fieldFlow;
@@ -749,6 +749,7 @@ void main(){
        c=controlDrops(p,c,fieldFlow,fieldPhase,coating);
      }
      c=buttonLens(p,c,sendBox,22.,actionLevel,1.);
+     c=buttonLens(p,c,insertBox,25.,.58,.73);
      if(detailLight.y>.001){
        float inset=min(p.y-detailLight.z,detailLight.w-p.y);
        c=buttonLens(p,c,detailBox,detailLight.x,.70,detailLight.y*smoothstep(0.,5.,inset));

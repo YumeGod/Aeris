@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, LockKeyhole, X } from 'lucide-react'
 import { PasswordEye } from './PasswordEye'
-import { runtime } from './persistence'
+import { runtime, FactorRequired } from './persistence'
 import { preview } from './preview'
 import { Icon } from './Controls'
+import { FactorChallenge } from './FactorChallenge'
 import { GlassSelect } from './GlassSelect'
 import { useDialog } from './dialog'
 import { StepHeader, StepAction, StepFeedback } from './LoginStep'
@@ -17,6 +18,7 @@ interface ConnectProps {
   changeStep?: ChangeStep
   account?: Mailbox
   repairEmail?: string
+  onVerified: (box:Mailbox)=>void | Promise<void>
   onConnect: (config: ConnectionConfig, password: string) => Promise<void>
   onClose: () => void
 }
@@ -43,7 +45,7 @@ function domainOf(email: string) {
   return email.trim().split('@')[1]?.toLowerCase() ?? ''
 }
 
-export function Connect({ account, repairEmail, onConnect, onClose, changeStep }: ConnectProps) {
+export function Connect({ account, repairEmail, onConnect, onVerified, onClose, changeStep }: ConnectProps) {
   const form = useRef<HTMLFormElement>(null)
   const panel = useRef<HTMLDialogElement>(null)
   const secret = useRef<HTMLInputElement>(null)
@@ -59,6 +61,7 @@ export function Connect({ account, repairEmail, onConnect, onClose, changeStep }
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<Problem>()
+  const [factor, setFactor] = useState<FactorRequired>()
   const domain = domainOf(email)
   const known = runtime.login?.presets[domain]
   const servers = manual ?? saved ?? known ?? { imapHost: '', smtpHost: '', smtpPort: 465 }
@@ -86,6 +89,7 @@ export function Connect({ account, repairEmail, onConnect, onClose, changeStep }
 
   function close() {
     if (busy) return
+    factor?.cancel()
     if (!changeStep && secret.current) secret.current.value = ''
     onClose()
   }
@@ -152,6 +156,14 @@ export function Connect({ account, repairEmail, onConnect, onClose, changeStep }
       }, loginPassword)
       if (secret.current) secret.current.value = ''
     } catch (error) {
+      if (error instanceof FactorRequired) {
+        if (secret.current) secret.current.value = ''
+        if (loginSecret.current) loginSecret.current.value = ''
+        setBusy(false)
+        if (changeStep) changeStep('expand', () => setFactor(error))
+        else setFactor(error)
+        return
+      }
       setProblem({
         message:
           error instanceof Error && error.message && !error.message.includes(password)
@@ -170,7 +182,9 @@ export function Connect({ account, repairEmail, onConnect, onClose, changeStep }
     return <StepFeedback inline message={problem?.field === field ? problem?.message : undefined}/>
   }
 
-  const fields = (
+  const fields = factor ? (
+    <FactorChallenge challenge={factor} enter={onVerified} back={onClose} onBusy={setBusy}/>
+  ) : (
       <form
         ref={form}
         aria-label={title}
@@ -362,8 +376,9 @@ export function Connect({ account, repairEmail, onConnect, onClose, changeStep }
     <dialog
       ref={panel}
       className="aeris-panel liquid-surface aeris-connect"
-      aria-labelledby="connect-title"
-      aria-describedby="connect-policy"
+      aria-label={factor ? '双重验证' : undefined}
+      aria-labelledby={factor ? undefined : 'connect-title'}
+      aria-describedby={factor ? undefined : 'connect-policy'}
       onCancel={(event) => {
         event.preventDefault()
         close()
@@ -373,7 +388,7 @@ export function Connect({ account, repairEmail, onConnect, onClose, changeStep }
       }}
       onKeyDown={(event) => event.stopPropagation()}
     >
-      {fields}
+      {factor ? <div className="login-inner"><div className="login-detail">{fields}</div></div> : fields}
     </dialog>
   )
 }

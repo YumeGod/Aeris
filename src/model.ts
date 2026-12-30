@@ -29,7 +29,26 @@ export interface Contact {
   email: string
   note?: string
 }
+export interface LetterTemplate {
+  id: string
+  name: string
+  subject: string
+  body: string
+  html?: string
+}
+export interface Reminder {
+  id: string
+  messageId: string
+  internetId?: string
+  subject: string
+  from: string
+  at: number
+}
 export interface Preferences {
+  undoSeconds?: number
+  templates?: LetterTemplate[]
+  reminders?: Reminder[]
+  rules?: import('./mailRules').MailRule[]
   signature?: string
   signatureReplies?: boolean
   notifications?: 'off' | 'inbox' | 'desktop'
@@ -86,6 +105,7 @@ export interface Message {
   searchOnly?: boolean // outside the current synced window
   hasFiles?: boolean
   internetId?: string
+  references?: string[]
   replyTo?: string
   localSent?: boolean
   id: string

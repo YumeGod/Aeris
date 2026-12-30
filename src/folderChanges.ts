@@ -21,6 +21,14 @@ export function remapItem<T extends Pick<Message, 'id' | 'previousFolder'>>(item
 export function changedFolders(box: Mailbox, result: FolderResult, change?: FolderChange): Mailbox {
   const next = { ...box, folders: result.folders }
   if (!change) return next
+  if (change.to && box.prefs?.rules?.some(rule => rule.folder === change.from)) {
+    const rules = box.prefs.rules.map(rule => rule.folder === change.from ? { ...rule, folder: change.to } : rule)
+    next.prefs = { ...box.prefs, rules }
+  }
+  if (change.to && box.prefs?.reminders?.some(row => row.messageId.startsWith(change.from + ':'))) {
+    const reminders = box.prefs.reminders.map(row => ({ ...row, messageId: movedKey(row.messageId, change)! }))
+    next.prefs = { ...next.prefs, reminders }
+  }
   next.messages = []
   for (const m of box.messages) {
     const updated = remapItem(m, change)

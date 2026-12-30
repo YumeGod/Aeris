@@ -1,32 +1,41 @@
-import { useDisclosure } from './transitions'
+import { motion } from './motion'
+import { useDeparture, useDisclosure } from './transitions'
 import {
   useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type FormEvent, type KeyboardEvent, type ReactNode,
 } from 'react'
 import {
-  Check, ChevronDown, Copy, Download, LoaderCircle, Monitor, RefreshCw, Smartphone,
+  BellRing, Check, ChevronDown, Copy, Database, Download, KeyRound, LoaderCircle, LogIn, Monitor,
+  RefreshCw, ShieldCheck, Smartphone, UserRound, type LucideIcon,
 } from 'lucide-react'
 import type { Mailbox } from './model'
 import { PasswordEye } from './PasswordEye'
 import { PasswordSettings } from './PasswordSettings'
-import { vaultUsage } from './persistence'
+import { FactorPanel, FactorInput, type FactorStatus, type FactorResult } from './FactorPanel'
+import { Quota } from './Quota'
+import { Migration } from './Migration'
+import { SecurityFeed, type SecurityAlert } from './SecurityAlerts'
+import { runtime, vaultUsage } from './persistence'
 import { MailError, request } from './remote'
 import './accountSettings.css'
 
 type Session = { label: string; createdAt: number }
 type Device = Session & { id: string; current: boolean; lastActiveAt: number }
 type Access = {
+  factor: FactorStatus
+  alerts: SecurityAlert[]
   devices: Device[]
   history: Session[]
   recovery: boolean
   hasRecovery: boolean
   oauthVerified: boolean
 }
-type Section = 'name' | 'password' | 'devices' | 'recovery' | 'data'
-type Action = 'rename' | 'password' | 'recover' | 'revoke' | 'export' | 'remove'
+type Section = 'factor' | 'migration' | 'alerts' | 'name' | 'password' | 'devices' | 'recovery' | 'data'
+type Action = 'alerts' | 'rename' | 'password' | 'recover' | 'revoke' | 'export' | 'remove'
 export type AccountConfirmation = { title: string; detail: ReactNode; action: string; run: () => void }
 
 type Props = {
+  openSecurity?: boolean
   account: Mailbox
   active: boolean
   disabled: boolean
@@ -54,9 +63,9 @@ async function exportAccount(account: Mailbox) {
   window.setTimeout(() => URL.revokeObjectURL(link.href), 30_000)
 }
 
-type Controls<T extends string = Section> = { section?: T; disabled: boolean; toggle: (section: T) => void }
-export function Row<T extends string>({ controls, name, label, detail, children }: {
-  controls: Controls<T>; name: T; label: string; detail?: ReactNode; children: ReactNode
+export type Controls<T extends string = Section> = { section?: T; disabled: boolean; toggle: (section: T) => void }
+export function Row<T extends string>({ controls, name, icon: Glyph, label, detail, children }: {
+  controls: Controls<T>; name: T; icon: LucideIcon; label: string; detail?: ReactNode; children: ReactNode
 }) {
   const id = useId()
   const open = controls.section === name
@@ -79,7 +88,7 @@ export function Row<T extends string>({ controls, name, label, detail, children 
     <button type="button" className="pref-link pref-edit-connection pref-password-toggle" ref={trigger}
       aria-expanded={open} aria-controls={id} aria-label={label} aria-describedby={id + 'detail'} disabled={controls.disabled}
       onClick={() => controls.toggle(name)} onKeyDown={cancel}>
-      {label}
+      <Glyph aria-hidden />{label}
       <span aria-live="polite"><bdi id={id + 'detail'}>{detail}</bdi><ChevronDown aria-hidden/></span>
     </button>
     <div ref={disclosure} id={id} className="pref-password pref-advanced" inert={!open} aria-hidden={!open} onKeyDown={cancel}>
@@ -90,11 +99,12 @@ export function Row<T extends string>({ controls, name, label, detail, children 
   </>
 }
 
-function Verify({ account, disabled, onSubmit, button, destructive, busy, onCancel, onInput }: {
-  account: Mailbox; disabled: boolean; onSubmit: (password: string) => void
+function Verify({ factor, account, disabled, onSubmit, button, destructive, busy, onCancel, onInput }: {
+  factor?: boolean; account: Mailbox; disabled: boolean; onSubmit: (password: string, code?: string) => void
   button: string; destructive?: boolean; busy: boolean; onCancel: () => void; onInput: () => void
 }) {
   const id = useId()
+  const [code, setCode] = useState('')
   const [visible, setVisible] = useState(false)
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -102,7 +112,7 @@ function Verify({ account, disabled, onSubmit, button, destructive, busy, onCanc
     const password = String(new FormData(e.currentTarget).get('currentPassword') ?? '')
     if (!password) return
     setVisible(false)
-    onSubmit(password)
+    onSubmit(password, factor ? code.trim() : undefined)
   }
   return <form className="pref-auth-form" onSubmit={submit} method="post" aria-label={button} onInput={onInput}>
     <input type="hidden" name="username" value={account.email} autoComplete="username"/>
@@ -113,6 +123,7 @@ function Verify({ account, disabled, onSubmit, button, destructive, busy, onCanc
         disabled={disabled} autoCapitalize="none" autoCorrect="off" placeholder="输入当前密码"/>
       <PasswordEye label="当前密码" visible={visible} disabled={disabled} onToggle={() => setVisible(!visible)} />
     </div>
+    {factor && <FactorInput value={code} onChange={setCode} disabled={disabled}/>}
     <div className="aeris-panel-actions">
       <button type="button" disabled={disabled} onClick={onCancel}>取消</button>
       <button type="submit" className={destructive ? 'panel-danger' : 'panel-primary'} disabled={disabled}>
@@ -200,10 +211,22 @@ function Devices({ access, disabled, loading, refresh, revoke }: {
 }
 
 export function AccountSettings({
-  account, active, disabled, beforeChange, onBusy, onRelogin, onRemoved, onRename, confirm,
+  account, active, disabled, openSecurity, beforeChange, onBusy, onRelogin, onRemoved, onRename, confirm,
 }: Props) {
   const id = useId()
-  const [section, setSection] = useState<Section>()
+  const [section, setSection] = useState<Section | undefined>(openSecurity ? 'alerts' : undefined)
+  const showFactor = useDeparture(section === 'factor' || undefined, account.id, motion.smooth)
+  const showMigration = useDeparture(section === 'migration' || undefined, account.id, motion.smooth)
+  const [instance, setInstance] = useState({ factor: 0, migration: 0 })
+  const protecting = useRef(false)
+  const revealAlert = useRef<HTMLDivElement>(null)
+  const initialReveal = useRef(openSecurity)
+  useLayoutEffect(() => {
+    if (initialReveal.current && revealAlert.current) {
+      initialReveal.current = false
+      revealAlert.current.scrollIntoView({ block: 'nearest' })
+    }
+  })
   const [access, setAccess] = useState<Access>()
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -270,8 +293,9 @@ export function AccountSettings({
       close()
       if (section === next) return
       setName(account.name)
+      if (next === 'factor' || next === 'migration') setInstance(n => ({ ...n, [next]: n[next] + 1 }))
       setSection(next)
-      if ((next === 'devices' || next === 'recovery') && !loading) void refresh()
+      if (['devices', 'recovery', 'alerts', 'migration', 'factor'].includes(next) && !loading) void refresh()
     },
   }
   async function run(action: Action, job: () => Promise<void>) {
@@ -331,7 +355,7 @@ export function AccountSettings({
       action: '确认更换', run: create,
     })
   }
-  function remove(currentPassword: string) {
+  function remove(currentPassword: string, code?: string) {
     if (section !== 'data' || !removing) return
     confirm({
       title: removal + '？',
@@ -339,7 +363,7 @@ export function AccountSettings({
       action: '确认移除',
       run: () => void run('remove', async () => {
         await beforeChange()
-        const result = await request<{ removed: true }>(account, 'account/remove', { currentPassword })
+        const result = await request<{ removed: true }>(account, 'account/remove', { currentPassword, code })
         if (!result.removed) throw new Error('未能确认移除结果，请重新登录检查。')
         onRemoved()
       }),
@@ -350,11 +374,12 @@ export function AccountSettings({
   const status = loadError && <p className="pref-error" role="alert">{loadError}</p>
   const size = usage.bytes < 1024 ** 2 ? Math.ceil(usage.bytes / 1024) + ' KiB' : (usage.bytes / 1024 ** 2).toFixed(1) + ' MiB'
   const quota = size + ' / ' + (usage.limit / 1024 ** 2) + ' MiB'
+  const unread = access?.alerts.filter(row => !row.read).length
   const recoveryState = !access ? loading ? '正在检查' : '待检查' :
     access.recovery ? access.hasRecovery ? '已设置密钥' : '未设置密钥' : '联系管理员'
 
   return <>
-    <Row controls={controls} name="name" label="发件人名称" detail={notice === 'rename' ? '名称已保存' : account.name}>
+    <Row controls={controls} icon={UserRound} name="name" label="发件人名称" detail={notice === 'rename' ? '名称已保存' : account.name}>
       <form className="pref-auth-form" onSubmit={rename}>
         <p>通过此账户发送邮件时，收件人会看到这个名称。</p>
         <div className="credential">
@@ -372,6 +397,19 @@ export function AccountSettings({
         </div>
       </form>
     </Row>
+    <div className="pref-rule" />
+    <Row controls={controls} icon={BellRing} name="alerts" label="安全提醒" detail={!access ? loadError ? '待检查' : '正在检查' :
+      unread ? <span className="security-badge">{unread} 条未读</span> : '暂无未读'}>
+      {status}
+      {access && <div ref={revealAlert}>
+        <SecurityFeed alerts={access.alerts} disabled={disabled || loading} seen={() => void run('alerts', async () => {
+          const seen = access.alerts.filter(a => !a.read).map(a => a.id)
+          const { alerts } = await request<{alerts: SecurityAlert[]}>(account, 'account/alerts', { seen })
+          setAccess(last => last && { ...last, alerts })
+        })}/>
+      </div>}
+      {section === 'alerts' && errorMessage}
+    </Row>
     <PasswordSettings account={account} disabled={disabled || (!!account.remote?.provider && !access && loading)}
       saving={pending === 'password'} beforeChange={beforeChange}
       open={section === 'password'} onToggle={() => controls.toggle('password')} onRelogin={onRelogin}
@@ -383,7 +421,25 @@ export function AccountSettings({
         setAccess(previous => previous && { ...previous, oauthVerified: false, hasRecovery: false })
         void refresh()
       }}/>
-    <Row controls={controls} name="recovery" label="账户恢复" detail={recoveryState}>
+    <Row controls={controls} icon={ShieldCheck} name="factor" label="双重验证" detail={!access ? loadError ? '待检查' : '正在检查' :
+      access.factor.enabled ? '已开启 · 剩余 ' + access.factor.remaining + ' 组备用码' : '未开启'}>
+      {status}
+      {showFactor && access && <FactorPanel key={instance.factor} status={access.factor} domain={domain} onClose={close}
+        onBusy={value => onBusy(value || protecting.current)}
+        onProtect={value => { protecting.current = value; onBusy(value) }}
+        onChange={factor => setAccess(last => last && { ...last, factor })}
+        run={async (op, data) => {
+          if (op !== 'begin') await beforeChange()
+          return request<FactorResult>(account, 'account/factor-' + op, data)
+        }}/>}
+    </Row>
+    {!domain && account.remote && !account.remote.provider && runtime.providers.length > 0 &&
+      <Row controls={controls} icon={LogIn} name="migration" label="登录方式" detail="IMAP / SMTP">
+        {status}
+        {showMigration && access && <Migration key={instance.migration} account={account} factor={access.factor.enabled}
+          disabled={disabled} beforeChange={beforeChange} onBusy={onBusy} onRelogin={onRelogin} onCancel={close}/>}
+      </Row>}
+    <Row controls={controls} icon={KeyRound} name="recovery" label="账户恢复" detail={recoveryState}>
       {key ? <RecoveryKey value={key} onDone={() => { setKey(''); onBusy(false); close() }}/> :
         loadError ? <>
           {status}
@@ -397,19 +453,21 @@ export function AccountSettings({
             {section === 'recovery' && errorMessage}
           </>}
     </Row>
-    <Row controls={controls} name="devices" label="登录设备" detail={notice === 'revoke' ? '已下线' : access && access.devices.length + ' 台'}>
+    <Row controls={controls} icon={Monitor} name="devices" label="登录设备" detail={notice === 'revoke' ? '已下线' : access && access.devices.length + ' 台'}>
       {status}
       <Devices access={access} disabled={disabled} loading={loading} refresh={refresh} revoke={revoke}/>
       {section === 'devices' && errorMessage}
     </Row>
-    <Row controls={controls} name="data" label="账户资料" detail={quota}>
+    <div className="pref-rule" />
+    <Quota box={account} active={active} disabled={disabled}/>
+    <Row controls={controls} icon={Database} name="data" label="本站资料" detail={quota}>
       <div className="pref-storage" role="meter" aria-label="本站资料用量" aria-valuenow={Math.min(usage.limit, usage.bytes)}
         aria-valuemin={0} aria-valuemax={usage.limit} aria-valuetext={quota}>
         <span style={{ width: Math.min(100, 100 * usage.bytes / usage.limit) + '%' }}/>
       </div>
       {removing ? <>
         <p>移除后将永久删除此账户的本站资料。原邮箱和其中的邮件会保留。请输入当前密码以继续。</p>
-        <Verify account={account} disabled={disabled} onSubmit={remove} onCancel={() => { setRemoving(false); setError('') }}
+        <Verify account={account} factor={access?.factor.enabled} disabled={disabled || !access} onSubmit={remove} onCancel={() => { setRemoving(false); setError('') }}
           onInput={() => setError('')} button={removal} destructive busy={pending === 'remove'}/>
       </> : <>
         <p>导出的 JSON 包含本站保存的草稿、附件、通讯录、标签和个人设置，不含邮箱密码。文件未加密，请妥善保管。</p>

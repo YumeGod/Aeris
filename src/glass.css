@@ -36,23 +36,24 @@
   text-align: left;
 }
 .mail[data-night='true'] {
-  --title: #f5faff;
-  --text: #e4eeff;
-  --sub: #c2d3ea;
-  --soft: #cadbf3;
-  --hover: #eef5ff17;
-  --accent: #97ceff;
-  --focus: #b9daff;
-  --paper: #253857f2;
-  --border: #eaf4ff4a;
+  --title: #f1f6fd;
+  --text: #dce6f2;
+  --sub: #b4c5d9;
+  --soft: #a9bcd1;
+  --hover: #c4dfff16;
+  --accent: #79bfff;
+  --focus: #9ed6ff;
+  --gold: #ffda8b;
+  --paper: #172536f2;
+  --border: #d6e9ff38;
   color-scheme: dark;
-  background: linear-gradient(145deg, #13233b, #243e6d 56%, #242844);
+  background: linear-gradient(145deg, #111b29, #2b4057 56%, #1d2d40);
 }
 .mail[data-neutral='true'] {
   background: #c4cbda;
 }
 .mail[data-neutral='true'][data-night='true'] {
-  background: #293342;
+  background: #212d3d;
 }
 .mail .glass-canvas {
   position: absolute;
@@ -144,7 +145,7 @@
   stroke-width: 2;
 }
 .mail .ico.golden {
-  color: #e6991e;
+  color: var(--gold, #e6991e);
 }
 .ico.golden svg {
   fill: #ffbe45;
@@ -738,12 +739,6 @@
     transition: none !important;
     animation: none !important;
   }
-}
-.mail[data-finish='liquid'] {
-  --sub: #293e5e;
-  --soft: #293f65;
-  --title: #102345;
-  --text: #14294a;
 }
 [data-finish='liquid'].optical .reading .attachment {
   backdrop-filter: none;

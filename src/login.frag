@@ -35,7 +35,7 @@ vec3 inside(vec3 c, vec2 rel, float amount) {
   day=mix(day,vec3(.90,.973,1.),.105-.035*rel.y-.028*rel.x);
   float lum=dot(day,vec3(.24,.65,.11));
   day+=max(0.,.725-lum)*.65;
-  vec3 dark=mix(c,vec3(.025,.061,.139),.13);
+  vec3 dark=mix(c,vec3(.068,.112,.177),.22);
   return mix(c,mix(day,dark,night),amount);
 }
 

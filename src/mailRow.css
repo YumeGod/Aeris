@@ -8,7 +8,7 @@
   left: calc(var(--status-x) - 7px);
   top: calc(50% - 7px);
   pointer-events: none;
-  color: #c17d1b;
+  color: var(--gold, #c17d1b);
   fill: #ffc15d;
   stroke-width: 1.65;
   opacity: 0;
@@ -19,9 +19,6 @@
     scale var(--smooth) var(--spring),
     rotate var(--smooth) var(--spring),
     opacity var(--quick);
-}
-.mail[data-night='true'] .row .row-star {
-  color: #ffda8b;
 }
 .mail .row[data-starred] .row-star {
   opacity: 1;

@@ -210,7 +210,19 @@
   background: #c4cbda;
 }
 .pref-swatch[data-background='plain'][data-night='true'] {
-  background: #293342;
+  background: #212d3d;
+}
+/* Expose small details that disappear when a whole landscape is
+   compressed into a thumbnail. Text and selection marks sit outside. */
+.pref-swatch[data-night='true']:not([data-background='wallpaper'], [data-background='plain']) {
+  filter: brightness(1.32);
+  box-shadow: inset 0 0 0 1px #d7efff14;
+}
+.pref-swatch[data-background='wallpaper'][data-night='true'] {
+  background: #132336;
+}
+.pref-swatch[data-night='true'] img {
+  opacity: .58;
 }
 .pref-swatch img {
   position: absolute;

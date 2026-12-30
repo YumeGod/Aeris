@@ -21,12 +21,6 @@ button,
 nav {
   user-select: none;
 }
-.mail[data-finish='liquid'][data-night='true'] {
-  --sub: #d6e5f9;
-  --soft: #d6e7ff;
-  --title: #fff;
-  --text: #f6f9ff;
-}
 .mail {
   --muted: color-mix(in srgb, var(--sub) 15%, transparent);
   --popup: color-mix(in srgb, var(--paper) 89%, transparent);
@@ -329,6 +323,9 @@ nav {
 }
 .mail:not(.optical)[data-background='wallpaper'] {
   background: var(--photo) center/cover;
+}
+.mail:not(.optical)[data-night='true'][data-background='wallpaper'] {
+  background: linear-gradient(#081222bb, #081222bb), var(--photo) center/cover;
 }
 .mail:not(.optical):not(.joined) :is(.base, .tools, .focus, .quick) {
   backdrop-filter: blur(max(0px, var(--frost))) saturate(115%);

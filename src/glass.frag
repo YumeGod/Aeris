@@ -85,7 +85,7 @@ vec3 atmosphere(vec2 p,vec2 uv){
     if(night>.001){
       vec3 distant=skyPhoto(st,5.7,margin);
       float crest=max(0.,dot(color-distant,vec3(.42,.43,.15)));
-      result+=night*vec3(.67,.81,1.)*min(.18,.85*crest);
+      result+=night*(1.-.45*face)*vec3(.67,.81,1.)*min(.18,.85*crest);
     }
   }
   if(aurora>.001){
@@ -95,7 +95,7 @@ vec3 atmosphere(vec2 p,vec2 uv){
     if(night>.001){
       vec3 distant=texture2D(waterLight,st,5.7).rgb;
       float crest=max(0.,dot(color-distant,vec3(.42,.43,.15)));
-      water+=night*vec3(.50,.86,1.)*min(.42,1.75*crest);
+      water+=night*(1.-.45*face)*vec3(.50,.86,1.)*min(.42,1.75*crest);
     }
     result=mix(result,water,aurora);
   }
@@ -110,7 +110,7 @@ vec3 paper(vec2 p){
   if(amount>0.){
     vec4 sampleColor=texture2D(wallpaper,(uv-.5)*photoRatio+.5);
     vec3 texel=mix(neutralTone,sampleColor.rgb,sampleColor.a);
-    photo=mix(texel,mix(vec3(.93,.96,1.),vec3(.035,.075,.135),night),.18);
+    photo=mix(texel,mix(vec3(.93,.96,1.),vec3(.07,.137,.212),night),.18+.24*night);
     if(amount>.999)return photo;
   }
   if(plain>.999)return mix(neutralTone,photo,amount);
@@ -515,7 +515,9 @@ vec3 crystal(vec2 p,vec3 under,vec4 b,float r,float depth,float lip,float tint,f
  if(liquidPair)baseFilm=mix(baseFilm,.18,share);
  float coverage=smoothstep(1.,lip*2.,rim);
  float tintWeight=baseFilm*opacity+.022*wide-.033*rel.y-.028*rel.x;
- vec3 dye=mix(vec3(.944,.985,1.),vec3(.028,.068,.147),night);
+ // A cooler wash behind type leaves the lip and moving droplets clear.
+ tintWeight+=night*wide*min(.22,opacity*.55);
+ vec3 dye=mix(vec3(.944,.985,1.),vec3(.068,.112,.177),night);
  if(role>2.)dye=mix(vec3(1.),vec3(.35,.56,.82),night);
  if(liquidPair)dye=mix(dye,mix(vec3(1.),vec3(.35,.56,.82),night),share);
  float faceFilm=clamp(tintWeight,.018,.79)*coverage*min(1.,opacity/.3);
@@ -525,13 +527,13 @@ vec3 crystal(vec2 p,vec3 under,vec4 b,float r,float depth,float lip,float tint,f
  float ceiling=.097+.54*luminance+.021*railBand;
  float gain=mix((floorLight-luminance)/max(.99-luminance,.01),
                 (luminance-ceiling)/max(luminance-.06,.01),night);
- vec3 paperTone=mix(vec3(.96,.987,1.),vec3(.023,.057,.135),night);
+ vec3 paperTone=mix(vec3(.96,.987,1.),vec3(.038,.077,.126),night);
  glass=mix(glass,paperTone,clamp(gain,0.,.83)*coverage*wide);
  // Preserve detail along the bevel. Only correct a custom photo where it
  // would leave insufficient contrast under text or the toolbar symbols.
  if(photoRatio.x>0.&&photoMix>.0){
    float value=dot(glass,vec3(.254,.616,.13));
-   float lightInk=max(0.,value-.29)/max(value-.095,.01);
+   float lightInk=max(0.,value-.23)/max(value-.095,.01);
    float darkInk=max(0.,.735-value)/max(.96-value,.01);
    float mask=smoothstep(4.,15.,rim)*(1.-slope);
    glass=mix(glass,mix(vec3(.95,.97,1.),vec3(.04,.085,.17),night),

@@ -40,10 +40,10 @@
   --glass-under: #010d2438;
   --caustic: #8fbfff25;
   --bend: #9cbfee26;
-  --pane-wash: #112137;
+  --pane-wash: #142233;
   --control-fill: #dbeeff10;
   --glint: #bbdfff24;
-  --popup-surface: linear-gradient(156deg, #adceff20, #081a330a 50%, #43558625), #112039b3;
+  --popup-surface: linear-gradient(156deg, #adceff20, #081a330a 50%, #48637d25), #142233cc;
   --popup-cast: 0 14px 36px -7px #01091e50, 0 30px 74px -10px #030f2059;
 }
 /* The brighter lip belongs to the HTML glass only. Light falls from the

@@ -10,6 +10,7 @@ import { loginAddress, loginSuffixes } from './mailSuffix'
 import { useSuffixMotion } from './useSuffixMotion'
 import { dismissDialog, useDialog } from './dialog'
 import { motionStyle } from './motion'
+import { useNight } from './useNight'
 import { FactorRequired, finishOAuth, hasProtectedDrafts, signIn, runtime, type Enrollment } from './persistence'
 import { MailError, request } from './remote'
 import { defaultPreferences, type Mailbox, type Provider } from './model'
@@ -391,15 +392,12 @@ function LoginFrame({ opening = false, waiting = false, done, rain, title, child
   const root = useRef<HTMLElement>(null)
   const shell = useRef<HTMLDivElement>(null)
   const optics = useRef<ReturnType<typeof createLoginOptics> | null>(null)
-  const scheme = matchMedia('(prefers-color-scheme:dark)')
-  const [night, setNight] = useState(scheme.matches)
+  const night = useNight()
   useReflections(root)
   const { opaque } = usePopupOptics(root)
   useLayoutEffect(() => {
     const gl = optics.current = opaque ? null : createLoginOptics(root.current!)
-    const theme = () => setNight(scheme.matches)
-    scheme.addEventListener('change', theme)
-    return () => { scheme.removeEventListener('change', theme); gl?.destroy() }
+    return () => { gl?.destroy() }
   }, [opaque])
   useLayoutEffect(() => { optics.current?.refresh() })
   useLayoutEffect(() => {

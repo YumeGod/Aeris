@@ -45,7 +45,8 @@
   box-shadow: var(--popup-rim), var(--popup-shadow);
 }
 .mail[data-night='true'] :is(dialog, .popover, .am-contacts, .notice, .hint).liquid-surface {
-  --popup-tint: color-mix(in srgb, var(--pane-wash) calc(40% + var(--veil) * 80%), transparent);
+  /* A white HTML message can sit directly beneath a dark menu. */
+  --popup-tint: color-mix(in srgb, var(--pane-wash) clamp(76%, 82% + var(--veil) * 36%, 96%), transparent);
 }
 .mail .liquid-surface[data-popup-optics] {
   backdrop-filter: var(--popup-refraction) saturate(132%);

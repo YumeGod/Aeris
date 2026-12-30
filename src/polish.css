@@ -12,11 +12,8 @@
   --focus: #104da5;
   --accent: #226cf1;
 }
-.mail[data-finish='liquid'][data-night='true'] {
-  --sub: #c2d6ea;
-  --soft: #c6daef;
-  --title: #f6fbff;
-  --text: #e4effc;
+.mail[data-night='true'] {
+  --hairline: color-mix(in srgb, var(--sub) 13%, transparent);
 }
 .mail .front {
   opacity: 1;
@@ -130,7 +127,7 @@
   color: var(--focus);
 }
 .mail .row-actions .ico.golden {
-  color: #df8d18;
+  color: var(--gold, #df8d18);
 }
 .row:has(.row-actions) .from {
   padding-right: 2px;
@@ -675,8 +672,8 @@
   [data-background='dusk']
 ) {
   --sky-art: url(/after-rain.png) center / cover no-repeat;
-  --sky-night: #0000;
-  background: linear-gradient(var(--sky-night), var(--sky-night)), var(--sky-art);
+  --sky-night: transparent, transparent;
+  background: linear-gradient(var(--sky-night)), var(--sky-art);
 }
 :is(.mail:not(.optical), .pref-swatch)[data-background='aurora'] {
   --sky-art: url(/aurora.svg) center / 100% 100% no-repeat;
@@ -688,7 +685,10 @@
   --sky-art: url(/evening-tide.jpg) 65% 65% / cover no-repeat;
 }
 :is(.mail:not(.optical), .pref-swatch)[data-night='true'] {
-  --sky-night: #071a3db9;
+  --sky-night: #041324ce, #102536bf 58%, #061527cf;
+}
+:is(.mail:not(.optical), .pref-swatch)[data-background='dusk'][data-night='true'] {
+  --sky-night: #031125d9, #112338c4 48%, #211c2dba 67%, #051525d9;
 }
 .mail .heading .ico:hover {
   background-color: var(--hover);

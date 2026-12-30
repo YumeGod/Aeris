@@ -117,6 +117,9 @@
 }
 .mail[data-night='true'] :is(.am-status, .am-compose) {
   --am-red: #ffb2bd;
+  --am-quiet: var(--soft);
+  --am-prompt: var(--soft);
+  --am-prompt-active: var(--sub);
 }
 .am-status[data-failed='true'] {
   color: var(--am-red);
@@ -206,6 +209,9 @@
 .mail:not(.optical) .am-editor .am-field:is(:hover, :focus-within) {
   background: radial-gradient(ellipse 60% 130% at var(--shine-x) 0, var(--glint), transparent),
     var(--search-hover);
+}
+.mail:not(.optical) .am-editor .am-field:has(:focus-visible) {
+  box-shadow: var(--search-focus);
 }
 .mail.optical .am-reflection {
   display: none;
@@ -528,7 +534,7 @@
 }
 .mail .am-subject textarea::placeholder {
   font-weight: 510;
-  color: color-mix(in srgb, var(--sub) 73%, transparent);
+  color: var(--am-prompt, color-mix(in srgb, var(--sub) 73%, transparent));
   opacity: 1;
 }
 .am-letter {
@@ -595,7 +601,7 @@
 }
 .mail .am-body:focus::before,
 .mail .am-editor input:focus::placeholder {
-  color: color-mix(in srgb, var(--sub) 67%, transparent);
+  color: var(--am-prompt-active, color-mix(in srgb, var(--sub) 67%, transparent));
 }
 .mail .am-editor :is(input, textarea, .am-body):focus-visible {
   outline: 0;

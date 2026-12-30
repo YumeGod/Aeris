@@ -16,14 +16,15 @@ vec3 tone(vec3 ice,vec3 mint,vec3 apricot){
 }
 vec3 skyTone(vec3 light){
   if(night<.001)return light;
-  float aqua=max(0.,light.g-light.r);
-  float violet=max(0.,light.b-light.g);
-  float gold=max(0.,light.r-light.g);
-  vec3 deep=tone(vec3(.025,.051,.12),vec3(.012,.081,.11),vec3(.096,.047,.141));
-  vec3 moon=deep+vec3(.092,.155,.245)*light*light;
-  moon+=aqua*tone(vec3(-.03,.425,.56),vec3(.012,.46,.35),vec3(.51,.165,.17));
-  moon+=violet*tone(vec3(.17,.097,.59),vec3(.047,.236,.4),vec3(.37,.079,.41));
-  moon+=mix(vec3(.59,.031,.15),vec3(.34,.024,.09),aurora)*gold;
+  // Expose moonlit detail by brightness. Carry the sunset only where
+  // the photograph is warm, including in the curved reflections.
+  float value=dot(light,vec3(.24,.65,.11));
+  vec3 deep=tone(vec3(.012,.037,.069),vec3(.006,.047,.066),vec3(.016,.033,.064));
+  vec3 moon=deep+value*value*tone(vec3(.19,.27,.35),vec3(.185,.294,.32),vec3(.206,.269,.349));
+  moon+=max(0.,light.b-light.r)*vec3(-.05,.045,.19);
+  moon+=max(0.,light.g-light.r)*vec3(.0,.11,.07);
+  moon+=max(0.,light.r-light.b)*vec3(.46,.15,-.12);
+  moon+=max(0.,light.r-light.g)*vec3(.45,.06,.0);
   return mix(light,moon,night);
 }
 

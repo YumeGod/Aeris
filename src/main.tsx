@@ -36,6 +36,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { motionStyle } from './motion'
+import { useNight } from './useNight'
 import { useReflections } from './surfaces'
 import { usePopupOptics } from './popupOptics'
 import { createGlass } from './glass'
@@ -122,7 +123,6 @@ function observeCompact(update: () => void) {
   return () => compact.removeEventListener('change', update)
 }
 const isCompact = () => compact.matches
-const dark = matchMedia('(prefers-color-scheme:dark)')
 interface Notice {
   job?: Job
   agenda?: Section
@@ -153,8 +153,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
   const narrow = useSyncExternalStore(observeCompact, isCompact)
   const single = narrow && spread
   const searchOnPhone = narrow && searching && !spread
-  const [systemDark, setSystemDark] = useState(dark.matches)
-  const night = prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark)
+  const night = useNight(prefs.theme, !arriving)
   const [menu, setMenu] = useState<Menu>()
   const [book, setBook] = useState<{ initial?: { name: string; email: string } }>()
   async function finishConnection(next:Mailbox) {
@@ -750,11 +749,6 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
       el.style.removeProperty('top')
     }
   }, [writing?.id, searchOnPhone])
-  useEffect(() => {
-    const change = () => setSystemDark(dark.matches)
-    dark.addEventListener('change', change)
-    return () => dark.removeEventListener('change', change)
-  }, [])
   // Finish the previous action (especially Undo) before showing new mail.
   // Keep only IDs until display so a later privacy change takes effect.
   const modalOpen = useModalOpen()

@@ -85,7 +85,7 @@ vec3 lensSurface(vec2 p,vec3 under,vec3 field,vec2 local,float level){
    c.rb=mix(c.rb,vec2(grab(q-shift).r,grab(q+shift).b),.58);
  }
  vec3 transmitted=under+c-grab(p);
- vec3 glint=mix(vec3(.99,1.,1.),vec3(.42,.69,1.),night);
+ vec3 glint=mix(vec3(.99,1.,1.),vec3(.50,.75,1.),night);
  // Gradual brightening at the suspended end, darkening inside the caustic.
  float inner=level*(.077+.092*(1.-local.y)+.065*hot*glintGain)*(1.-.9*slope);
  c=mix(transmitted,glint,inner*(1.-.5*night));
@@ -96,7 +96,7 @@ vec3 lensSurface(vec2 p,vec3 under,vec3 field,vec2 local,float level){
  vec2 reflected=.5+.63*(skyUV-.5)*skyCrop+vec2(.21,.31)*local-.18*slip*hot;
  reflected+=.14*bulge*direction+.1*n*slope-.16*tilt;
  vec3 scene=reflectedSky(reflected);
- vec3 ambient=mix(vec3(.64,.71,.80),vec3(.13,.17,.29),night);
+ vec3 ambient=mix(vec3(.64,.71,.80),vec3(.13,.17,.23),night);
  hot*=glintGain;
  wake*=glintGain;
  float sheen=(.11+.16*hot)*smoothstep(0.,3.,rim)*(1.-max(plain,photoMix));

@@ -18,6 +18,8 @@ import {
   X,
 } from 'lucide-react'
 import { motionStyle } from '../motion'
+import type { Theme } from '../model'
+import { useNight } from '../useNight'
 import { glassMaterial } from '../appearance'
 import { useReflections } from '../surfaces'
 import { usePopupOptics } from '../popupOptics'
@@ -386,9 +388,19 @@ function Workspace({ leave, theme }: { leave: () => void; theme: React.ReactNode
   )
 }
 
+const adminThemeKey = 'aeris-admin-theme'
+function initialTheme(): Theme {
+  try {
+    const saved = sessionStorage.getItem(adminThemeKey)
+    if (saved === 'dark' || saved === 'light') return saved
+  } catch { /* Storage is optional. */ }
+  return 'system'
+}
+
 export function Admin() {
   const root = useRef<HTMLElement>(null)
-  const [night, setNight] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  const [mode, setMode] = useState(initialTheme)
+  const night = useNight(mode)
   const [session, setSession] = useState<Session>()
   const [reason, setReason] = useState('')
   const [attempt, retry] = useState(0)
@@ -449,8 +461,13 @@ export function Admin() {
       clearTimeout(timer)
     }
   }, [session])
+  function toggleTheme() {
+    const next = night ? 'light' : 'dark'
+    setMode(next)
+    try { sessionStorage.setItem(adminThemeKey, next) } catch { /* Keep the in-memory choice. */ }
+  }
   const theme = (
-    <Icon label={night ? '切换浅色' : '切换深色'} icon={night ? Sun : Moon} onClick={() => setNight(!night)} />
+    <Icon label={night ? '切换浅色' : '切换深色'} icon={night ? Sun : Moon} onClick={toggleTheme} />
   )
   return (
     <main

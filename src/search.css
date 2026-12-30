@@ -5,8 +5,12 @@
   --search-ink: var(--sub);
   --search-hover: color-mix(in srgb, var(--sub) 4%, transparent);
   --search-focus:
-    inset 0 0 0 1px color-mix(in srgb, var(--focus) 22%, transparent),
-    0 0 0 3px color-mix(in srgb, var(--focus) 4%, transparent);
+    inset 0 0 0 1px color-mix(in srgb, var(--focus) var(--focus-edge, 22%), transparent),
+    0 0 0 3px color-mix(in srgb, var(--focus) var(--focus-glow, 4%), transparent);
+}
+.mail[data-night='true'] {
+  --focus-edge: 44%;
+  --focus-glow: 8%;
 }
 /* A composite field has just one outer lens. Where a shader supplies
    that lens the DOM keeps the focus ring, never a second glass edge. */
@@ -301,6 +305,10 @@
   }
   .mail.optical .scope button {
     border-radius: 16px;
+  }
+  .mail[data-night='true'] .scope button[aria-pressed='true'] {
+    color: var(--pearl-ink);
+    font-weight: 600;
   }
 }
 

@@ -473,7 +473,7 @@ export function hoverLens(mail: HTMLElement) {
   }
   function track(e: PointerEvent) {
     const hit = e.target as Element
-    const next = hit.closest<HTMLElement>('.dock, .tools')
+    const next = hit.closest<HTMLElement>('.dock')
     if (!next || e.pointerType === 'touch') {
       pointer = undefined
       return
@@ -487,8 +487,7 @@ export function hoverLens(mail: HTMLElement) {
     if (!group.isConnected || blocked) return reset()
     const rect = group.getBoundingClientRect()
     const aim = pointer
-    const toolbar = group.classList.contains('tools')
-    let horizontal = toolbar || rect.width > rect.height
+    let horizontal = rect.width > rect.height
     let target: Target | null = null
     if (aim && aim.x >= rect.left && aim.x <= rect.right && aim.y >= rect.top && aim.y <= rect.bottom) {
       // Scrolling or collapsing the dock can move a different button under a
@@ -510,7 +509,7 @@ export function hoverLens(mail: HTMLElement) {
           if (button.closest('[inert]') || (!direct && button.closest('.rail-clip') !== clip)) continue
           if (!direct && !tagList && button.closest('.nav-tags')) continue
           if (!direct && optical && button.closest('.utilities')) continue
-          const strength = button.matches('.active,.compose,.account') ? 0.34 : toolbar ? 0.72 : 0.79
+          const strength = button.matches('.active,.compose,.account') ? 0.34 : 0.79
           buttons.push({ ...buttonBox(button), strength })
         }
         target = lensTarget(aim, buttons, horizontal)
@@ -529,7 +528,7 @@ export function hoverLens(mail: HTMLElement) {
       group.style.setProperty('--lens-radius', `${(50 * radius) / rx}% / ${(50 * radius) / ry}%`)
       group.style.setProperty('--lens-strength', String(alpha))
     }
-    return { ...state, toolbar, tags: tags && (!target || Math.abs(target.y - state.y) < state.ry) }
+    return { ...state, tags: tags && (!target || Math.abs(target.y - state.y) < state.ry) }
   }
   return {
     track,

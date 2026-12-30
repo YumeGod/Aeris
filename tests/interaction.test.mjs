@@ -152,7 +152,7 @@ test('并排工具按横向运动，非 GPU 保留圆角，触屏与离开后清
   }
   const button = {
     closest: (selector) =>
-      ({ '.dock, .tools': dock, '.utilities': utilities, '.ico:not(:disabled)': button })[selector] ?? null,
+      ({ '.dock': dock, '.utilities': utilities, '.ico:not(:disabled)': button })[selector] ?? null,
     getBoundingClientRect: () => ({ x: 24, y: 660, width: 90, height: 44 }),
     matches: () => false,
   }

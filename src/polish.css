@@ -188,9 +188,6 @@
   flex-wrap: wrap;
   row-gap: 9px;
 }
-.mail .reading .address {
-  max-width: calc(100% - 174px);
-}
 .mail .reading .who time {
   max-width: 100%;
   white-space: normal;
@@ -242,9 +239,26 @@
     var(--press-transition);
 }
 .mail .quick .reply-action {
-  flex: 1;
-  justify-content: flex-start;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 190px;
+  justify-content: center;
   overflow: hidden;
+}
+/* Keep neighbouring droplets within reach. Let the bar shrink when the
+   phone's previous / next controls share its row. */
+.mail .bottom {
+  justify-content: center;
+}
+.mail .bottom .quick {
+  width: fit-content;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+@container (max-width: 368px) {
+  .mail .quick:has(.forward-action ~ .forward-action) .reply-name {
+    display: none;
+  }
 }
 .mail .quick .reply-action span {
   margin: 0;
@@ -282,9 +296,6 @@
 @container (max-width:920px) {
   .mail .quick .forward-action span {
     display: none;
-  }
-  .mail .reading .address {
-    max-width: calc(100% - 148px);
   }
   .mail .who .stamps {
     order: 2;
@@ -550,9 +561,6 @@
 .mail .am-compose {
   animation: air-in var(--smooth) var(--ease-out) backwards;
 }
-.mail .thread {
-  animation: air-in var(--smooth) var(--ease-out) backwards;
-}
 .mail .pile .from strong,
 .mail .row .subject,
 .mail .row .tease,
@@ -730,7 +738,7 @@
   .mail :is(.dock, .tools) .ico:hover:not(.compose, .trash-action, .golden, .active) {
     color: var(--title);
   }
-  .mail:not(.optical) [data-glide]::after {
+  .mail:not(.optical) .dock[data-glide]::after {
     content: '';
     position: absolute;
     top: 0;
@@ -749,6 +757,44 @@
       inset 0 -1px 2px #a7d1fe55,
       0 2px 6px #2b559e1a;
   }
+}
+/* The fallback follows the same two physical tips as the shader. Keep one
+   defined rim and let the trailing light dissolve inside it. */
+.mail:not(.optical) [data-glide='actions'] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.mail:not(.optical) [data-glide='actions']::after,
+.mail:not(.optical) [data-glide='actions']::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  top: 0;
+  left: 0;
+  width: 40px;
+  height: 40px;
+  z-index: -1;
+  transform-origin: 0 0;
+}
+.mail:not(.optical) [data-glide='actions']::before {
+  opacity: var(--wake-strength, 0);
+  transform: var(--wake-position);
+  border-radius: 50%;
+  background: radial-gradient(ellipse closest-side, var(--glass-top), var(--hover) 78%, transparent);
+}
+.mail:not(.optical) [data-glide='actions']::after {
+  transform: var(--lens-position);
+  border-radius: var(--lens-radius);
+  opacity: var(--lens-strength);
+  background: linear-gradient(152deg, var(--glass-side), transparent 55%, var(--bend)), var(--control-fill);
+  box-shadow: var(--control-shadow);
+}
+.mail .front [data-glide='actions'] button:enabled:hover:not([aria-expanded=true]) {
+  background: transparent;
+}
+.mail .front [data-glide='actions'] button:focus-visible {
+  outline-offset: -2px;
 }
 .mail .popover,
 .mail .notice,
@@ -964,14 +1010,5 @@
   }
   .mail .row:not([aria-current='true']):hover::after {
     opacity: 1;
-  }
-}
-
-/* A single short tag fits beside the sender. Let longer sets take a full line. */
-@container (min-width: 378px) and (max-width: 920px) {
-  .mail .reading .who .stamps[data-inline='true'] {
-    width: auto;
-    order: 0;
-    margin: 0;
   }
 }

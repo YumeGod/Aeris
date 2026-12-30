@@ -10,7 +10,7 @@ const dist = new URL('../dist/', import.meta.url)
 const types = { html:'text/html; charset=utf-8', css:'text/css', js:'text/javascript',
   mjs:'text/javascript', svg:'image/svg+xml', png:'image/png', jpg:'image/jpeg', pdf:'application/pdf',
   wasm:'application/wasm', json:'application/json', woff2:'font/woff2' }
-const csp = "default-src 'self'; img-src 'self' blob: data:; font-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+const csp = "default-src 'self'; img-src 'self' blob: data:; media-src blob:; font-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // Only the empty, script-free message shell can be framed. Its default
 // policy also blocks remote images unless the account's reading settings allow them.

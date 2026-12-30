@@ -63,6 +63,7 @@ import { TagEditor } from './TagEditor'
 import { Hint } from './Hint'
 import { MailSearch, SearchMore } from './MailSearch'
 import { MailRow, useRowCommands } from './MailRow'
+import { conversationCounts } from './conversations'
 import { revealRow } from './listLayout'
 import { RailGroup, railDisclosure, type RailGroupHandle } from './RailGroup'
 import { useFolderRail } from './useFolderRail'
@@ -295,6 +296,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     [view === 'drafts' ? web.drafts.list : box.messages, view, query, searchScope, unread, withFiles,
       (unread || message?.searchOnly) && selected, web.search.ids])
   const rowIds = useMemo(() => rows.map(item => item.id).join('/'), [rows])
+  const threadCounts = useMemo(() => conversationCounts(box.messages), [box.messages])
   const batch = useBatch({
     box, rows, listKey, list, web, edit,
     disabled: busy || offline || !!writing || view === 'drafts',
@@ -1394,6 +1396,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
               key={id + '/' + item.id}
               item={item}
               view={view}
+              threadCount={'mode' in item ? undefined : threadCounts.get(item.id)}
               tag={'tags' in item ? box.tags.find((t) => item.tags.includes(t.id)) : undefined}
               email={box.email}
               current={current === item.id}

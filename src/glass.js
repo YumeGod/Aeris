@@ -1,6 +1,7 @@
 import { afterglow, timing } from './motion.ts'
 import { advanceChoice, advanceLens, advanceLight, hoverLens, lensTarget, railBridge, railChoiceAtHeight } from './hover.ts'
 import { bindDrops, menuLens } from './menuLens.ts'
+import { actionFlow } from './actionFlow.ts'
 import { editorLens } from './editorLens.ts'
 import { surfaceContact } from './contact.ts'
 import { advanceTilt, entryTilt, glassWave, waveDuration } from './glassWave.ts'
@@ -13,20 +14,19 @@ import fs from './glass.frag?raw'
 import './glass.css'
 
 const detailTargets = [
-  '.am-token', '.am-chip:not(.am-leaving)', '.remote-fetch-failed button',
-  '.am-choose', '.address', '.am-token button:last-child', '.am-remove',
-  '.am-head button', '.header .back', '.tools button', '.bottom button',
+  '.am-token', '.am-chip:not(.am-leaving) .am-peek', '.remote-fetch-failed button',
+  '.am-choose', '.thread-toggle', '.thread-range', '.am-token button:last-child', '.am-remove',
+  '.am-head button', '.header .back',
 ].join(',')
 
 // The field and the hit area stay still. Only their refracted image
 // follows the pointer, using the same spring as the navigation rail.
 function toolTarget(button, area, offset, point, strength) {
   const b = button.getBoundingClientRect()
-  const caption = button.classList.contains('address')
-  const inset = caption ? -6 : button.matches('.row-actions .ico, .erase') ? 2 : 0
-  const x = b.left - area.left + inset, y = b.top - area.top + offset + Math.max(0, inset)
-  const width = b.width - 2 * inset, height = b.height - 2 * Math.max(0, inset)
-  const radius = caption ? 16 : parseFloat(getComputedStyle(button).borderTopLeftRadius) || 18
+  const inset = button.matches('.row-actions .ico, .erase') ? 2 : 0
+  const x = b.left - area.left + inset, y = b.top - area.top + offset + inset
+  const width = b.width - 2 * inset, height = b.height - 2 * inset
+  const radius = parseFloat(getComputedStyle(button).borderTopLeftRadius) || 18
   const aim = point && point.x >= b.left && point.x <= b.right && point.y >= b.top && point.y <= b.bottom
     ? { x: Math.max(x, Math.min(x + width, point.x - area.left)),
         y: Math.max(y, Math.min(y + height, point.y - area.top + offset)) }
@@ -41,6 +41,7 @@ export function createGlass(mail, opaque = false) {
     composing = null,
     selection = null
   const hover = hoverLens(mail)
+  const commands = actionFlow()
   const utilities = menuLens(q('.utilities'), 'utilities')
   const budget = frameBudget()
   const rowContact = surfaceContact(), fieldContact = surfaceContact()
@@ -657,11 +658,10 @@ export function createGlass(mail, opaque = false) {
       tailLight.style.strokeWidth = String(1.2 + 1.9 * u)
     }
   }
-  // Secondary actions share one light, including long lists of files or
-  // addresses. Scroll in content coordinates so it stays attached to its row.
-  function detailHighlight(rect, dt, live, toolbar, hit, blocked, visible) {
+  // Standalone actions move in content coordinates, even while scrolling.
+  function detailHighlight(rect, dt, live, hit, blocked, visible) {
     let target
-    if (open && !toolbar && !blocked) {
+    if (open && !blocked) {
       if (hit && parts.front.contains(hit) && !hit.closest(':disabled, [inert], .am-contacts'))
         target = hit.closest(detailTargets)
     }
@@ -672,7 +672,7 @@ export function createGlass(mail, opaque = false) {
       if (detailArea !== area) detailLens = undefined
       detailArea = area
     }
-    if (!live || !visible || toolbar || !detailArea?.isConnected) detailLens = undefined
+    if (!live || !visible || !detailArea?.isConnected) detailLens = undefined
     if (!target && !detailLens) {
       detailArea = undefined
       gl.uniform4f(U.detailLight, 0, 0, 0, 0)
@@ -860,6 +860,8 @@ export function createGlass(mail, opaque = false) {
     const covered = single && panelOpacity === 1
     if (modal && !modal.isConnected) modal = null
     const blocked = !!(mail.dataset.menu || modal)
+    const commandDrops = commands.step(rect, dt, !live, blocked || !open, gpu)
+    if (commandDrops?.moving) until = Math.max(until, t + 1)
     const trail = live ? hover.step(dt, gpu, bridge?.contact, blocked) : undefined
     if (trail && Math.hypot(trail.vx, trail.vy) > .1) until = Math.max(until, t + 1)
     // The login canvas owns the moving light during handoff. The inbox
@@ -912,9 +914,9 @@ export function createGlass(mail, opaque = false) {
       const byKey = focused?.matches(':focus-visible') ? focused : null
       const overList = pointer && canHover.matches && !single && pointer.x >= view.left &&
         pointer.x <= view.right && pointer.y >= view.top && pointer.y <= view.bottom
-      const hit = pointer && !blocked && (overList || (open && !trail?.toolbar))
+      const hit = pointer && !blocked && (overList || open)
         ? document.elementFromPoint(pointer.x, pointer.y) : null
-      detailHighlight(rect, dt, live, trail?.toolbar, point ? hit : byKey, blocked, panelOpacity)
+      detailHighlight(rect, dt, live, point ? hit : byKey, blocked, panelOpacity)
       const editor = (open && composing) || (!open && panelOpacity && writingArea)
         ? parts.front.querySelector('.am-scroll') : null
       const field = heading.querySelector('.find')
@@ -941,9 +943,13 @@ export function createGlass(mail, opaque = false) {
       const utilityDrops = utilities.step(rect, dt, !live, blocked || single)
       refreshed.utilities(single ? undefined : utilityDrops)
       if (drops?.moving || utilityDrops?.moving) until = Math.max(until, t + 1)
+      // More than one message can now show its routing details inline.
+      // The active recipient list owns the lens, even in an earlier reply.
       const routing = editor ? parts.front.querySelector('.am-format-drawer:not([inert]) .am-format')
         : (open || panelOpacity)
-          ? parts.front.querySelector('.reading .envelope-wrap[aria-hidden=false] .routing') : null
+          ? (point ? hit : byKey)?.closest('.envelope-wrap[aria-hidden=false] .routing')
+            ?? (routingGroup?.isConnected && routingGroup.matches('.envelope-wrap[aria-hidden=false] .routing') ? routingGroup : null)
+          : null
       if (routing !== routingGroup) {
         routingGroup = routing
         routingLens = routing ? menuLens(routing) : undefined
@@ -1050,12 +1056,7 @@ export function createGlass(mail, opaque = false) {
         const head = bounds(group.querySelector('.rail-toggle')), row = bounds(target)
         choice = railChoiceAtHeight(head, row, bounds(group.querySelector('.rail-panel')).height)
       }
-      gl.uniform3f(
-        U.glideAlpha,
-        trail && !trail.toolbar && !single ? trail.alpha : 0,
-        trail?.toolbar ? trail.alpha : 0,
-        choice?.light ?? 1,
-      )
+      gl.uniform2f(U.glideAlpha, trail && !single ? trail.alpha : 0, choice?.light ?? 1)
       lens = advanceChoice(lens, target, horizontal, dt, live, choice?.box)
       const activeTags = target?.closest('.nav-tags')
       const viewport = activeTags || (trail?.tags && q('.dock .nav-tags'))
@@ -1063,7 +1064,7 @@ export function createGlass(mail, opaque = false) {
       const clip = viewport?.offsetHeight ? bounds(viewport) : null
       const clipChoice = !!clip && !!activeTags && !!lens
       if (clipChoice && (lens.y + lens.ry <= clip.top || lens.y - lens.ry >= clip.bottom)) lens = null
-      const follow = trail && !trail.toolbar && !single && trail.horizontal === horizontal ? trail : null
+      const follow = trail && !single && trail.horizontal === horizontal ? trail : null
       bridge = railBridge(bridge, lens, follow, dt)
       if (lens) gl.uniform4f(U.chosen, lens.x - rect.x, lens.y - rect.y, lens.rx, lens.ry)
       else gl.uniform4f(U.chosen, 0, 0, 0, 0)
@@ -1105,7 +1106,7 @@ export function createGlass(mail, opaque = false) {
         // to preserve the ping-pong buffer order while a pane opens/closes.
         // With no foreground controls the reader can finish the image
         // itself. Keep the same grain, without a fullscreen copy pass.
-        const foreground = frontDrops || detail.sendBox || detailLens || trail?.toolbar
+        const foreground = frontDrops || detail.sendBox || detailLens || commandDrops
         const finalLayer = panelOpacity === 0 ? 2 : foreground ? 4 : 3
         // Keep the canvas and both textures allocated at full detail. Only
         // shrink the area shaded in motion. A final linear sample fills the
@@ -1125,7 +1126,12 @@ export function createGlass(mail, opaque = false) {
         gl.uniform1i(U.finalLayer, scaled ? -1 : finalLayer)
         for (let j = 0; j <= finalLayer; j++) {
           if (covered && (j === 1 || j === 2)) continue
-          if (j === 4) refreshed.drops(frontDrops)
+          if (j === 4) {
+            refreshed.drops(frontDrops)
+            // Layer 2 has consumed the utility pair. Reuse its uniforms here
+            // without displacing a focused composer field or copied address.
+            refreshed.utilities(commandDrops)
+          }
           gl.bindFramebuffer(gl.FRAMEBUFFER, !scaled && j === finalLayer ? null : buffers[j % 2].target)
           gl.bindTexture(gl.TEXTURE_2D, buffers[(j + 1) % 2].map)
           gl.uniform1i(U.layer, j)
@@ -1171,6 +1177,7 @@ export function createGlass(mail, opaque = false) {
     light = undefined
     lastRowBox = null
     hover.reset()
+    commands.reset()
     // A breakpoint change is an immediate relayout. Save the sliding
     // transition for an actual navigation, not a viewport resize.
     ;[...parts.stack.getAnimations(), ...parts.rail.getAnimations({ subtree: true })].forEach((animation) => {
@@ -1305,7 +1312,9 @@ export function createGlass(mail, opaque = false) {
   }
   const events = new AbortController(),
     { signal } = events
-  const stopHover = () => {
+  const stopHover = (event) => {
+    // Keep the brief touch feedback even if release precedes the next frame.
+    if (event?.pointerType !== 'touch' || event.type === 'pointercancel') commands.leave()
     const active = !!pointer
     writingLens?.input(false)
     point = pointer = null
@@ -1317,6 +1326,7 @@ export function createGlass(mail, opaque = false) {
       if (!animated()) return
       if (!e.isPrimary || e.target.closest('dialog, .popover, .am-contacts, .notice')) return stopHover()
       if (e.pointerType !== 'touch') hover.track(e)
+      commands.input(e.target, e)
       utilities.input(false, e)
       scopeLens?.input(false, e)
       routingLens?.input(false, e)
@@ -1344,13 +1354,15 @@ export function createGlass(mail, opaque = false) {
     }
   }, { signal })
   const refocus = (e) => {
+    if (e.type === 'focusin' && e.target.matches(':focus-visible')) commands.input(e.target)
     if (e.type === 'focusin' && e.target.closest('.pop-select')) stopHover()
     if (e.target.closest('.heading,.front,.row,.utilities')) update(620)
   }
   mail.addEventListener('focusin', refocus, { signal })
   mail.addEventListener('focusout', refocus, { signal })
   const stillHover = (e) => {
-    if (!animated() && e.target.closest('.utilities')) {
+    if (!animated() && e.target.closest('.utilities, .front .tools, .front .bottom')) {
+      commands.input(e.target, e)
       utilities.input(false, e)
       update(0)
     }
@@ -1358,8 +1370,14 @@ export function createGlass(mail, opaque = false) {
   mail.addEventListener('pointerover', stillHover, { signal })
   mail.addEventListener('pointerout', stillHover, { signal })
   mail.addEventListener('pointercancel', stopHover, { signal })
-  mail.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') stopHover() }, { signal })
-  mail.addEventListener('keydown', () => { utilities.input(true); scopeLens?.input(true); routingLens?.input(true); stopHover() }, { signal })
+  mail.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') stopHover(e) }, { signal })
+  mail.addEventListener('keydown', e => {
+    stopHover()
+    commands.input(e.target)
+    utilities.input(true)
+    scopeLens?.input(true)
+    routingLens?.input(true)
+  }, { signal })
   mail.addEventListener(
     'pointerdown',
     (e) => {
@@ -1368,6 +1386,7 @@ export function createGlass(mail, opaque = false) {
         hover.reset()
       }
       if (!animated() || !e.isPrimary || e.button !== 0 || e.target.closest('dialog, .popover, .am-contacts, .notice')) return
+      commands.input(e.target, e)
       utilities.input(false, e)
       scopeLens?.input(false, e)
       routingLens?.input(false, e)
@@ -1392,7 +1411,7 @@ export function createGlass(mail, opaque = false) {
   mail.addEventListener(
     'transitionrun',
     (e) => {
-      if (e.target.matches('.base,.quick,.tools,.am-chip,.row,.row-actions,.current-folder,.envelope-wrap,.stamps,.search-lane,.find'))
+      if (e.target.matches('.base,.quick,.tools,.am-chip,.row,.row-actions,.current-folder,.envelope-wrap,.thread-fold,.stamps,.search-lane,.find'))
         update(560)
     },
     { signal },
@@ -1432,6 +1451,7 @@ export function createGlass(mail, opaque = false) {
     'change',
     () => {
       hover.reset()
+      commands.reset()
       point = pointer = null
       init = true
       waveTime = -2000
@@ -1543,6 +1563,7 @@ export function createGlass(mail, opaque = false) {
         point = pointer = null
         light = undefined
         hover.reset()
+        commands.reset()
         cfg.veil = targetVeil
         cfg.opacity = targetFilm
         targetNight = +night
@@ -1557,6 +1578,7 @@ export function createGlass(mail, opaque = false) {
     destroy() {
       mail.classList.remove('optical')
       hover.reset()
+      commands.reset()
       for (const sky of Object.values(skies)) sky.image.onload = null
       events.abort()
       observer.disconnect()

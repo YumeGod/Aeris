@@ -86,6 +86,7 @@ export function useReflections(root: RefObject<HTMLElement | null>) {
         if (panel) next.push(panel)
         if (control && control !== panel) next.push(control)
         glass = target.closest<HTMLElement>(smallGlass)
+        if (glass?.closest('.front .tools, .front .bottom')) glass = null
         if (glass?.matches(formControls) && glass.closest('.login-optical,[data-control-optics]')) glass = null
         if (glass?.matches('.optical :is(.am-scroll .am-token,.am-scroll .am-chip,.reading .am-chip,.remote-fetch-failed button,.bottom .move,.bottom .move .ico,.am-insert .ico,.am-head .am-discard,.am-head .am-back,.front .header .back,.mail-load button,.heading .ico,.search-icon)')) glass = null
         if (glass?.matches('.login-optical :is(.password-eye,.suffix-trigger,.login-cancel), .optical :is(.row-actions .ico,.am-choose)')) glass = null

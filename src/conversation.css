@@ -1,0 +1,243 @@
+/* Keep the page edge clear for overlay scrollbars on macOS. The paper
+   retains its original alignment with the header and reply controls. */
+.mail .front .reading {
+  --scroll-room: clamp(13px, 1.3cqw, 18px);
+  margin-inline-end: calc(-1 * var(--scroll-room));
+  padding-inline-end: var(--scroll-room);
+  scrollbar-color: color-mix(in srgb, var(--sub) 32%, transparent) transparent;
+  scrollbar-gutter: stable;
+}
+.mail .reading::-webkit-scrollbar { width: 6px; }
+.mail .reading::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--sub) 28%, transparent);
+  border-radius: 6px;
+}
+.mail .reading::-webkit-scrollbar-track { background: transparent; }
+.mail .front .reading::before { flex-basis: clamp(2px, 2.4dvh - 10px, 16px); }
+.mail .reading .paper-body {
+  width: 100%;
+  container-type: inline-size;
+}
+.mail .reading .paper-body .remote-subject {
+  font-size: clamp(21px, 4.65cqw, 29px);
+  line-height: 1.38;
+  margin-bottom: clamp(15px, 3.5cqw, 25px);
+}
+.mail .reading .paper-body:has(.conversation-list) .remote-subject { margin-bottom: 5px; }
+.mail .front .header:has(.thread-toggle) { gap: 4px; }
+.mail .front .header .thread-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  margin-inline-end: auto;
+  gap: 7px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--sub);
+  border-radius: 18px;
+  transition: color var(--quick), background-color var(--quick), var(--press-transition);
+}
+.thread-toggle svg, .thread-chevron, .thread-range svg { flex: none; stroke-width: 1.7; }
+.thread-number { display: none; }
+.mail .front .header .thread-toggle:is([aria-expanded=true],:hover,:focus-visible),
+.mail .thread-range:is(:hover,:focus-visible) { color: var(--focus); }
+.mail:not(.optical) .thread-toggle:is(:hover,:focus-visible),
+.mail:not(.optical) .thread-range:is(:hover,:focus-visible) { background: var(--control-fill); }
+.thread-toggle svg:last-child, .thread-range svg, .thread-chevron {
+  transition: transform var(--smooth) var(--ease-out), color var(--quick);
+}
+.thread-toggle[aria-expanded=true] svg:last-child, .thread-range[aria-expanded=true] svg,
+.related-letter[data-open=true] .thread-chevron { transform: rotate(180deg); }
+.mail .thread-range {
+  margin: 5px 0;
+  padding: 0 11px;
+  height: 34px;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--sub);
+  border-radius: 18px;
+  transition: color var(--quick), var(--press-transition);
+}
+
+/* An uninterrupted reading surface. Only the lens on the controls moves.
+   The time and author occupy separate tracks even with very long names. */
+.mail .reading .letter .who {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  row-gap: 6px;
+  align-items: center;
+  position: relative;
+  margin-bottom: clamp(14px, 3.2cqw, 23px);
+  transition: margin-bottom var(--smooth) var(--ease-out);
+}
+.mail .reading .letter .who .face {
+  width: 42px;
+  height: 42px;
+  font-size: 17px;
+  justify-self: center;
+  transition: scale var(--smooth) var(--ease-out), opacity var(--smooth);
+}
+.mail .reading .who .sender-block { min-width: 0; }
+.mail .sender-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mail .sender-name b {
+  min-width: 0;
+  font: 620 15px/1.5 var(--content-font);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.current-letter {
+  flex: none;
+  color: var(--focus);
+  font-size: 11px;
+  font-weight: 540;
+}
+.mail .reading .who .stamps {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  margin: 0;
+  max-width: none;
+  width: auto;
+}
+.mail .reading .letter .who time {
+  grid-column: 3;
+  grid-row: 1;
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  align-self: start;
+  padding-top: 3px;
+}
+.recipient-line { display: grid; min-width: 0; }
+.mail .reading .who .address, .thread-excerpt {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 21px;
+  line-height: 21px;
+  color: var(--sub);
+  transition: opacity var(--quick), translate var(--smooth) var(--ease-out), var(--press-transition);
+}
+.mail .reading .who .address {
+  position: relative;
+  z-index: 1;
+  justify-content: center;
+}
+.mail .reading .who .address small {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: inherit;
+}
+.mail .reading .who .address[aria-expanded=true] small,
+.mail .reading .who .address:is(:hover,:focus-visible) small { color: var(--focus); }
+.mail .reading .address[aria-hidden=true] {
+  pointer-events: none;
+  opacity: 0;
+  translate: 0 3px;
+}
+.thread-excerpt {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 13px/21px var(--content-font);
+}
+.thread-excerpt[aria-hidden=true] { opacity: 0; translate: 0 -3px; }
+
+/* The horizontal rule is inset from the portrait. A fine thread connects
+   adjacent collapsed letters; no glass cards inside the reading pane. */
+.conversation-list > .letter, .thread-fold .related-letter {
+  position: relative;
+  min-width: 0;
+  padding: 13px 0;
+}
+.conversation-list > .letter:not(:last-child)::after, .thread-fold .related-letter::after {
+  content: '';
+  position: absolute;
+  left: 54px;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--hairline), color-mix(in srgb, var(--hairline) 35%, transparent));
+}
+.conversation-list > .related-letter[data-open=false]:has(+ .letter)::before {
+  content: '';
+  position: absolute;
+  top: 59px;
+  bottom: -12px;
+  left: 20.5px;
+  width: 1px;
+  background: linear-gradient(transparent, var(--hairline) 25% 75%, transparent);
+}
+.mail .reading .related-letter .who {
+  grid-template-columns: 42px minmax(0, 1fr) auto 16px;
+}
+.mail .reading .related-letter .who .thread-row-toggle {
+  position: absolute;
+  inset: -7px 0;
+  border-radius: 15px;
+  padding: 0;
+  z-index: 1;
+  cursor: pointer;
+}
+.mail .reading .related-letter .who[data-collapsed=true] { margin-bottom: 0; }
+.mail .reading .related-letter .who[data-collapsed=true] .face { scale: .80; opacity: .85; }
+.mail .reading .related-letter .who[data-collapsed=true] .sender-name b { font-size: 14px; color: var(--text); }
+.mail .reading .related-letter .who:has(.thread-row-toggle:is(:hover,:focus-visible)) :is(.sender-name b, .thread-chevron) { color: var(--focus); }
+.mail .reading .related-letter .who[data-collapsed=true]:has(.thread-row-toggle:hover) .face { scale: .88; }
+.thread-chevron { grid-area: 1 / 4; color: var(--sub); }
+.thread-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows var(--smooth) var(--ease-out), opacity var(--quick);
+}
+.thread-fold[aria-hidden=true] { grid-template-rows: 0fr; opacity: 0; }
+.thread-fold > div { min-width: 0; min-height: 0; overflow: clip; }
+.related-content h2 {
+  margin: 0 0 12px;
+  font: 600 15px/1.5 var(--content-font);
+  color: var(--title);
+  overflow-wrap: anywhere;
+}
+.related-content { padding-bottom: 8px; }
+@container (max-width: 415px) {
+  .mail .reading .letter .who { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 0 8px; }
+  .mail .reading .related-letter .who { grid-template-columns: 36px minmax(0, 1fr) auto 14px; }
+  .mail .reading .letter .who .face { grid-area: 1 / 1 / 3; width: 36px; height: 36px; font-size: 15px; }
+  .mail .reading .who .sender-block { display: contents; }
+  .mail .reading .who .sender-name { grid-area: 1 / 2; min-width: 0; }
+  .mail .reading .who .recipient-line { grid-area: 2 / 2 / 3 / 4; }
+  .mail .reading .who .stamps { grid-row: 3; margin-top: 5px; }
+  .thread-chevron { grid-row: 1 / 3; }
+  .mail .reading .letter .who time { font-size: 11px; }
+  .mail .reading .who .address small { font-size: 12px; }
+  .conversation-list > .related-letter[data-open=false]:has(+ .letter)::before { left: 17.5px; }
+  .conversation-list > .letter:not(:last-child)::after, .thread-fold .related-letter::after { left: 44px; }
+}
+@container (max-width: 330px) {
+  .mail .reading .letter .who time { font-size: 10.5px; }
+  .current-letter { display: none; }
+}
+@container (max-width: 385px) {
+  .mail .front .header .thread-toggle { padding: 0 4px; gap: 4px; }
+  .thread-total { display: none; }
+  .thread-number { display: block; }
+}
+@media (pointer: coarse) {
+  .mail .reading .who .address:not([inert])::after { content: ''; position: absolute; inset: -4px -5px; }
+}

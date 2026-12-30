@@ -53,14 +53,15 @@ function folderChoice(selected: Element, area: DOMRect, offset: number) {
 // One pair per surface. The fixed drop stays on the selected option while
 // the second one follows the pointer. Without a nearby selection the first
 // drop briefly trails the second. Springs live in content coordinates.
-export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' | 'rows' | 'utilities') {
+export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' | 'rows' | 'utilities' | 'actions') {
   const contacts = host.matches('.am-contacts')
   const dialog = host.matches('dialog')
   const form = dialog || host.matches('.login-page')
   const actions = `:is(${dialog ? dialogActions : loginActions}):not(:disabled, [inert] *)`
   const toolbar = host.matches('.am-format,.batch-options')
+  const strip = layout === 'actions'
   const utilities = layout === 'utilities'
-  const scope = toolbar || host.matches('.scope') || layout === 'horizontal' || layout === 'vertical' || utilities
+  const scope = toolbar || strip || host.matches('.scope') || layout === 'horizontal' || layout === 'vertical' || utilities
   const routing = host.matches('.routing')
   const messages = layout === 'rows' || host.matches('.list')
   const select = host.matches('.pop-select')
@@ -97,6 +98,9 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
   }
 
   function selection(node: Element | null) {
+    // A star is a property of the message, not a selected tab. Always hand
+    // off from the last visited command, including on a starred message.
+    if (strip) return null
     if (toolbar) {
       // More than one mark may be active. Only merge with a neighbour.
       if (!node) return null
@@ -215,17 +219,18 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
       if (node?.closest?.('.rail-panel[inert]')) node = null
       if (previousNode?.closest?.('.rail-panel[inert]')) reset()
     }
-    if (messages) {
-      // A narrow gap in the DOM is not an exit from the mail list.
+    if (messages || strip) {
+      // Keep a single hand-off across icon spacing and thin separators.
       gap = node ? 0 : gap + dt
-      if (!reduced && !blocked && gap < .065 && !node && previousNode?.isConnected) node = previousNode
+      if (!reduced && !blocked && gap < .065 && !node && previousNode?.isConnected &&
+          (!strip || host.matches(':hover') && previousNode.matches(':enabled'))) node = previousNode
     }
     if (form && group?.isConnected === false) reset()
-    if (!node && !lens && (!scope || utilities) && !routing) return reset()
+    if (!node && !lens && (!scope || utilities || strip) && !routing) return reset()
     if (node) locate(node)
     const area = list.getBoundingClientRect()
-    const strip = utilities && host.getBoundingClientRect()
-    const across = strip ? (strip.width ? strip.width > strip.height : area.width > area.height)
+    const bar = utilities && host.getBoundingClientRect()
+    const across = bar ? (bar.width ? bar.width > bar.height : area.width > area.height)
       : (scope && layout !== 'vertical') || !!group
     const offset = list.scrollTop
     const inner = (routing ? host.closest('.reading') : clip)?.getBoundingClientRect()
@@ -266,8 +271,11 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
         ? { x: Math.min(box.x + box.width, Math.max(box.x, point.x - area.x)),
             y: Math.min(box.y + box.height, Math.max(box.y, point.y - area.y + offset)) }
         : center
-      const strength = messages ? .82 : !choice || contacts ? .54 : selected === node ? .42 : scope ? .79 : .63
+      const strength = messages ? .82 : strip ? .69 : !choice || contacts ? .54 : selected === node ? .42 : scope ? .79 : .63
       target = lensTarget(aim, [{ ...box, strength }], across)
+      // Animate the shared left edge, so a long subject following a short
+      // address changes width without sweeping across the column of labels.
+      if (routing && target) target.x -= target.rx ?? target.radius
     }
     const switched = !!node && !!previousNode && node !== previousNode
     const free = !choice && !reduced && !blocked
@@ -289,7 +297,7 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
     wake = free && (routing || popover || form || toolbar || (layout && scope))
       ? dropWake(wake, lens, target, switched, dt) : undefined
     if (node) previousNode = node
-    const remnant = wake && { x: wake.x, y: wake.y, rx: wake.width, ry: wake.height,
+    const remnant = wake && { x: wake.x + (routing ? wake.width : 0), y: wake.y, rx: wake.width, ry: wake.height,
       radius: Math.min(wake.radius, wake.width, wake.height) }
     // A continuous strip can be much wider than the jump cut-off for lists.
     const contact = (bridge?.contact ?? 0) * (wake || outgoing ? .42 : 1)
@@ -297,9 +305,10 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
     if (!lens && !((scope || routing) && choice)) return reset()
     if (outgoing && lens) lens = fitRow(outgoing, lens)
     const anchor = choice ?? outgoing?.tip ?? remnant
+    const cursor = routing && lens ? { ...lens, x: lens.x + lens.rx } : lens
     const previous = bridge
-    bridge = folders && !reduced ? railBridge(bridge, anchor, lens, dt) :
-      advanceBridge(reduced ? undefined : bridge, anchor, lens, reduced ? 1 : dt, outgoing?.returning?.elapsed)
+    bridge = (folders || routing) && !reduced ? railBridge(bridge, anchor, cursor, dt) :
+      advanceBridge(reduced ? undefined : bridge, anchor, cursor, reduced ? 1 : dt, outgoing?.returning?.elapsed)
     const bond = outgoing ? rowBond(outgoing.age) : 1
     const alpha = lens?.alpha ?? 0
     const moving = !reduced && (hold > 0 || !!wake || !!outgoing || (gap > 0 && gap < .065) ||
@@ -314,8 +323,8 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
     const fixedAlpha = outgoing?.tip.alpha ?? wake?.alpha ?? (scope ? .94 : permanent || routing ? .66 : Math.min(.68, alpha * 1.62))
     const enclosure = routing ? host.parentElement?.getBoundingClientRect() : undefined
     return {
-      permanent, ...(group?.matches?.(field) && { insideField: true }),
-      x: (lens?.x ?? 0) + dx, y: (lens?.y ?? 0) + dy, rx: lens?.rx ?? 0, ry: lens?.ry ?? 0,
+      permanent, ...(strip && { strip: true }), ...(group?.matches?.(field) && { insideField: true }),
+      x: (cursor?.x ?? 0) + dx, y: (cursor?.y ?? 0) + dy, rx: cursor?.rx ?? 0, ry: cursor?.ry ?? 0,
       radius: lens?.radius ?? 0, alpha, moving, across,
       fixed: anchor && { x: anchor.x + dx, y: anchor.y + dy, rx: anchor.rx, ry: anchor.ry, radius: anchor.radius,
         alpha: fixedAlpha * (fold?.light ?? 1) },
@@ -352,7 +361,7 @@ export function bindDrops(gl: WebGLRenderingContext, program: WebGLProgram, pref
     if (fixed) gl.uniform4f(still, fixed.x, fixed.y, fixed.rx, fixed.ry)
     gl.uniform4f(cursor, x, y, rx, ry)
     gl.uniform4f(shape, fixed?.radius ?? 0, radius, +across, reach)
-    const depth = messages ? .7 : drop.permanent ? .72 : fixed ? 1.06 : .70
+    const depth = messages ? .7 : drop.strip ? .86 : drop.permanent ? .72 : fixed ? 1.06 : .70
     gl.uniform4f(light, (fixed?.alpha ?? 0) * opacity, alpha * opacity, pull, depth)
     gl.uniform2f(clip, drop.top, drop.bottom)
   }

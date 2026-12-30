@@ -606,3 +606,74 @@ test('玻璃随手势倾斜后以相同节奏回稳，静止时不再绘制', ()
     assert.equal(entry, undefined)
   }
 })
+
+test('阅读和写信工具栏横向交接水滴，已加星也只保留紧邻的上一滴', () => {
+  const bounds = { x: 510, y: 92, top: 92, bottom: 135, width: 177, height: 43 }
+  const icons = Array.from({ length: 4 }, (_, i) => ({
+    isConnected: true, ownerDocument: {}, matches: s => s === ':enabled',
+    getBoundingClientRect: () => ({ x: 513 + 43 * i, y: 95, width: 42, height: 37 }),
+  }))
+  const bar = {
+    matches: s => s === ':hover', scrollTop: 0,
+    getBoundingClientRect: () => bounds,
+    querySelector: s => s.includes('hover') ? bar.hover : s.includes('pressed') ? icons[0] : bar.focus,
+  }
+  for (const hz of [30, 60, 120]) {
+    const flow = menuLens(bar, 'actions')
+    const tick = (count = 1, blocked = false) => {
+      let frame
+      for (let i = 0; i < count; i++) frame = flow.step(bounds, 1 / hz, false, blocked)
+      return frame
+    }
+    bar.hover = icons[1]
+    const first = tick(hz)
+    assert.equal(first.across, true)
+    assert.equal(first.fixed, undefined)
+    // Crossing the thin gap between buttons must not discard the first tip.
+    bar.hover = null
+    tick()
+    bar.hover = icons[2]
+    const wet = tick(Math.round(.14 * hz))
+    assert.equal(wet.fixed.x, first.x)
+    assert.ok(wet.fixed.alpha > 0 && wet.reach > 0)
+    assert.ok(wet.x > first.x && wet.x < first.x + 43)
+    bar.hover = icons[1]
+    const reverse = tick()
+    assert.ok(reverse.fixed && reverse.x > first.x)
+    assert.ok(!tick(hz).fixed)
+    assert.equal(tick(hz, true), undefined)
+    bar.hover = null
+    bar.focus = icons[0]
+    flow.input(true)
+    const stationary = flow.step(bounds, 1 / hz, true)
+    assert.equal(stationary.moving, false)
+    assert.equal(stationary.fixed, undefined)
+    bar.focus = null
+    assert.equal(flow.step(bounds, 1 / hz, true), undefined)
+  }
+})
+
+test('邮件详情在短地址和长主题间切换时，水滴左缘不侵入字段名', () => {
+  const { list, rect } = menuFixture()
+  list.matches = s => s === '.routing'
+  list.closest = () => null
+  const value = (i, width) => ({
+    ownerDocument: {},
+    getBoundingClientRect: () => ({ x: rect.x + 64, y: rect.y + i * 37, width, height: 35 }),
+  })
+  const cursor = menuLens(list)
+  const short = value(0, 120), long = value(1, 496)
+  for (const field of [short, long, short]) {
+    const switched = !!list.hover
+    list.hover = field
+    let reach = 0
+    for (let i = 0; i < 60; i++) {
+      const drop = cursor.step(rect, 1 / 60, false)
+      assert.ok(Math.abs(drop.x - drop.rx - 64) < .01)
+      if (drop.fixed) assert.ok(Math.abs(drop.fixed.x - drop.fixed.rx - 64) < .01)
+      reach = Math.max(reach, drop.reach)
+      if (i === 59) assert.ok(Math.abs(2 * drop.rx - field.getBoundingClientRect().width) < .01)
+    }
+    if (switched) assert.ok(reach > 0)
+  }
+})

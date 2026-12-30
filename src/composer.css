@@ -999,6 +999,10 @@
   min-width: 0;
   border-radius: 19px;
 }
+.front .am-chip:not(.am-leaving) {
+  width: fit-content;
+  max-width: min(258px, 100%);
+}
 .am-chip.am-leaving {
   position: absolute;
   pointer-events: none;
@@ -1040,7 +1044,7 @@
   border-radius: 19px;
   padding: 10px 12px;
   gap: 11px;
-  flex: 1;
+  flex: 1 1 auto;
   justify-content: flex-start;
   cursor: pointer;
 }

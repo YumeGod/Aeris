@@ -122,7 +122,7 @@ vec3 paper(vec2 p){
 }
 uniform int layer, finalLayer;
 uniform vec4 chosen,glide;
-uniform vec3 glideAlpha; // rail hover, toolbar hover, folding selection
+uniform vec2 glideAlpha; // rail hover, folding selection
 uniform vec4 lensShape,lensClip;
 uniform float lensPull;
 uniform float relief,fluid,bond,rounding;
@@ -674,12 +674,20 @@ vec3 crystal(vec2 p,vec3 under,vec4 b,float r,float depth,float lip,float tint,f
 vec3 hoverGlass(vec2 p,vec3 under,float alpha){
  // As the moving lens meets the compose button, hand the highlights to
  // the permanent lens. Leave the selection/glide bridge intact below it.
- if(layer==2&&alpha>0.&&lensHit(p,composeBox))alpha*=smoothstep(-3.,4.,sdf(p,composeBox,18.).z);
- float clip=layer==2?smoothstep(-.5,2.,min(p.y-lensClip.x,lensClip.y-p.y)):1.;
- float fixedMask=layer==2&&chosen.z>0.?glideAlpha.z*mix(1.,clip,lensClip.z):0.;
+ if(alpha>0.&&lensHit(p,composeBox))alpha*=smoothstep(-3.,4.,sdf(p,composeBox,18.).z);
+ float clip=smoothstep(-.5,2.,min(p.y-lensClip.x,lensClip.y-p.y));
+ float fixedMask=chosen.z>0.?glideAlpha.y*mix(1.,clip,lensClip.z):0.;
  alpha*=mix(1.,clip,lensClip.w);
  vec2 coating;
- return pairedLens(p,under,chosen,glide,lensShape,lensPull,fixedMask,alpha,layer==2?1.06:.70,vec4(0.),vec2(0.),coating);
+ return pairedLens(p,under,chosen,glide,lensShape,lensPull,fixedMask,alpha,1.06,vec4(0.),vec2(0.),coating);
+}
+// The utility strip and the active command bar share the same two droplets.
+vec3 stripGlass(vec2 p,vec3 under){
+ if(raildropLight.x+raildropLight.y<=.001||(!lensHit(p,raildropCursor)&&!lensHit(p,raildropFixed)))return under;
+ vec2 coating;
+ float clip=smoothstep(0.,4.,min(p.y-raildropClip.x,raildropClip.y-p.y));
+ return pairedLens(p,under,raildropFixed,raildropCursor,raildropShape,raildropLight.z,
+                   clip*raildropLight.x,clip*raildropLight.y,raildropLight.w,vec4(0.),vec2(0.),coating);
 }
 // The reader already owns the selected row. Across the short seam where
 // another row touches it, hand the edge to the vertical pair instead of
@@ -753,12 +761,7 @@ void main(){
      if(!isPair())c=crystal(p,c,selectRow,23.,.74,8.5,.258,3.);
      c=hoverGlass(p,c,glideAlpha.x);
      c=buttonLens(p,c,composeBox,18.,actionLevel,1.);
-     if(raildropLight.x+raildropLight.y>.001 && (lensHit(p,raildropCursor)||lensHit(p,raildropFixed))){
-       vec2 coating;
-       float clip=smoothstep(0.,4.,min(p.y-raildropClip.x,raildropClip.y-p.y));
-       c=pairedLens(p,c,raildropFixed,raildropCursor,raildropShape,raildropLight.z,
-                    clip*raildropLight.x,clip*raildropLight.y,raildropLight.w,vec4(0.),vec2(0.),coating);
-     }
+     c=stripGlass(p,c);
      if(dropHit(p)){
        vec2 coating;
        c=controlDrops(p,c,vec4(0.),vec2(0.),coating);
@@ -794,7 +797,7 @@ void main(){
        float inset=min(p.y-detailLight.z,detailLight.w-p.y);
        c=buttonLens(p,c,detailBox,detailLight.x,.70,detailLight.y*smoothstep(0.,5.,inset));
      }
-     if(glideAlpha.y>.0)c=hoverGlass(p,c,.75*glideAlpha.y);
+     c=stripGlass(p,c);
      c=mix(behindTools,c,controlAlpha*panelAlpha);
    }
    if(layer==finalLayer){

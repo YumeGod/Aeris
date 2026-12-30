@@ -72,7 +72,6 @@ nav {
 .current-folder span,
 .respond,
 .address small,
-.address b,
 .popover button span,
 .owner {
   overflow: hidden;
@@ -190,8 +189,7 @@ nav {
   border-radius: 6px;
   text-align: left;
 }
-.reading .address small,
-.reading .address b {
+.reading .address small {
   max-width: 100%;
 }
 .reading .address svg {
@@ -233,23 +231,12 @@ nav {
   width: 6px;
   height: 6px;
 }
-.thread {
-  border-top: 1px solid var(--muted);
-  margin-top: 28px;
-  padding-top: 16px;
-}
-.thread h3,
 .popover h3 {
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.03em;
   color: var(--sub);
   margin: 0 0 16px;
-}
-.thread .letter + .letter {
-  margin-top: 24px;
-  padding-top: 24px;
-  border-top: 1px solid var(--muted);
 }
 .mail .bottom,
 .front .header {
@@ -429,9 +416,6 @@ nav {
   .mail .reading .who {
     gap: 9px;
     margin-bottom: 19px;
-  }
-  .reading .address b {
-    font-size: 14px;
   }
   .paper-body {
     padding-top: 8px;

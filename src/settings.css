@@ -190,6 +190,7 @@
 }
 .pref-swatches label {
   container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   border-radius: var(--field-radius);
 }
@@ -271,6 +272,12 @@
   }
   .pref-swatches input:checked:not(:focus-visible) + .pref-swatch {
     outline-color: var(--pref-tint);
+  }
+}
+@container (max-width: 54px) {
+  .pref-caption:lang(en) {
+    font-size: clamp(10px, 24cqi, 12px);
+    letter-spacing: -.015em;
   }
 }
 /* One sliding tint on the panel; the radio group itself stays clear. */
@@ -467,6 +474,17 @@
 .pref-expand {
   min-height: 44px;
 }
+/* Keep the label and chevron on the same guides as the other settings.
+   Let the light extend past them without touching the wall of the panel. */
+.mail .pref-appearance-page > .pref-expand {
+  width: calc(100% + 20px);
+  padding-inline: 10px;
+  margin-inline: -10px;
+  border-radius: 18px;
+}
+.pref-appearance-page > .pref-line {
+  min-height: 50px;
+}
 .pref-expand svg {
   color: var(--sub);
   transition: transform var(--smooth) var(--spring);
@@ -563,7 +581,7 @@
 .pref-connection .pref-link {
   color: var(--focus);
 }
-.aeris-settings:not([data-control-optics]) :is(.pref-connection > button, .pref-default, .pref-image, .pref-data button):enabled:hover {
+.aeris-settings:not([data-control-optics]) :is(.pref-connection > button, .pref-default, .pref-image, .pref-data button, .pref-appearance-page > .pref-expand):enabled:hover {
   background-color: var(--search-hover);
 }
 .pref-account-error {

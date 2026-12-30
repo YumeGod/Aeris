@@ -126,6 +126,7 @@ test('only the script-free message frame can be embedded and its default CSP blo
   const app = await fetch(base + '/healthz')
   assert.equal(app.headers.get('x-frame-options'), 'DENY')
   assert.match(app.headers.get('content-security-policy'), /frame-ancestors 'none'/)
+  assert.match(app.headers.get('content-security-policy'), /media-src blob:;/)
   await app.text()
   for (const suffix of ['', '?images=1']) {
     const response = await fetch(base + '/mail-body.html' + suffix)
@@ -136,6 +137,7 @@ test('only the script-free message frame can be embedded and its default CSP blo
     assert.match(csp, /sandbox allow-same-origin; default-src 'none'/)
     assert.match(csp, /frame-ancestors 'self'/)
     assert.match(csp, /form-action 'none'/)
+    assert.doesNotMatch(csp, /media-src/)
     assert.equal(csp.includes('https:'), !!suffix)
     assert.doesNotMatch(await response.text(), /<script|<iframe|<form|<img/i)
   }

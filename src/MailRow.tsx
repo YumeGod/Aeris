@@ -1,7 +1,8 @@
 import { t as tr, language } from './i18n.ts'
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArchiveRestore, Inbox, ChevronDown, Eye, FileWarning, Info, LoaderCircle, Mail, MailOpen, Paperclip, SquarePen, Star, Trash2, Undo2, X } from 'lucide-react'
+import { ArchiveRestore, Inbox, ChevronDown, Download, Eye, FileWarning, Info, LoaderCircle, Mail, MailOpen, MessagesSquare, Paperclip, SquarePen, Star, Trash2, Undo2, X } from 'lucide-react'
 import { Attachments, MailDialog, Preview } from './Attachments'
+import { attachmentKind } from './attachmentPreview'
 import { Icon, SenderFace } from './Controls'
 import { dismissDialog } from './dialog'
 import { timeLabel } from './mail'
@@ -22,10 +23,11 @@ function QuickFiles({
   const [phase, setPhase] = useState<'idle' | 'fetching' | 'open'>('idle')
   const request = useRef(0)
   const single = files.length === 1
+  const downloadOnly = single && attachmentKind(files[0]) === 'file'
   const label = !files.length
     ? tr("预览附件")
     : single
-      ? tr("预览") + " " + files[0].name
+      ? (downloadOnly ? tr('仅下载') : tr("预览")) + " " + files[0].name
       : tr("查看") + " " + files.length + " " + tr("个附件")
   // The fetch and React's commit of the downloaded files can complete in either order.
   const show = phase === 'open' && files.length > 0
@@ -69,7 +71,7 @@ function QuickFiles({
         }}
       >
         <Paperclip aria-hidden />
-        {waiting ? <LoaderCircle aria-hidden /> : <Eye aria-hidden />}
+        {waiting ? <LoaderCircle aria-hidden /> : downloadOnly ? <Download aria-hidden /> : <Eye aria-hidden />}
       </button>
       {show &&
         (single ? (
@@ -141,6 +143,7 @@ interface Props {
   // Locale invalidates the memoized row even when the message itself is unchanged.
   locale: string
   item: Draft | Message
+  threadCount?: number
   view: View
   tag?: Tag
   email: string
@@ -157,6 +160,7 @@ interface Props {
 }
 export const MailRow = memo(function MailRow({
   item,
+  threadCount = 1,
   view,
   tag,
   email,
@@ -215,6 +219,14 @@ export const MailRow = memo(function MailRow({
   const archive = !draft && item.folder === 'archive' &&
     (view === 'archive' || (!!query.trim() && view !== 'starred'))
   const title = item.subject || tr("（无主题）")
+  const threadLabel = threadCount > 1 ? tr('会话中有 {count} 封邮件', { count: threadCount }) : ''
+  const date = new Date(item.date)
+  const dateTitle = date.toLocaleString(language())
+  const stamp = timeLabel(item.date)
+  // Prior-year dates can run into the shortcut chevron on touch devices.
+  // The complete date remains available on hover and to screen readers.
+  const compactDate = stamp.includes(String(date.getFullYear()))
+    ? date.toLocaleDateString(language(), { year: '2-digit', month: 'numeric', day: 'numeric' }) : ''
   const hasFiles = item.files.length > 0 || item.hasFiles
   const fetchFiles =
     !draft && item.loaded === false && item.hasFiles ? () => onFetchFiles(item) : undefined
@@ -250,11 +262,23 @@ export const MailRow = memo(function MailRow({
         <SenderFace name={name} email={address} />
         <span className="copy">
           <span className="from">
-            <strong title={name}>{highlighted(name, query)}</strong>
+            <strong title={name}>
+              <span className="row-sender" dir="auto">{highlighted(name, query)}</span>
+              {threadLabel && (
+                <span className="row-conversation" role="img" aria-label={threadLabel} title={threadLabel}>
+                  <MessagesSquare aria-hidden />{threadCount > 99 ? '99+' : threadCount}
+                </span>
+              )}
+            </strong>
             {unread && <span className="sr-mail">{tr("未读")}</span>}
             {starred && <span className="sr-mail">{tr("星标")}</span>}
             {hasFiles && <span className="sr-mail">{tr("有附件")}</span>}
-            <time title={new Date(item.date).toLocaleString(language())}>{timeLabel(item.date)}</time>
+            <time title={dateTitle} aria-label={compactDate ? dateTitle : undefined}>
+              {compactDate ? <>
+                <span className="row-date-long">{stamp}</span>
+                <span className="row-date-short">{compactDate}</span>
+              </> : stamp}
+            </time>
           </span>
           <span className="subject" title={title}>
             {draft && (item.id.startsWith('copy-') || item.imap?.state === 'conflict') && <span className="draft-copy">{tr("冲突副本")}</span>}

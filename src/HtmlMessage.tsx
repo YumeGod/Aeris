@@ -51,13 +51,22 @@ function Permission({
   )
 }
 
+// Use the same paragraph spacing for plain mail and the text alternative
+// of HTML mail. Keep authored single line breaks and preformatted blocks.
+export function PlainBody({ text }: { text: string }) {
+  const paragraphs = text.split(/\r?\n\r?\n/, 201)
+  if (paragraphs.length > 200 || paragraphs.some(p => !p.trim()))
+    return <p className="remote-body" dir="auto">{text}</p>
+  return paragraphs.map((paragraph, i) => <p className="remote-body" dir="auto" key={i}>{paragraph}</p>)
+}
+
 export function HtmlMessage({ message, prefs, onMailto }: {
   message: Message
   prefs: Preferences
   onMailto: (email: string) => void
 }) {
   const src = readerSource(message, prefs)
-  const text = message.body.trim() ? <p className="remote-body" dir="auto">{message.body}</p>
+  const text = message.body.trim() ? <PlainBody text={message.body}/>
     : <small className="remote-empty">{tr("这封邮件没有纯文本正文。")}</small>
   if (!src) return text
   return <FormattedBody key={src} src={src} message={message} onMailto={onMailto} fallback={text} />

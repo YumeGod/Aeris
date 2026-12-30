@@ -6,7 +6,7 @@ import nodemailer from 'nodemailer'
 import { createPreviewMail } from '../scripts/preview-mail.mjs'
 import { connectMailbox } from '../server/mail.mjs'
 import { maxBytes, summary } from '../server/mime.mjs'
-import { conversation } from '../src/conversations.ts'
+import { conversation, conversationCounts } from '../src/conversations.ts'
 import { sourceDocument, sourceName } from '../src/sourceView.ts'
 
 test('folded References + immediate reply link native and RFC threads across missing parents', () => {
@@ -48,6 +48,36 @@ test('no subject guesses, duplicate copies, junk or deleted messages in a regula
   assert.deepEqual(conversation(items, deleted), [deleted])
   assert.deepEqual(conversation(items, other), [other])
   assert.deepEqual(conversation(items, junk), [junk])
+})
+
+test('list counts match the reader before bodies load, across labels, search results and separate spam threads', () => {
+  const base = { folder: 'inbox', subject: 'Same subject', loaded: false, threadId: 'provider' }
+  const rows = [
+    { ...base, id: '1', folder: 'sent', internetId: '<initial@x>' },
+    { ...base, id: '2', internetId: '<reply@x>' },
+    { ...base, id: '3', internetId: '<reply@x>', threadId: 'alternative', folder: 'archive' },
+    { ...base, id: '4', internetId: '<other@x>', threadId: 'alternative', searchOnly: true },
+    { ...base, id: '5', references: ['<other@x>'], threadId: 'last' },
+    { ...base, id: '6', threadId: 'unrelated' },
+    { ...base, id: '7', folder: 'junk', internetId: '<junk@x>' },
+    { ...base, id: '8', folder: 'junk' },
+    { ...base, id: '9', folder: 'trash' },
+  ]
+  const counts = conversationCounts(rows)
+  assert.deepEqual(rows.map(row => counts.get(row.id) ?? 1), [4, 4, 4, 4, 4, 1, 2, 2, 1])
+  for (const row of rows) assert.equal(counts.get(row.id) ?? 1, conversation(rows, row).length)
+})
+
+test('a long thread traverses its shared references once instead of rebuilding the mailbox per result', () => {
+  let reads = 0
+  const rows = Array.from({ length: 1500 }, (_, i) => ({
+    id: String(i), folder: 'inbox', internetId: '<' + i + '@x>',
+    get references() { reads++; return ['<root@x>'] },
+  }))
+  const counts = conversationCounts(rows)
+  assert.equal(counts.size, rows.length)
+  assert.equal(counts.get('1300'), rows.length)
+  assert.ok(reads <= rows.length * 3)
 })
 
 test('source preview keeps UTF-8 scalars intact, escapes bidi controls and never alters exported bytes', () => {
@@ -114,6 +144,8 @@ test('preview exports reproducible MIME and preserves sent copies on reconnect w
   const mail = await open(profile)
   const { messages } = await mail.sync(50)
   const item = messages.find(m => m.hasFiles)
+  const counts = conversationCounts(messages)
+  assert.ok(messages.some(m => m.folder === 'inbox' && !m.loaded && counts.get(m.id) > 1))
   const source = await mail.source(item.id)
   const parsed = await simpleParser(Buffer.from(source.base64, 'base64'))
   assert.equal(parsed.messageId, item.internetId)

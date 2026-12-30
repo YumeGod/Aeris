@@ -1,13 +1,13 @@
-import { t as tr } from './i18n.ts'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { language, t as tr } from './i18n.ts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   Download,
   Eye,
-  FileImage,
-  FileText,
+  Copy,
+  Music2,
   LoaderCircle,
   Minus,
   Plus,
@@ -16,47 +16,11 @@ import {
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import { attachmentShift, motion as rhythm } from './motion'
 import { dismissDialog, useDialog } from './dialog'
+import { attachmentKind, mediaBlob, readTextAttachment } from './attachmentPreview'
+import { readDocument } from './documentPreview'
+import { contentLabel, DocumentPage, FileBadge, fileSize, kindLabel, type DocumentContent } from './attachmentPreviewContent'
 import './composer.css'
-
-function sizeLabel(bytes: number) {
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB'
-  return Number((bytes / 1024 ** 2).toFixed(1)) + ' MB'
-}
-
-// MIME declarations and names both come from the sender. Only hand an image
-// element a raster type, never a sender-supplied HTML, SVG or XML object URL.
-function previewType(file: File) {
-  if (/\.(?:svgz?|html?|xhtml|xml)\s*$/i.test(file.name)) return ''
-  const type = file.type.split(';', 1)[0].trim().toLowerCase()
-  if (type === 'application/pdf' || /^image\/(?:png|jpeg|gif|webp|bmp|avif)$/.test(type)) return type
-  if (type && type !== 'application/octet-stream') return ''
-  const ext = file.name.match(/\.(png|jpe?g|gif|webp|bmp|avif|pdf)$/i)?.[1].toLowerCase()
-  if (!ext) return ''
-  if (ext === 'pdf') return 'application/pdf'
-  return 'image/' + (ext === 'jpg' ? 'jpeg' : ext)
-}
-
-// Check the actual bytes before creating any navigable image URL. Reading the
-// prefix is enough to reject a renamed markup file without decoding it first.
-async function imageBlob(file: File) {
-  const header = String.fromCharCode(...new Uint8Array(await file.slice(0, 16).arrayBuffer()))
-  const type = previewType(file)
-  if (
-    (type === 'image/png' && header.startsWith('\x89PNG\r\n\x1a\n')) ||
-    (type === 'image/jpeg' && header.startsWith('\xff\xd8\xff')) ||
-    (type === 'image/gif' && /^GIF8[79]a/.test(header)) ||
-    (type === 'image/webp' && header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') ||
-    (type === 'image/avif' && /^ftypavi[fs]/.test(header.slice(4))) ||
-    (type === 'image/bmp' && header.startsWith('BM'))
-  )
-    return file.slice(0, file.size, type)
-}
-
-function kindOf(file: File) {
-  const type = previewType(file)
-  return type === 'application/pdf' ? 'pdf' : type ? 'image' : 'file'
-}
+import './attachmentPreview.css'
 
 function downloadFile(file: File) {
   // Keep the preview URL out of the download link, even for raster images.
@@ -207,8 +171,57 @@ function PreviewProgress({ children }: { children: string }) {
   ) : null
 }
 
-export function Preview({ file, close }: { file: File; close: () => void }) {
-  const kind = kindOf(file)
+type PreviewKey = (event: KeyboardEvent<HTMLDialogElement>) => void
+
+// Keep the same modal, focus trap and optical surface when paging between
+// attachments. Only the file-specific resources and viewport are replaced.
+export function Preview({ file, files = [file], close }: { file: File; files?: File[]; close: () => void }) {
+  const [choice, choose] = useState(file)
+  const index = Math.max(0, files.indexOf(choice))
+  const active = files[index] ?? file
+  const keys = useRef<PreviewKey>(null)
+  const navigation = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // Changing a file can remove the focused toolbar button or disable the
+    // last Next button. Keep repeated shortcuts inside the native dialog.
+    const modal = navigation.current?.closest('dialog')
+    const focus = document.activeElement
+    if (modal?.open && (!modal.contains(focus) || focus?.matches(':disabled'))) {
+      const controls = navigation.current?.querySelectorAll<HTMLButtonElement>('button:enabled')
+      controls?.[controls.length - 1]?.focus({ preventScroll: true })
+    }
+  }, [index])
+  function shortcut(e: KeyboardEvent<HTMLDialogElement>) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return
+    if (e.target instanceof HTMLMediaElement) return
+    if (!e.shiftKey) keys.current?.(e)
+    if (e.defaultPrevented || files.length <= 1) return
+    if (e.key === 'ArrowLeft' && index > 0) choose(files[index - 1])
+    else if (e.key === 'ArrowRight' && index < files.length - 1) choose(files[index + 1])
+    else return
+    e.preventDefault()
+  }
+  return (
+    <MailDialog title={tr('附件预览 ·') + ' ' + active.name} close={close} onKeyDown={shortcut}>
+      <FilePanel key={index} file={active} close={close} keys={keys}/>
+      {files.length > 1 && (
+        <div className="am-page-controls av-switch" ref={navigation}>
+          <button type="button" disabled={!index} aria-label={tr('上一份附件')} title={tr('上一份附件')}
+            aria-keyshortcuts="Shift+ArrowLeft" onClick={() => choose(files[index - 1])}><ChevronLeft/></button>
+          <span aria-live="polite">{tr('附件')} <b key={index}>{index + 1}</b> / {files.length}</span>
+          <button type="button" disabled={index === files.length - 1} aria-label={tr('下一份附件')} title={tr('下一份附件')}
+            aria-keyshortcuts="Shift+ArrowRight" onClick={() => choose(files[index + 1])}><ChevronRight/></button>
+        </div>
+      )}
+    </MailDialog>
+  )
+}
+
+function FilePanel({ file, close, keys }: { file: File; close: () => void; keys: RefObject<PreviewKey | null> }) {
+  const kind = attachmentKind(file)
+  const [content, setContent] = useState<DocumentContent>()
+  const [copied, setCopied] = useState<'success' | 'failed'>()
+  const copyTimer = useRef<number>(undefined)
   const [url, setUrl] = useState('')
   const [requested, setRequested] = useState(false)
   const downloadTimer = useRef<number>(undefined)
@@ -220,28 +233,54 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
   const [loading, setLoading] = useState(kind !== 'file')
   const host = useRef<HTMLDivElement>(null)
   const picture = useRef<HTMLImageElement>(null)
-  const pages = pdf?.numPages ?? 1
-  const ready = !!pdf || imageReady
+  const pages = pdf?.numPages ?? (content?.kind === 'pptx' ? content.slides.length
+    : content?.kind === 'xlsx' ? content.sheets.length : 1)
+  const sheetName = content?.kind === 'xlsx' ? content.sheets[page - 1]?.name : undefined
+  const scalable = kind === 'image' || kind === 'pdf'
+  const ready = !!pdf || imageReady || !!content
+  const fallback = !!error || kind === 'file'
+  const copyText = content && 'text' in content && !content.truncated ? content.text : ''
+  // A copy/download confirmation must not rebuild a large sheet or disturb
+  // a text selection. Only the document and its active page affect the body.
+  const locale = language()
+  const info = useMemo(() => contentLabel(content), [content, locale])
+  const documentPage = useMemo(() => content && <DocumentPage key={page} content={content} page={page}/>,
+    [content, page, locale])
+  const mediaError = tr('浏览器无法播放此文件，请下载后打开。')
+  const unknown = tr('无法读取附件，请下载原文件查看。')
 
   useEffect(() => {
     let objectUrl = ''
-    let closed = false
-    if (kind === 'image') {
-      void imageBlob(file)
-        .catch(() => undefined)
-        .then((image) => {
-          if (closed) return
-          if (!image) return setError(tr("无法验证图片格式，仅支持下载原文件。"))
-          objectUrl = URL.createObjectURL(image)
-          setUrl(objectUrl)
-        })
+    const controller = new AbortController()
+    const { signal } = controller
+    async function read() {
+      if (kind === 'pdf' || kind === 'file') return
+      if (kind === 'image' || kind === 'audio' || kind === 'video') {
+        const blob = await mediaBlob(file)
+        if (signal.aborted) return
+        if (!blob) return setError(kind === 'image' ? tr('无法验证图片格式，仅支持下载原文件。') : mediaError)
+        objectUrl = URL.createObjectURL(blob)
+        setUrl(objectUrl)
+        return
+      }
+      const data = kind === 'text' || kind === 'source' || kind === 'markdown' || kind === 'table'
+        ? await readTextAttachment(file, kind) : await readDocument(file, signal)
+      if (signal.aborted) return
+      setContent(data)
+      setLoading(false)
     }
+    read().catch(reason => {
+      if (signal.aborted) return
+      setError(reason?.message === 'encrypted' ? tr('此文件已加密，请下载后打开。')
+        : reason?.message === 'limit' ? tr('文件过大或内容过于复杂，请下载后打开。') : unknown)
+    })
     return () => {
-      closed = true
+      controller.abort()
+      clearTimeout(copyTimer.current)
       clearTimeout(downloadTimer.current)
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [file, kind])
+  }, [file, kind, mediaError, unknown])
 
   // The renderer, worker and font resources are loaded locally only when a PDF is opened.
   useEffect(() => {
@@ -279,7 +318,7 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
 
   useLayoutEffect(() => {
     const view = host.current
-    if (!ready || !view) return
+    if (!scalable || !ready || !view) return
     let generation = 0
     let renderTask: RenderTask | undefined
     async function draw(target: HTMLDivElement) {
@@ -294,7 +333,7 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
           setError(tr("图片无法显示，请下载原文件查看。"))
           return
         }
-        const fit = Math.min(width / img.naturalWidth, height / img.naturalHeight) * zoom
+        const fit = Math.min(1, width / img.naturalWidth, height / img.naturalHeight) * zoom
         present(target, img, img.naturalWidth * fit, img.naturalHeight * fit, page, zoom)
         setLoading(false)
         return
@@ -338,42 +377,62 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
       observer.disconnect()
       renderTask?.cancel()
     }
-  }, [pdf, ready, file, page, zoom])
+  }, [pdf, ready, file, page, zoom, scalable])
 
   function adjust(step: number) {
     setZoom((current) => Math.min(3, Math.max(1, current + step)))
   }
 
-  function shortcut(e: KeyboardEvent<HTMLDialogElement>) {
-    if (!ready || e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return
-    // A focused, zoomed page owns its horizontal scroll keys.
-    const sheet = host.current
-    if (
-      sheet &&
-      e.target === sheet &&
-      sheet.scrollWidth > sheet.clientWidth &&
-      (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
-    )
-      return
-    if (e.key === '+' || e.key === '=') adjust(0.5)
-    else if (e.key === '-') adjust(-0.5)
-    else if (e.key === '0') setZoom(1)
-    else if (e.key === 'ArrowLeft' && page > 1) setPage(page - 1)
-    else if (e.key === 'ArrowRight' && page < pages) setPage(page + 1)
-    else return
-    e.preventDefault()
+  useLayoutEffect(() => {
+    if (content) host.current?.scrollTo(0, 0)
+  }, [content, page])
+
+  useLayoutEffect(() => {
+    keys.current = e => {
+      if (!ready) return
+      // Let a focused sheet consume native horizontal scrolling. Shift
+      // with either arrow always navigates the attachment set instead.
+      const sheet = host.current
+      if (sheet && e.target === sheet && sheet.scrollWidth > sheet.clientWidth &&
+          (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        sheet.scrollBy({ left: e.key === 'ArrowLeft' ? -48 : 48 })
+      } else if (scalable && (e.key === '+' || e.key === '=')) adjust(.5)
+      else if (scalable && e.key === '-') adjust(-.5)
+      else if (scalable && e.key === '0') setZoom(1)
+      else if (pages > 1 && e.key === 'ArrowLeft') setPage(Math.max(1, page - 1))
+      else if (pages > 1 && e.key === 'ArrowRight') setPage(Math.min(pages, page + 1))
+      else return
+      e.preventDefault()
+    }
+    return () => { keys.current = null }
+  }, [keys, page, pages, ready, scalable])
+
+  async function copy() {
+    clearTimeout(copyTimer.current)
+    try {
+      await navigator.clipboard.writeText(copyText)
+      setCopied('success')
+    } catch { setCopied('failed') }
+    copyTimer.current = window.setTimeout(() => setCopied(undefined), 2200)
   }
 
   return (
-    <MailDialog title={tr("附件预览 ·") + " " + file.name} close={close} onKeyDown={shortcut}>
+    <>
       <div className="am-preview-top">
+        <FileBadge kind={kind}/>
         <div>
-          <strong title={file.name}>{file.name}</strong>
+          <strong title={file.name} dir="auto">{file.name}</strong>
           <small>
-            {sizeLabel(file.size)}
-            <span role="status">{requested ? tr("已发起下载") : ''}</span>
+            <span>{kindLabel(kind)} · {fileSize(file.size)}{info && !requested && !copied &&
+              <span className="av-meta"> · {info}</span>}</span>
+            <span role="status">{requested ? tr('已发起下载') : copied === 'success' ? tr('已复制') : ''}</span>
           </small>
         </div>
+        {copyText && (
+          <button type="button" aria-label={tr('复制全文')} title={tr('复制全文')} onClick={copy}>
+            {copied === 'success' ? <Check/> : <Copy/>}
+          </button>
+        )}
         <button
           type="button"
           className="am-download"
@@ -388,6 +447,7 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
           }}
         >
           {requested ? <Check /> : <Download />}
+          {fallback && <span className="av-download-label">{tr('下载')}</span>}
         </button>
         <button
           type="button"
@@ -397,39 +457,50 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
           <X />
         </button>
       </div>
-      <div className="am-view">
-        <div
-          className="am-sheet"
-          ref={host}
-          aria-busy={loading && !error}
-          aria-hidden={Boolean(error)}
-          tabIndex={zoom > 1 ? 0 : undefined}
-        >
-          {kind === 'image' && url && (
-            <img
-              ref={picture}
-              src={url}
-              alt={file.name}
-              onLoad={() => setImageReady(true)}
-              onError={() => setError(tr("图片无法显示，请下载原文件查看。"))}
-            />
-          )}
-        </div>
-        {error || kind === 'file' ? (
+      <div className="am-view" data-kind={kind} data-fallback={fallback}>
+        {scalable && (
+          <div className="am-sheet" ref={host} aria-busy={loading && !error}
+            aria-hidden={Boolean(error)} tabIndex={zoom > 1 ? 0 : undefined}>
+            {kind === 'image' && url && (
+              <img ref={picture} src={url} alt={file.name}
+                onLoad={() => setImageReady(true)}
+                onError={() => setError(tr('图片无法显示，请下载原文件查看。'))}/>
+            )}
+          </div>
+        )}
+        {content && <div className="av-document" ref={host} tabIndex={0} aria-label={file.name} role="region">
+          {documentPage}
+        </div>}
+        {url && kind === 'video' && !error && (
+          <video className="av-player" controls playsInline preload="metadata" src={url} aria-label={file.name}
+            onLoadedMetadata={() => setLoading(false)} onError={() => setError(mediaError)}/>
+        )}
+        {url && kind === 'audio' && !error && (
+          <div className="av-audio">
+            <Music2 aria-hidden/>
+            <audio controls preload="metadata" src={url} aria-label={file.name}
+              onLoadedMetadata={() => setLoading(false)} onError={() => setError(mediaError)}/>
+          </div>
+        )}
+        {fallback ? (
           <div className="am-file-message" role="status">
-            <FileText aria-hidden="true" />
-            {error || tr("此文件暂不支持预览，可下载后打开。")}
+            <FileBadge kind={kind}/>
+            {error || tr('此文件暂不支持预览，可下载后打开。')}
           </div>
         ) : (
           loading && (
             <PreviewProgress>
-              {kind === 'image' ? tr("正在打开图片…") : pdf ? tr('正在渲染第 {page} 页…', { page }) : tr("正在打开 PDF…")}
+              {kind === 'image' ? tr('正在打开图片…') : pdf ? tr('正在渲染第 {page} 页…', { page })
+                : kind === 'pdf' ? tr('正在打开 PDF…') : tr('正在打开附件…')}
             </PreviewProgress>
           )
         )}
       </div>
-      {kind !== 'file' && (!error || ready) && (
+      {content?.truncated && <small className="av-status">{tr('预览内容已截取，下载可查看完整文件。')}</small>}
+      {copied === 'failed' && <small role="status" className="av-status">{tr('复制失败，请手动选择文本。')}</small>}
+      {(scalable || pages > 1 || sheetName) && (!error || ready) && (
         <div className="am-page-controls" aria-hidden={!ready} inert={!ready}>
+          {sheetName && <span className="av-sheet-name" title={sheetName} dir="auto">{sheetName}</span>}
           {pages > 1 && (
             <>
               <button
@@ -456,40 +527,44 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
               >
                 <ChevronRight />
               </button>
-              <i aria-hidden="true" />
+              {scalable && <i aria-hidden="true"/>}
             </>
           )}
-          <button
-            type="button"
-            disabled={!ready || zoom <= 1}
-            title={tr("缩小（−）")}
-            aria-label={tr("缩小")}
-            onClick={() => adjust(-0.5)}
-          >
-            <Minus />
-          </button>
-          <button
-            type="button"
-            className="am-scale"
-            disabled={zoom === 1}
-            aria-label={tr("适应窗口")}
-            title={tr("适应窗口（0）")}
-            onClick={() => setZoom(1)}
-          >
-            <span key={zoom}>{zoom * 100}%</span>
-          </button>
-          <button
-            type="button"
-            disabled={!ready || zoom >= 3}
-            aria-label={tr("放大")}
-            title={tr("放大（+）")}
-            onClick={() => adjust(0.5)}
-          >
-            <Plus />
-          </button>
+          {scalable && (
+            <>
+              <button
+                type="button"
+                disabled={!ready || zoom <= 1}
+                title={tr("缩小（−）")}
+                aria-label={tr("缩小")}
+                onClick={() => adjust(-0.5)}
+              >
+                <Minus />
+              </button>
+              <button
+                type="button"
+                className="am-scale"
+                disabled={zoom === 1}
+                aria-label={tr("适应窗口")}
+                title={tr("适应窗口（0）")}
+                onClick={() => setZoom(1)}
+              >
+                <span key={zoom}>{zoom * 100}%</span>
+              </button>
+              <button
+                type="button"
+                disabled={!ready || zoom >= 3}
+                aria-label={tr("放大")}
+                title={tr("放大（+）")}
+                onClick={() => adjust(0.5)}
+              >
+                <Plus />
+              </button>
+            </>
+          )}
         </div>
       )}
-    </MailDialog>
+    </>
   )
 }
 
@@ -581,7 +656,7 @@ export function Attachments({ files, onRemove, disabled }: AttachmentProps) {
   return (
     <div ref={group} className="am-files" role="group" aria-label={tr("附件")}>
       {files.map((file, i) => {
-        const kind = kindOf(file)
+        const kind = attachmentKind(file)
         const id = JSON.stringify([file.name, file.size, file.lastModified])
         const occurrence = occurrences.get(id) ?? 0
         occurrences.set(id, occurrence + 1)
@@ -593,26 +668,18 @@ export function Attachments({ files, onRemove, disabled }: AttachmentProps) {
             <button
               type="button"
               className="am-peek"
-              aria-label={tr("预览附件") + " " + file.name}
+              aria-label={(kind === 'file' ? tr('仅下载') : tr('预览附件')) + " " + file.name}
               title={file.name}
               disabled={disabled}
               onClick={() => setActive(file)}
               aria-haspopup="dialog"
             >
-              {kind === 'pdf' ? (
-                <span aria-hidden="true" className="am-badge am-pdf">
-                  PDF
-                </span>
-              ) : (
-                <span className={'am-badge am-' + kind} aria-hidden="true">
-                  {kind === 'image' ? <FileImage /> : <FileText />}
-                </span>
-              )}
+              <FileBadge kind={kind}/>
               <span className="am-file-name">
-                <b>{file.name}</b>
-                <small>{sizeLabel(file.size)}</small>
+                <b dir="auto">{file.name}</b>
+                <small>{kindLabel(kind)} · {fileSize(file.size)}</small>
               </span>
-              {!onRemove && <Eye aria-hidden="true" />}
+              {!onRemove && (kind === 'file' ? <Download aria-hidden/> : <Eye aria-hidden/>)}
             </button>
             {onRemove && (
               <button
@@ -629,7 +696,7 @@ export function Attachments({ files, onRemove, disabled }: AttachmentProps) {
           </div>
         )
       })}
-      {active && files.includes(active) && <Preview file={active} close={() => setActive(null)} />}
+      {active && files.includes(active) && <Preview file={active} files={files} close={() => setActive(null)} />}
     </div>
   )
 }

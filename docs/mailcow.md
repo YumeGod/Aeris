@@ -47,7 +47,7 @@ dig +short TXT _dmarc.example.com
 
 ## 3. 先开放已有邮箱登录
 
-本机编辑项目根目录的 `aeris.config.json`。托管时编辑 `AERIS_CONFIG_FILE` 指向的独立 JSON，默认部署步骤使用 `/etc/aeris/aeris.config.json`。下例仅允许自有域名的已有邮箱登录。要同时提供其他入口，在 `login` 中打开相应开关，并按[登录配置](../README.md#配置登录入口)填写所需参数。
+本机编辑项目根目录的 `aeris.config.json`。托管时编辑 `AERIS_CONFIG_FILE` 指向的独立 JSON，默认部署步骤使用 `/etc/aeris/aeris.config.json`。下例仅允许自有域名的已有邮箱登录。要同时提供其他入口，在 `login` 中打开相应开关，并按[登录配置](setup.md#配置登录入口)填写所需参数。
 
 ```json
 {

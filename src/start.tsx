@@ -1,4 +1,5 @@
 // Keep the cascade stable across lazy routes and the login-to-inbox transition.
+import './typography.css'
 import './glass.css'
 import './passwordEye.css'
 import './factor.css'
@@ -30,6 +31,8 @@ import './railGroups.css'
 import './webmail.css'
 import './planner.css'
 
+import { useLanguage } from './LanguageSwitch'
+import { onLanguageChange, restoreLanguage, subscribeLanguage, t } from './i18n'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { StartupError, Welcome } from './Login'
@@ -58,6 +61,7 @@ function prepareWorkspace() {
 }
 
 function App({ initial, ticket, restored }: { initial: Mailbox[]; ticket?: string; restored?: typeof import('./main') }) {
+  useLanguage()
   const [loaded, setLoaded] = useState(restored)
   const [failed, setFailed] = useState(false)
   const Aeris = loaded?.Aeris
@@ -95,7 +99,15 @@ function App({ initial, ticket, restored }: { initial: Mailbox[]; ticket?: strin
 }
 
 const app = createRoot(document.getElementById('root')!)
-if (preview) document.title = 'Aeris 邮箱 · 本地模拟'
+const setupPage = location.pathname === '/setup'
+const adminPage = /^\/admin\/?$/.test(location.pathname)
+function updateTitle() {
+  document.title = setupPage ? t('安装 Aeris') : adminPage
+    ? preview ? t('Aeris 站点管理 · 本地模拟') : t('Aeris 站点管理')
+    : preview ? t('Aeris 邮箱 · 本地模拟') : t('Aeris 邮箱')
+}
+subscribeLanguage(updateTitle)
+window.addEventListener('languagechange', onLanguageChange)
 // Other tabs must re-check the authenticated session immediately on sign-out,
 // without passing credentials, mail content or addresses between tabs.
 const sessionEvents = typeof BroadcastChannel === 'function' ? new BroadcastChannel('aeris-session') : null
@@ -118,9 +130,17 @@ async function boot() {
     app.render(<StartupError rain={rain} retry={boot} />)
   }
 }
-if (/^\/admin\/?$/.test(location.pathname)) {
-  document.title = preview ? 'Aeris 站点管理 · 本地模拟' : 'Aeris 站点管理'
-  void import('./admin/Admin').then(({ Admin }) => app.render(<Admin />)).catch(() => {
-    app.render(<main className="mail" style={{ padding: 36 }}>管理界面载入失败，请刷新重试。</main>)
-  })
-} else void boot()
+async function start() {
+  await restoreLanguage()
+  updateTitle()
+  if (setupPage) {
+    void import('./Setup').then(({ Setup }) => app.render(<Setup rain={rain} />)).catch(() => {
+      app.render(<StartupError rain={rain} retry={async () => location.reload()} />)
+    })
+  } else if (adminPage) {
+    void import('./admin/Admin').then(({ Admin }) => app.render(<Admin />)).catch(() => {
+      app.render(<main className="mail" style={{ padding: 36 }}>{t('管理界面载入失败，请刷新重试。')}</main>)
+    })
+  } else void boot()
+}
+void start()

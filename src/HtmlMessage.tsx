@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { preview } from './preview'
@@ -31,18 +32,18 @@ function Permission({
       onCancel={event => { event.preventDefault(); event.stopPropagation(); cancel() }}>
       <div className="panel-warning">
         <h2 id={title}>
-          {action.type === 'write' ? '写一封新邮件？' : '打开外部链接？'}
+          {action.type === 'write' ? tr("写一封新邮件？") : tr("打开外部链接？")}
         </h2>
         <p id={detail}>
           {action.type === 'write' ? <bdi>{action.address}</bdi> : <>
-              即将在新标签页访问 <strong dir="ltr">{action.url.host}</strong>
+              {tr("即将在新标签页访问")} <strong dir="ltr">{action.url.host}</strong>
               <span dir="ltr" className="html-url" tabIndex={0}>{action.url.href}</span>
             </>}
         </p>
         <div className="aeris-panel-actions">
-          <button type="button" onClick={cancel}>取消</button>
+          <button type="button" onClick={cancel}>{tr("取消")}</button>
           <button type="button" className="panel-primary" onClick={accept}>
-            {action.type === 'write' ? '写邮件' : '打开链接'}
+            {action.type === 'write' ? tr("写邮件") : tr("打开链接")}
           </button>
         </div>
       </div>
@@ -57,7 +58,7 @@ export function HtmlMessage({ message, prefs, onMailto }: {
 }) {
   const src = readerSource(message, prefs)
   const text = message.body.trim() ? <p className="remote-body" dir="auto">{message.body}</p>
-    : <small className="remote-empty">这封邮件没有纯文本正文。</small>
+    : <small className="remote-empty">{tr("这封邮件没有纯文本正文。")}</small>
   if (!src) return text
   return <FormattedBody key={src} src={src} message={message} onMailto={onMailto} fallback={text} />
 }
@@ -88,7 +89,7 @@ function FormattedBody({ src, message, onMailto, fallback }: {
   if (failed) return fallback
   return (
     <div className="html-message">
-      <iframe className="html-frame" ref={frame} title="HTML 邮件正文" loading="lazy"
+      <iframe className="html-frame" ref={frame} title={tr("HTML 邮件正文")} loading="lazy"
         referrerPolicy="no-referrer" sandbox="allow-same-origin" src={src}
         onLoad={event => {
           const el = event.currentTarget

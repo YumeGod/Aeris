@@ -1,3 +1,4 @@
+import { t as tr, language } from './i18n.ts'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Download, LoaderCircle, Printer, RefreshCw, X } from 'lucide-react'
@@ -34,7 +35,7 @@ export function LetterSheet({ title, subtitle, close, children, actions }: {
             <h2 id={heading}>{title}</h2>
             <p title={subtitle} dir="auto">{subtitle}</p>
           </div>
-          <Icon label="关闭" icon={X} onClick={dismiss} />
+          <Icon label={tr("关闭")} icon={X} onClick={dismiss} />
         </header>
         {children}
         <footer className="aeris-panel-actions">{actions(dismiss)}</footer>
@@ -56,7 +57,7 @@ function SourceSheet({ box, message, close }: Props) {
     setProblem('')
     request<{base64: string}>({ id, email }, 'source', { id: message.id }, signal)
       .then(result => { if (!signal.aborted) setDocument(sourceDocument(result.base64)) })
-      .catch(err => { if (!signal.aborted) setProblem(err.message || '无法加载原始邮件。') })
+      .catch(err => { if (!signal.aborted) setProblem(err.message || tr("无法加载原始邮件。")) })
     return () => controller.abort()
   }, [id, email, message.id, attempt])
 
@@ -72,26 +73,26 @@ function SourceSheet({ box, message, close }: Props) {
   }
 
   return (
-    <LetterSheet title="原始邮件" subtitle={message.subject || '（无主题）'} close={close}
+    <LetterSheet title={tr("原始邮件")} subtitle={message.subject || tr("（无主题）")} close={close}
       actions={() => <>
         {documentData && documentData.pages > 1 && <div className="letter-pager">
-          <Icon icon={ChevronLeft} label="上一页" disabled={!page} onClick={() => turn(page - 1)} />
+          <Icon icon={ChevronLeft} label={tr("上一页")} disabled={!page} onClick={() => turn(page - 1)} />
           <span aria-live="polite">{page + 1} / {documentData.pages}</span>
-          <Icon icon={ChevronRight} label="下一页" disabled={page + 1 === documentData.pages} onClick={() => turn(page + 1)} />
+          <Icon icon={ChevronRight} label={tr("下一页")} disabled={page + 1 === documentData.pages} onClick={() => turn(page + 1)} />
         </div>}
         {problem
           ? <button type="button" className="panel-primary" onClick={() => retry(n => n + 1)}>
-              <RefreshCw/>重新加载
+              <RefreshCw/>{tr("重新加载")}
             </button>
           : <button type="button" className="panel-primary" onClick={download} disabled={!documentData}>
-              <Download/>下载 .eml
+              <Download/>{tr("下载 .eml")}
             </button>}
       </>}>
       {documentData
         ? <pre className="letter-sheet-scroll letter-source" dir="ltr" key={page} tabIndex={0}
-            aria-label="原始邮件源码">{preview}</pre>
+            aria-label={tr("原始邮件源码")}>{preview}</pre>
         : <div className="letter-pending" role={problem ? 'alert' : 'status'}>
-            {problem || <><LoaderCircle className="login-busy" size={17} aria-hidden/>正在读取原始邮件…</>}
+            {problem || <><LoaderCircle className="login-busy" size={17} aria-hidden/>{tr("正在读取原始邮件…")}</>}
           </div>}
     </LetterSheet>
   )
@@ -103,17 +104,17 @@ function PrintCopy({ message, box }: Omit<Props, 'close'>) {
   const contact = from && from !== email && email ? from + ' <' + email + '>' : email || from
   return (
     <article className="letter-print-copy">
-      <h2 dir="auto">{subject || '（无主题）'}</h2>
+      <h2 dir="auto">{subject || tr("（无主题）")}</h2>
       <dl>
-        <dt>发件人</dt><dd><bdi>{contact || '未知发件人'}</bdi></dd>
-        {to && <><dt>收件人</dt><dd><bdi>{to}</bdi></dd></>}
-        {cc && <><dt>抄送</dt><dd><bdi>{cc}</bdi></dd></>}
-        {own && bcc && <><dt>密送</dt><dd><bdi>{bcc}</bdi></dd></>}
-        <dt>时间</dt><dd>{new Date(date).toLocaleString('zh-CN', { hour12: false })}</dd>
+        <dt>{tr("发件人")}</dt><dd><bdi>{contact || tr("未知发件人")}</bdi></dd>
+        {to && <><dt>{tr("收件人")}</dt><dd><bdi>{to}</bdi></dd></>}
+        {cc && <><dt>{tr("抄送")}</dt><dd><bdi>{cc}</bdi></dd></>}
+        {own && bcc && <><dt>{tr("密送")}</dt><dd><bdi>{bcc}</bdi></dd></>}
+        <dt>{tr("时间")}</dt><dd>{new Date(date).toLocaleString(language(), { hour12: false })}</dd>
       </dl>
       {partial && <small>{partial}</small>}
-      <p dir="auto">{body.trim() ? body : '这封邮件没有纯文本正文。'}</p>
-      {files.length > 0 && <footer>附件 · {files.map(file => file.name).join('、')}</footer>}
+      <p dir="auto">{body.trim() ? body : tr("这封邮件没有纯文本正文。")}</p>
+      {files.length > 0 && <footer>{tr("附件 ·")} {files.map(file => file.name).join('、')}</footer>}
     </article>
   )
 }
@@ -123,10 +124,10 @@ function PrintSheet({ message, box, close }: Props) {
   // hidden conversations or remote images. This also paginates long letters.
   const copy = <PrintCopy message={message} box={box} />
   return (
-    <LetterSheet title="打印预览" subtitle="按纯文本排版，附件仅列出文件名" close={close}
+    <LetterSheet title={tr("打印预览")} subtitle={tr("按纯文本排版，附件仅列出文件名")} close={close}
       actions={dismiss => <>
-        <button type="button" onClick={dismiss}>取消</button>
-        <button type="button" className="panel-primary" onClick={() => window.print()}><Printer/>打印</button>
+        <button type="button" onClick={dismiss}>{tr("取消")}</button>
+        <button type="button" className="panel-primary" onClick={() => window.print()}><Printer/>{tr("打印")}</button>
       </>}>
       <div className="letter-sheet-scroll" tabIndex={0}>{copy}</div>
       {createPortal(<div className="aeris-print-page" aria-hidden>{copy}</div>, document.body)}

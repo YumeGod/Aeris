@@ -21,8 +21,7 @@ function localKey(directory) {
   return readFileSync(path, 'utf8').trim()
 }
 
-export function createRuntime(env = process.env) {
-  const policy = readConfig(env)
+export function createRuntime(env = process.env, policy = readConfig(env)) {
   const { adminKey, backupAt } = adminSettings(policy, env)
   const origin = env.AERIS_PUBLIC_ORIGIN || undefined
   if (origin && (!origin.startsWith('https://') || origin !== new URL(origin).origin))

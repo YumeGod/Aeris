@@ -1,0 +1,63 @@
+.language-switch {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  flex: none;
+}
+.language-switch [role="alert"] {
+  font-size: 12px;
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto auto;
+  white-space: nowrap;
+  color: var(--sub);
+}
+.mail .language-switch button {
+  min-height: 36px;
+  font-size: 12.5px;
+  font-weight: 500;
+  border-radius: 22px;
+  padding: 0 12px;
+  gap: 8px;
+  color: var(--sub);
+  transition: color var(--quick), background-color var(--smooth), var(--press-transition);
+}
+.language-switch button svg { flex: none; stroke-width: 1.7; }
+.mail .language-switch button:is(:hover,:focus-visible,[aria-expanded=true]) {
+  color: var(--focus);
+  background-color: color-mix(in srgb, var(--sub) 7%, transparent);
+}
+.mail .language-switch[data-compact] button {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+.login-tools { display: flex; align-items: center; gap: 7px; }
+@media (prefers-reduced-motion: no-preference) {
+  .language-switch button span { animation: tool-in var(--smooth) var(--ease-out); }
+  .login-tools > .ico svg, .adm-work footer .theme svg {
+    animation: select-in var(--smooth) var(--ease-out) backwards;
+  }
+}
+
+/* The three equal water lenses must always match the button hit areas.
+   At tablet widths use the existing filter menu to leave room for search. */
+@container (min-width: 686px) {
+  .mail:lang(en) .scope button { width: 94px; }
+}
+@container (min-width: 686px) and (max-width: 1079px) {
+  .mail:lang(en)[data-spread='no'] .heading .scope { display: none; }
+  .mail:lang(en)[data-spread='no'] .heading .filter-icon { display: inline-flex; }
+}
+.mail:lang(en) .aeris-settings .pref-choices label span {
+  white-space: normal;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+  padding: 4px;
+}
+@media (max-width: 420px) {
+  .mail:lang(en) .aeris-settings .pref-body > .pref-sections .pref-choices label span {
+    font-size: 11.5px;
+    min-height: 42px;
+  }
+}

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import type { CustomFolderId, Mailbox, Message } from './model.ts'
 import { movedMessage, patchMessage, withoutMessage } from './mail.ts'
 import { request, MailError } from './remote.ts'
@@ -74,12 +75,12 @@ export async function applyMailRules(
   if (!initial || (!ruleId && !validCursor(cursor))) return result
   const rules = (initial.prefs.rules ?? []).filter((rule) => (ruleId ? rule.id === ruleId : rule.enabled))
   if (!rules.length) {
-    if (ruleId) result.problem = '规则已变更，请重新检查。'
+    if (ruleId) result.problem = tr("规则已变更，请重新检查。")
     return result
   }
   const usable = rules.filter((rule) => ruleAvailable(initial, rule))
   if (ruleId && !usable.length) {
-    result.problem = '目标文件夹或标签已失效，请先修改规则。'
+    result.problem = tr("目标文件夹或标签已失效，请先修改规则。")
     return result
   }
   const selected = ruleId ? new Set(ids) : undefined
@@ -119,7 +120,7 @@ export async function applyMailRules(
           throw new Error()
       } catch (err) {
         if (err instanceof MailError && err.code === 'DISCONNECTED') throw err
-        result.problem = '未能确认规则的移动结果，请同步后核对收件箱。'
+        result.problem = tr("未能确认规则的移动结果，请同步后核对收件箱。")
         break
       }
     }
@@ -135,8 +136,8 @@ export async function applyMailRules(
     if (!key) {
       // The provider accepted MOVE without a new UID. Never attach labels to
       // an unverified destination or guess by subject.
-      edit(withoutMessage(latest, id), true)
-      result.problem = '邮件已移动，服务器未返回新编号。请同步后核对标签。'
+      edit(withoutMessage(latest, id, folder), true)
+      result.problem = tr("邮件已移动，服务器未返回新编号。请同步后核对标签。")
       continue
     }
     const tags = new Set(current.tags)

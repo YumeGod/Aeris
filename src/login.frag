@@ -11,6 +11,8 @@ uniform vec2 pane; // corner radius, opacity
 uniform vec4 wing;
 uniform vec2 wingPane, dropSides;
 uniform vec2 sides[LENS_COUNT];
+#else
+uniform vec4 toolBounds;
 #endif
 
 float band(float d, float width) { float a=d/width; return exp(-a*a); }
@@ -156,15 +158,18 @@ void main() {
   vec3 c=under;
   float coverage=0.;
   bool cursor=dropHit(p);
+  bool inBounds=all(greaterThan(p,bounds.xy)) && all(lessThan(p,bounds.zw));
 #ifdef WORKSPACE
   // A workspace has two independently entering panes. Each control
   // already includes the opacity of the pane it belongs to.
   float visibility=1.;
   cursor=cursor && p.x>=dropSides.x && p.x<=dropSides.y;
 #else
-  float visibility=pane.y;
+  bool inTools=all(greaterThan(p,toolBounds.xy)) && all(lessThan(p,toolBounds.zw));
+  float visibility=inTools?1.:pane.y;
+  inBounds=inBounds || inTools;
 #endif
-  if (visibility>.001 && (cursor || (all(greaterThan(p,bounds.xy)) && all(lessThan(p,bounds.zw))))) {
+  if (visibility>.001 && (cursor || inBounds)) {
     // During a form swap, blend the incoming and carried lenses against
     // the same pane. Stacking two refracted highlights would cause a flash.
     float nearest=16., entering=16.;

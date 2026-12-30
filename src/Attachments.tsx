@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Check,
@@ -62,7 +63,7 @@ function downloadFile(file: File) {
   const url = URL.createObjectURL(file.slice(0, file.size, 'application/octet-stream'))
   const link = document.createElement('a')
   link.href = url
-  link.download = file.name.replace(/[/\\\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '_') || '附件'
+  link.download = file.name.replace(/[/\\\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '_') || tr("附件")
   link.click()
   // The browser may still be reading the download when the preview closes.
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
@@ -230,7 +231,7 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
         .catch(() => undefined)
         .then((image) => {
           if (closed) return
-          if (!image) return setError('无法验证图片格式，仅支持下载原文件。')
+          if (!image) return setError(tr("无法验证图片格式，仅支持下载原文件。"))
           objectUrl = URL.createObjectURL(image)
           setUrl(objectUrl)
         })
@@ -266,8 +267,8 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
       if (!closed)
         setError(
           reason?.name === 'PasswordException'
-            ? '此 PDF 需要密码，请下载后打开。'
-            : '无法预览此 PDF，请下载原文件查看。',
+            ? tr("此 PDF 需要密码，请下载后打开。")
+            : tr("无法预览此 PDF，请下载原文件查看。"),
         )
     })
     return () => {
@@ -290,7 +291,7 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
       const img = picture.current
       if (img) {
         if (!img.naturalWidth || !img.naturalHeight) {
-          setError('图片无法显示，请下载原文件查看。')
+          setError(tr("图片无法显示，请下载原文件查看。"))
           return
         }
         const fit = Math.min(width / img.naturalWidth, height / img.naturalHeight) * zoom
@@ -315,14 +316,14 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
         canvas.width = Math.ceil(viewport.width)
         canvas.height = Math.ceil(viewport.height)
         canvas.setAttribute('role', 'img')
-        canvas.setAttribute('aria-label', file.name + '，第 ' + page + ' 页')
+        canvas.setAttribute('aria-label', tr('{name}，第 {page} 页', { name: file.name, page }))
         renderTask = sheet.render({ canvas, viewport })
         await renderTask.promise
         if (current !== generation) return
         present(target, canvas, base.width * fit, base.height * fit, page, zoom)
         setLoading(false)
       } catch {
-        if (current === generation) setError('此页无法预览，请下载原文件查看。')
+        if (current === generation) setError(tr("此页无法预览，请下载原文件查看。"))
       }
     }
     if (pdf) setLoading(true)
@@ -364,20 +365,20 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
   }
 
   return (
-    <MailDialog title={'附件预览 · ' + file.name} close={close} onKeyDown={shortcut}>
+    <MailDialog title={tr("附件预览 ·") + " " + file.name} close={close} onKeyDown={shortcut}>
       <div className="am-preview-top">
         <div>
           <strong title={file.name}>{file.name}</strong>
           <small>
             {sizeLabel(file.size)}
-            <span role="status">{requested ? '已发起下载' : ''}</span>
+            <span role="status">{requested ? tr("已发起下载") : ''}</span>
           </small>
         </div>
         <button
           type="button"
           className="am-download"
-          aria-label={'下载 ' + file.name}
-          title="下载附件"
+          aria-label={tr("下载") + " " + file.name}
+          title={tr("下载附件")}
           data-requested={requested}
           onClick={() => {
             downloadFile(file)
@@ -391,7 +392,7 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
         <button
           type="button"
           onClick={(e) => dismissDialog(e.currentTarget.closest('dialog'), close)}
-          aria-label="关闭预览"
+          aria-label={tr("关闭预览")}
         >
           <X />
         </button>
@@ -410,19 +411,19 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
               src={url}
               alt={file.name}
               onLoad={() => setImageReady(true)}
-              onError={() => setError('图片无法显示，请下载原文件查看。')}
+              onError={() => setError(tr("图片无法显示，请下载原文件查看。"))}
             />
           )}
         </div>
         {error || kind === 'file' ? (
           <div className="am-file-message" role="status">
             <FileText aria-hidden="true" />
-            {error || '此文件暂不支持预览，可下载后打开。'}
+            {error || tr("此文件暂不支持预览，可下载后打开。")}
           </div>
         ) : (
           loading && (
             <PreviewProgress>
-              {kind === 'image' ? '正在打开图片…' : pdf ? `正在渲染第 ${page} 页…` : '正在打开 PDF…'}
+              {kind === 'image' ? tr("正在打开图片…") : pdf ? tr('正在渲染第 {page} 页…', { page }) : tr("正在打开 PDF…")}
             </PreviewProgress>
           )
         )}
@@ -434,8 +435,8 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
               <button
                 type="button"
                 disabled={page <= 1}
-                aria-label="上一页"
-                title="上一页（←）"
+                aria-label={tr("上一页")}
+                title={tr("上一页（←）")}
                 onClick={() => setPage(page - 1)}
               >
                 <ChevronLeft />
@@ -449,8 +450,8 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
               <button
                 type="button"
                 disabled={page >= pages}
-                aria-label="下一页"
-                title="下一页（→）"
+                aria-label={tr("下一页")}
+                title={tr("下一页（→）")}
                 onClick={() => setPage(page + 1)}
               >
                 <ChevronRight />
@@ -461,8 +462,8 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
           <button
             type="button"
             disabled={!ready || zoom <= 1}
-            title="缩小（−）"
-            aria-label="缩小"
+            title={tr("缩小（−）")}
+            aria-label={tr("缩小")}
             onClick={() => adjust(-0.5)}
           >
             <Minus />
@@ -471,8 +472,8 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
             type="button"
             className="am-scale"
             disabled={zoom === 1}
-            aria-label="适应窗口"
-            title="适应窗口（0）"
+            aria-label={tr("适应窗口")}
+            title={tr("适应窗口（0）")}
             onClick={() => setZoom(1)}
           >
             <span key={zoom}>{zoom * 100}%</span>
@@ -480,8 +481,8 @@ export function Preview({ file, close }: { file: File; close: () => void }) {
           <button
             type="button"
             disabled={!ready || zoom >= 3}
-            aria-label="放大"
-            title="放大（+）"
+            aria-label={tr("放大")}
+            title={tr("放大（+）")}
             onClick={() => adjust(0.5)}
           >
             <Plus />
@@ -578,7 +579,7 @@ export function Attachments({ files, onRemove, disabled }: AttachmentProps) {
   // Keep surviving attachments mounted on removal, even when names repeat.
   const occurrences = new Map<string, number>()
   return (
-    <div ref={group} className="am-files" role="group" aria-label="附件">
+    <div ref={group} className="am-files" role="group" aria-label={tr("附件")}>
       {files.map((file, i) => {
         const kind = kindOf(file)
         const id = JSON.stringify([file.name, file.size, file.lastModified])
@@ -592,7 +593,7 @@ export function Attachments({ files, onRemove, disabled }: AttachmentProps) {
             <button
               type="button"
               className="am-peek"
-              aria-label={'预览附件 ' + file.name}
+              aria-label={tr("预览附件") + " " + file.name}
               title={file.name}
               disabled={disabled}
               onClick={() => setActive(file)}
@@ -617,9 +618,9 @@ export function Attachments({ files, onRemove, disabled }: AttachmentProps) {
               <button
                 type="button"
                 className="am-remove"
-                title="移除附件"
+                title={tr("移除附件")}
                 disabled={disabled}
-                aria-label={'移除附件 ' + file.name}
+                aria-label={tr("移除附件") + " " + file.name}
                 onClick={(event) => remove(event.currentTarget, i)}
               >
                 <X />

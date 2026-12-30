@@ -53,13 +53,14 @@ function folderChoice(selected: Element, area: DOMRect, offset: number) {
 // One pair per surface. The fixed drop stays on the selected option while
 // the second one follows the pointer. Without a nearby selection the first
 // drop briefly trails the second. Springs live in content coordinates.
-export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' | 'rows') {
+export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' | 'rows' | 'utilities') {
   const contacts = host.matches('.am-contacts')
   const dialog = host.matches('dialog')
   const form = dialog || host.matches('.login-page')
   const actions = `:is(${dialog ? dialogActions : loginActions}):not(:disabled, [inert] *)`
   const toolbar = host.matches('.am-format,.batch-options')
-  const scope = toolbar || host.matches('.scope') || layout === 'horizontal' || layout === 'vertical'
+  const utilities = layout === 'utilities'
+  const scope = toolbar || host.matches('.scope') || layout === 'horizontal' || layout === 'vertical' || utilities
   const routing = host.matches('.routing')
   const messages = layout === 'rows' || host.matches('.list')
   const select = host.matches('.pop-select')
@@ -69,7 +70,9 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
   const multi = host.matches('.pop-more')
   const hover = form ? actions + ':is(:hover,:active)' : 'button:enabled:is(:hover,:active)'
   const focus = form ? actions + ':is(:focus-visible,:has(:focus-visible))' : 'button:focus-visible'
-  let list: HTMLElement = host
+  // The narrow dock uses display:contents. Its buttons still have real
+  // rectangles, but only the dock itself has a usable scroll/clip region.
+  let list: HTMLElement = utilities ? host.closest<HTMLElement>('.dock') ?? host : host
   let group: Element | null = null
   let clip: Element | null = null
   let lens: ReturnType<typeof advanceLens>
@@ -130,7 +133,7 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
       }
       return committed ?? host.querySelector(pressed)
     }
-    if (dialog) {
+    if (form) {
       const radios = node.closest('[role=radiogroup]')
       if (radios) return radios.querySelector('label:has(input:checked)')
       if (list !== host && list.matches('.label-list')) return list.querySelector('li[data-active=true]')
@@ -184,6 +187,10 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
   }
 
   function explored() {
+    if (utilities || layout === 'horizontal') {
+      const expanded = host.querySelector('button[aria-haspopup=listbox][aria-expanded=true]')
+      if (expanded) return expanded
+    }
     if (contacts) return host.querySelector(host.hasAttribute('data-navigating')
       ? '[aria-selected=true]' : '[aria-selected=true]:hover')
     if (committed && host.inert) return committed
@@ -214,10 +221,12 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
       if (!reduced && !blocked && gap < .065 && !node && previousNode?.isConnected) node = previousNode
     }
     if (form && group?.isConnected === false) reset()
-    if (!node && !lens && !scope && !routing) return reset()
+    if (!node && !lens && (!scope || utilities) && !routing) return reset()
     if (node) locate(node)
-    const across = (scope && layout !== 'vertical') || !!group
     const area = list.getBoundingClientRect()
+    const strip = utilities && host.getBoundingClientRect()
+    const across = strip ? (strip.width ? strip.width > strip.height : area.width > area.height)
+      : (scope && layout !== 'vertical') || !!group
     const offset = list.scrollTop
     const inner = (routing ? host.closest('.reading') : clip)?.getBoundingClientRect()
     const box = node && measure(node, area, offset)
@@ -324,8 +333,9 @@ export function menuLens(host: HTMLElement, layout?: 'horizontal' | 'vertical' |
 }
 
 // Both renderers take CSS-pixel geometry relative to their own canvas.
-export function bindDrops(gl: WebGLRenderingContext, program: WebGLProgram, messages = false) {
-  const uniform = (name: string) => gl.getUniformLocation(program, messages ? 'mail' + name : name)
+export function bindDrops(gl: WebGLRenderingContext, program: WebGLProgram, prefix: '' | 'mail' | 'rail' = '') {
+  const messages = prefix === 'mail'
+  const uniform = (name: string) => gl.getUniformLocation(program, prefix + name)
   const still = uniform('dropFixed'), cursor = uniform('dropCursor'), shape = uniform('dropShape')
   const light = uniform('dropLight'), clip = uniform('dropClip')
   const last = messages && uniform('dropLast'), lastLight = messages && uniform('dropLastLight')

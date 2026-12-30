@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 const chunk = 64 * 1024
 
 // Keep long MIME attachments out of the DOM. Adjust page boundaries by at
@@ -29,5 +30,5 @@ export function sourceDocument(base64: string) {
 export function sourceName(subject: string) {
   const safe = subject.replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '_')
     .trim().replace(/^\.+|\.+$/g, '')
-  return Array.from(safe || '原始邮件').slice(0, 60).join('') + '.eml'
+  return Array.from(safe || tr("原始邮件")).slice(0, 60).join('') + '.eml'
 }

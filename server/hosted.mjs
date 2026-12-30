@@ -55,6 +55,7 @@ const file = z.strictObject({
 const percent = z.number().min(0).max(100)
 const uniqueIds = list => new Set(list.map(item => item.id)).size === list.length
 const preferences = z.strictObject({
+  syncDrafts: z.boolean().optional(),
   undoSeconds: z.union([z.literal(0), z.int().min(5).max(30)]).optional(),
   rules: rulesSchema.optional(),
   templates: z.array(z.strictObject({
@@ -85,6 +86,11 @@ const schema = z.strictObject({
   tags: z.array(z.strictObject({ id, name: z.string().max(100), color: z.string().regex(/^#[a-f\d]{6}$/i) })).max(300),
   labels: z.array(z.strictObject({ id, tags: z.array(id).max(300), previousFolder: z.union([z.enum(['inbox','sent','archive','junk']), z.string().regex(/^custom-[a-f0-9]{24}$/)]).optional() })).max(10000),
   drafts: z.array(z.strictObject({
+    imap: z.strictObject({
+      state: z.enum(['queued', 'synced', 'conflict', 'uncertain']),
+      scope: z.string().regex(/^[a-f0-9]{24}$/).optional(),
+      remoteId: z.string().max(128).regex(/^d:[a-f0-9]{24}:[1-9]\d{0,9}:[1-9]\d{0,9}$/).optional(),
+    }).optional(),
     id, mode: z.enum(['reply','replyAll','new','forward']), threadId: z.string().max(1500).optional(),
     inReplyTo: z.string().max(1000).optional(), originalId: id.optional(),
     to: z.string().max(50000), cc: z.string().max(50000).optional(), bcc: z.string().max(50000).optional(),

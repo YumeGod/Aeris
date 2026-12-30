@@ -24,6 +24,45 @@ function menuFixture() {
   return { list, row, rect, cursor: menuLens(list) }
 }
 
+test('邮箱工具区与后台共享水滴拖尾，打开语言菜单后保留原按钮折射', () => {
+  for (const mode of ['wide', 'reading', 'phone']) {
+    const across = mode !== 'reading'
+    const { list, rect } = menuFixture()
+    Object.assign(rect, { width: mode === 'phone' ? 375 : 64, height: 162 })
+    const host = {
+      matches: () => false,
+      closest: () => list,
+      getBoundingClientRect: () => mode === 'phone' ? { width: 0, height: 0 }
+        : { width: across ? 185 : 38, height: across ? 38 : 185 },
+      querySelector: s => s.includes('aria-expanded') ? host.open : s.includes('hover') ? host.hover : null,
+    }
+    const icon = i => ({
+      ownerDocument: {}, isConnected: true,
+      getBoundingClientRect: () => ({
+        x: rect.x + 6 + (across ? 47 * i : 0), y: rect.y + 8 + (across ? 0 : 47 * i),
+        width: 38, height: 38,
+      }),
+    })
+    const lens = menuLens(host, 'utilities')
+    const language = icon(0)
+    host.hover = language
+    const first = lens.step(rect, 1, false)
+    assert.equal(first.across, across)
+    host.hover = icon(1)
+    const moving = lens.step(rect, 1 / 60, false)
+    assert.equal(moving.fixed.x, first.x)
+    assert.equal(moving.fixed.y, first.y)
+    host.open = language
+    host.hover = null
+    const held = lens.step(rect, 1, false)
+    assert.ok(Math.hypot(held.x - first.x, held.y - first.y) < .01)
+    assert.ok(held.alpha > 0 && !held.fixed)
+    assert.equal(lens.step(rect, 1 / 60, true).moving, false)
+    host.open = null
+    assert.equal(lens.step(rect, 1 / 60, true), undefined)
+  }
+})
+
 function mailFixture(height = 82, space = 6) {
   const { list, rect } = menuFixture()
   list.matches = selector => selector === '.list'

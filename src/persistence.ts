@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { remapItem, type FolderChange } from './folderChanges.ts'
 import type { ConnectionConfig, Draft, Mailbox, MailProfile, Provider } from './model.ts'
 import { MailError, remoteAccount, request } from './remote.ts'
@@ -14,6 +15,7 @@ export type LoginPolicy = {
   registration: boolean
   inviteRequired: boolean
   approvalRequired?: boolean
+  applicationLookup?: boolean
   generatedInvite?: boolean
   allowImap: boolean
   allowCustom: boolean
@@ -181,18 +183,18 @@ export function consumeSave(box: Mailbox, current = box) {
   }
   revision.conflict = revision.restored = false
   if (restored) clearProtectedDrafts(box.id)
-  const notice = conflict ? '草稿在其他设备有变动，已保留修改，请到草稿箱核对。'
-    : restored ? '已将未保存的内容恢复到草稿箱。' : '已合并其他设备的更改。'
+  const notice = conflict ? tr("草稿在其他设备有变动，已保留修改，请到草稿箱核对。")
+    : restored ? tr("已将未保存的内容恢复到草稿箱。") : tr("已合并其他设备的更改。")
   return { box: revision.previous, notice }
 }
 
 function checkCapacity(box: Mailbox, version: number, data: Parameters<typeof snapshotBytes>[3]) {
   if ((data.contacts?.length ?? 0) > 1000)
-    throw new MailError('通讯录最多保存 1000 位联系人。', 'TOO_LARGE')
+    throw new MailError(tr("通讯录最多保存 1000 位联系人。"), 'TOO_LARGE')
   if (data.drafts.length > 500)
-    throw new MailError('草稿箱最多保存 500 封，请先清理不再需要的草稿。', 'TOO_LARGE')
+    throw new MailError(tr("草稿箱最多保存 500 封，请先清理不再需要的草稿。"), 'TOO_LARGE')
   if (snapshotBytes(box.id, box.email, version, data) > vaultLimit)
-    throw new MailError('账户资料将超出 36 MiB，请移除部分附件或清理其他草稿。', 'TOO_LARGE')
+    throw new MailError(tr("账户资料将超出 36 MiB，请移除部分附件或清理其他草稿。"), 'TOO_LARGE')
 }
 
 async function upload(box: Mailbox, revision: Revision, client: VaultData, explicit: boolean) {
@@ -206,7 +208,7 @@ async function upload(box: Mailbox, revision: Revision, client: VaultData, expli
   }
   if (server !== revision.client) rebase(revision.client)
   for (let attempt = 0; ; attempt++) {
-    if (revisions.get(box.id) !== revision) throw new MailError('请重新登录。', 'DISCONNECTED')
+    if (revisions.get(box.id) !== revision) throw new MailError(tr("请重新登录。"), 'DISCONNECTED')
     if (data !== client) checkCapacity(box, version, data)
     try {
       const result = await request<{version: number}>(box, 'vault/save', {
@@ -229,7 +231,7 @@ async function upload(box: Mailbox, revision: Revision, client: VaultData, expli
       if (explicit && !attempt && client.drafts.length < revision.client.drafts.length) {
         revision.version = version
         revision.server = server
-        throw new MailError('其他设备已更新草稿箱，请核对后重试。', 'CONFLICT')
+        throw new MailError(tr("其他设备已更新草稿箱，请核对后重试。"), 'CONFLICT')
       }
       rebase(base)
     }
@@ -282,7 +284,7 @@ async function write(revision: Revision, box: Mailbox, explicit: boolean) {
 export function saveBox(box: Mailbox, autosave = false) {
   if (!runtime.hosted) return local.saveBox({ ...box, messages: box.messages.filter(item => !item.searchOnly) })
   const revision = revisions.get(box.id)
-  if (!revision) return Promise.reject(new MailError('请重新登录。', 'DISCONNECTED'))
+  if (!revision) return Promise.reject(new MailError(tr("请重新登录。"), 'DISCONNECTED'))
   // A slow upload must not queue another copy of every attachment per edit.
   // Only merge automatic saves that have not started. Explicit commits and
   // navigation barriers are always ordered after the preceding snapshot.
@@ -310,11 +312,11 @@ async function complete(identity: Identity, boxes: Mailbox[]) {
   const box = remoteAccount(identity.profile, previous, identity.account)
   if (previous && previous.email.toLowerCase() !== box.email.toLowerCase()) {
     await request(box, 'disconnect').catch(() => {})
-    throw new Error('账户地址已变更，请确认原账户和本地草稿。')
+    throw new Error(tr("账户地址已变更，请确认原账户和本地草稿。"))
   }
   if (!previous && boxes.some(b => b.email.toLowerCase() === box.email.toLowerCase())) {
     await request(box, 'disconnect').catch(() => {})
-    throw new Error('此邮箱已通过其他方式添加，请切换至原来的账户。')
+    throw new Error(tr("此邮箱已通过其他方式添加，请切换至原来的账户。"))
   }
   try {
     if (runtime.hosted) return await restore(identity)
@@ -322,12 +324,12 @@ async function complete(identity: Identity, boxes: Mailbox[]) {
     return box
   } catch (e) {
     await request(box, 'disconnect').catch(() => {})
-    throw e instanceof MailError ? e : new Error('无法保存邮箱，请检查设备的可用空间。')
+    throw e instanceof MailError ? e : new Error(tr("无法保存邮箱，请检查设备的可用空间。"))
   }
 }
 export async function passwordLogin(config: ConnectionConfig, boxes: Mailbox[], previous?: Mailbox) {
   const exists = boxes.find(b => b.email.toLowerCase() === config.email.toLowerCase())
-  if (exists && exists.id !== previous?.id) throw new Error('此邮箱已添加，请切换到该账户重新连接。')
+  if (exists && exists.id !== previous?.id) throw new Error(tr("此邮箱已添加，请切换到该账户重新连接。"))
   const box = remoteAccount(config, previous)
   const result = await request<Identity>(box, 'connect', { config })
   return complete(runtime.hosted ? result : { account: box.id, profile: box.remote! }, boxes)
@@ -337,7 +339,7 @@ export class FactorRequired extends Error {
   private pending: PendingLogin
   private boxes: Mailbox[]
   constructor(pending: PendingLogin, boxes: Mailbox[]) {
-    super('请完成双重验证。')
+    super(tr("请完成双重验证。"))
     this.pending = pending
     this.boxes = boxes
   }
@@ -363,7 +365,7 @@ export async function signIn(action: 'login' | 'create' | 'link' | 'authorize' |
   const input = data.email || data.config?.email || ''
   const email = (input.includes('@') ? input : input + '@' + runtime.login?.domain).toLowerCase()
   if (email && boxes.some(box => box.email.toLowerCase() === email && box.id !== current?.id))
-    throw new Error('该邮箱已登录，请通过账户菜单切换。')
+    throw new Error(tr("该邮箱已登录，请通过账户菜单切换。"))
   const result = await request<Identity | PendingLogin>(current ?? null, 'account/' + action, data)
   if ('challenge' in result) throw new FactorRequired(result, boxes)
   return complete(result, boxes)

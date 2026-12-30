@@ -1,3 +1,4 @@
+import { t as tr, serverText } from './i18n.ts'
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   BellRing,
@@ -67,7 +68,7 @@ function Sheet({
             <h2 id={heading}>{title}</h2>
             <p dir="auto">{subtitle}</p>
           </div>
-          <Icon icon={X} label="关闭" disabled={locked} onClick={() => dismiss()} />
+          <Icon icon={X} label={tr("关闭")} disabled={locked} onClick={() => dismiss()} />
         </header>
         <div className="plan-content">{children(dismiss)}</div>
       </div>
@@ -109,17 +110,17 @@ export function Templates({
   const content = useMemo(() => templateText(draft, box.prefs.signature), [draft, box.prefs.signature])
   const problem =
     items.length >= 60
-      ? '已保存 60 个模板，请先移除不再使用的模板。'
+      ? tr("已保存 60 个模板，请先移除不再使用的模板。")
       : !content.subject && !content.body.trim()
-        ? '写好主题或正文后，就可以在这里存为模板。'
+        ? tr("写好主题或正文后，就可以在这里存为模板。")
         : content.subject.length > 998 || content.body.length > 50000 || (content.html?.length || 0) > 150000
-          ? '内容过长，请缩短后再保存。'
+          ? tr("内容过长，请缩短后再保存。")
           : items.some((t) => t.name === name.trim())
-            ? '已有同名模板，请换个名字。'
+            ? tr("已有同名模板，请换个名字。")
             : ''
   return (
     <>
-      <Sheet title="邮件模板" subtitle="选取模板插入正文开头，保留现有主题和收件人。" close={close}>
+      <Sheet title={tr("邮件模板")} subtitle={tr("选取模板插入正文开头，保留现有主题和收件人。")} close={close}>
         {(dismiss) => (
           <>
             {!!items.length && (
@@ -134,7 +135,7 @@ export function Templates({
                       </span>
                       <ChevronRight />
                     </button>
-                    <Icon icon={Trash2} label={'删除模板 ' + item.name} onClick={() => remove(item)} />
+                    <Icon icon={Trash2} label={tr("删除模板") + " " + item.name} onClick={() => remove(item)} />
                   </div>
                 ))}
               </div>
@@ -143,18 +144,18 @@ export function Templates({
               <label className="credential">
                 <FileText />
                 <input
-                  aria-label="模板名称"
-                  placeholder="模板名称"
+                  aria-label={tr("模板名称")}
+                  placeholder={tr("模板名称")}
                   value={name}
                   maxLength={60}
                   onChange={(e) => setName(e.target.value)}
                 />
               </label>
-              <div className="plan-hint">{problem || '仅保存当前主题与正文，不含附件、内嵌图片和末尾签名。'}</div>
+              <div className="plan-hint">{problem || tr("仅保存当前主题与正文，不含附件、内嵌图片和末尾签名。")}</div>
             </div>
             <footer className="aeris-panel-actions">
               <button type="button" onClick={() => dismiss()}>
-                返回写信
+                {tr("返回写信")}
               </button>
               <button
                 type="button"
@@ -165,7 +166,7 @@ export function Templates({
                   setName('')
                 }}
               >
-                存为模板
+                {tr("存为模板")}
               </button>
             </footer>
           </>
@@ -174,15 +175,15 @@ export function Templates({
       {removing && (
         <PanelConfirmation
           className="plan-delete"
-          title="删除这个模板？"
-          action="删除模板"
+          title={tr("删除这个模板？")}
+          action={tr("删除模板")}
           onDismiss={() => remove(undefined)}
           onConfirm={() => {
             save(items.filter((t) => t.id !== removing.id))
             remove(undefined)
           }}
         >
-          将删除「{removing.name}」，已插入的内容会保留。
+          {tr("将删除「")}{removing.name}{tr("」，已插入的内容会保留。")}
         </PanelConfirmation>
       )}
     </>
@@ -197,15 +198,15 @@ function ReminderEditor({ item, close, save }: ReminderProps) {
   return (
     <div className="plan-editor">
       <TimePicker initial={initial} onChange={change} />
-      <p className="plan-note">到时在此邮箱内提醒。离线时，下次打开邮箱会补上提醒。</p>
+      <p className="plan-note">{tr("到时在此邮箱内提醒。离线时，下次打开邮箱会补上提醒。")}</p>
       <footer className="aeris-panel-actions">
         {existing && (
           <button type="button" className="plan-remove" onClick={() => save()}>
-            取消提醒
+            {tr("取消提醒")}
           </button>
         )}
         <button type="button" onClick={close}>
-          返回
+          {tr("返回")}
         </button>
         <button
           type="button"
@@ -215,7 +216,7 @@ function ReminderEditor({ item, close, save }: ReminderProps) {
             if (at && validTime(at)) save({ ...item, at })
           }}
         >
-          保存提醒
+          {tr("保存提醒")}
         </button>
       </footer>
     </div>
@@ -224,7 +225,7 @@ function ReminderEditor({ item, close, save }: ReminderProps) {
 
 export function Remind({ item, close, save }: ReminderProps) {
   return (
-    <Sheet title={item.at ? '调整提醒' : '稍后提醒'} subtitle={item.subject || '无主题'} close={close}>
+    <Sheet title={item.at ? tr("调整提醒") : tr("稍后提醒")} subtitle={item.subject || tr("无主题")} close={close}>
       {(dismiss) => (
         <ReminderEditor item={item} close={() => dismiss()} save={(value) => dismiss(() => save(value))} />
       )}
@@ -233,12 +234,12 @@ export function Remind({ item, close, save }: ReminderProps) {
 }
 
 const status = {
-  pending: '待发送',
-  sending: '发送中',
-  cancelled: '已撤销',
-  sent: '已提交',
-  failed: '发送失败',
-  unknown: '结果待核对',
+  get pending() { return tr("待发送") },
+  get sending() { return tr("发送中") },
+  get cancelled() { return tr("已撤销") },
+  get sent() { return tr("已提交") },
+  get failed() { return tr("发送失败") },
+  get unknown() { return tr("结果待核对") },
 }
 export function Agenda({
   box,
@@ -275,15 +276,15 @@ export function Agenda({
     try {
       await act(item, clear)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '操作失败，请重试。')
+      setError(e instanceof Error ? e.message : tr("操作失败，请重试。"))
       agenda.refresh()
     }
   }
   return (
     <>
       <Sheet
-        title={editing ? '调整提醒' : runtime.outbox ? '发送与提醒' : '稍后提醒'}
-        subtitle={editing ? editing.subject || '无主题' : box.email}
+        title={editing ? tr("调整提醒") : runtime.outbox ? tr("发送与提醒") : tr("稍后提醒")}
+        subtitle={editing ? editing.subject || tr("无主题") : box.email}
         close={close}
         locked={busy}
       >
@@ -302,11 +303,11 @@ export function Agenda({
               {runtime.outbox && (
                 <Choice
                   navigation
-                  label="发送与提醒"
+                  label={tr("发送与提醒")}
                   disabled={busy}
                   choices={[
-                    ['jobs', '发送记录', <CalendarClock />],
-                    ['reminders', '稍后提醒', <BellRing />],
+                    ['jobs', tr("发送记录"), <CalendarClock />],
+                    ['reminders', tr("稍后提醒"), <BellRing />],
                   ]}
                   value={section}
                   onSelect={(key) => {
@@ -335,22 +336,22 @@ export function Agenda({
                           >
                             <span>
                               <small data-due={item.at <= Date.now()}>
-                                {item.at <= Date.now() ? '已到期 · ' : ''}
+                                {item.at <= Date.now() ? tr("已到期 ·") + " " : ''}
                                 {showTime(item.at)}
                               </small>
-                              <strong>{item.subject || '无主题'}</strong>
-                              <small>{message ? item.from : '此邮件不在同步范围内'}</small>
+                              <strong>{item.subject || tr("无主题")}</strong>
+                              <small>{message ? item.from : tr("此邮件不在同步范围内")}</small>
                             </span>
                           </button>
-                          <Icon icon={Pencil} label="调整提醒" onClick={() => reschedule(item)} />
-                          <Icon icon={Check} label="完成提醒" onClick={() => updateReminder(item)} />
+                          <Icon icon={Pencil} label={tr("调整提醒")} onClick={() => reschedule(item)} />
+                          <Icon icon={Check} label={tr("完成提醒")} onClick={() => updateReminder(item)} />
                         </div>
                       )
                     })
                   ) : (
                     <p className="plan-empty">
                       <BellRing />
-                      打开邮件，在更多操作中设置提醒
+                      {tr("打开邮件，在更多操作中设置提醒")}
                     </p>
                   )
                 ) : jobs.length ? (
@@ -360,11 +361,11 @@ export function Agenda({
                       <div key={job.id} className="plan-row">
                         <span>
                           <small data-due={job.status !== 'sent'}>
-                            {job.rejected?.length ? '部分未送达' : status[job.status]} · {showTime(job.at)}
+                            {job.rejected?.length ? tr("部分未送达") : status[job.status]} · {showTime(job.at)}
                           </small>
-                          <strong>{job.subject || '无主题'}</strong>
-                          <small>{job.to.join('、') || '未列出收件人'}</small>
-                          {(job.error || job.warning) && <em>{job.error || job.warning}</em>}
+                          <strong>{job.subject || tr("无主题")}</strong>
+                          <small>{job.to.join('、') || tr("未列出收件人")}</small>
+                          {(job.error || job.warning) && <em>{serverText(job.error || job.warning || '')}</em>}
                         </span>
                         {job.status !== 'sending' && (
                           <button
@@ -379,7 +380,7 @@ export function Agenda({
                                   : void run(job, true)
                             }
                           >
-                            {job.status === 'pending' ? '撤销发送' : recover ? '取回草稿' : '清除记录'}
+                            {job.status === 'pending' ? tr("撤销发送") : recover ? tr("取回草稿") : tr("清除记录")}
                           </button>
                         )}
                       </div>
@@ -388,14 +389,14 @@ export function Agenda({
                 ) : (
                   <p className="plan-empty">
                     <CalendarClock />
-                    定时发送和等待撤销的邮件会显示在这里
+                    {tr("定时发送和等待撤销的邮件会显示在这里")}
                   </p>
                 )}
               </div>
               <footer className="aeris-panel-actions">
                 {section === 'jobs' && (
                   <Icon
-                    label="刷新记录"
+                    label={tr("刷新记录")}
                     icon={RefreshCw}
                     disabled={busy}
                     onClick={() => {
@@ -405,7 +406,7 @@ export function Agenda({
                   />
                 )}
                 <button type="button" className="panel-primary" disabled={busy} onClick={() => dismiss()}>
-                  完成
+                  {tr("完成")}
                 </button>
               </footer>
             </>
@@ -415,15 +416,15 @@ export function Agenda({
       {clearing && (
         <PanelConfirmation
           className="plan-delete"
-          title="清除这条记录？"
-          action="清除记录"
+          title={tr("清除这条记录？")}
+          action={tr("清除记录")}
           onDismiss={() => setClearing(undefined)}
           onConfirm={() => {
             void run(clearing, true)
             setClearing(undefined)
           }}
         >
-          投递结果仍未确认，请先核对已发送邮件，避免重复发送。
+          {tr("投递结果仍未确认，请先核对已发送邮件，避免重复发送。")}
         </PanelConfirmation>
       )}
     </>

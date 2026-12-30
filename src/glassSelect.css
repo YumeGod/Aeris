@@ -128,14 +128,14 @@
   opacity: var(--out);
   transform: scaleX(calc(.9 + .1 * var(--out)));
 }
-.mail .glass-select > svg {
+.mail .glass-select > .lucide-chevron-down {
   flex: none;
   width: 14px;
   height: 14px;
   opacity: .8;
-  transition: opacity var(--quick);
+  transition: opacity var(--quick), rotate var(--smooth) var(--spring);
 }
-.mail .glass-select[aria-expanded=true] > svg { rotate: 180deg; opacity: 1; }
+.mail .glass-select[aria-expanded=true] > .lucide-chevron-down { rotate: 180deg; opacity: 1; }
 .mail .popover.pop-select {
   position: fixed;
   inset: auto;
@@ -150,6 +150,7 @@
   font-variant-numeric: tabular-nums;
 }
 .mail .popover.pop-select[data-inline] { width: min(228px, calc(100vw - 20px)); }
+.mail .popover.pop-select[data-language] { width: min(168px, calc(100vw - 20px)); }
 .mail .pop-select button[role=option] {
   font-size: 13.5px;
   padding: 8px 12px;

@@ -1,3 +1,4 @@
+import { t as tr, language } from './i18n.ts'
 import { CalendarClock, ChevronDown, Clock3, CalendarDays } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { Choice } from './Choice'
@@ -11,7 +12,7 @@ export function TimePicker({ initial, onChange }: { initial?: number; onChange: 
   const at = parseTime(input)
   const zone =
     at &&
-    new Intl.DateTimeFormat('zh-CN', { timeZoneName: 'short' })
+    new Intl.DateTimeFormat(language(), { timeZoneName: 'short' })
       .formatToParts(at)
       .find((part) => part.type === 'timeZoneName')?.value
   const custom = preset === 'custom'
@@ -24,12 +25,12 @@ export function TimePicker({ initial, onChange }: { initial?: number; onChange: 
     <div className="plan-time">
       <Choice
         navigation
-        label="选择时间"
+        label={tr("选择时间")}
         value={preset}
         choices={[
-          ['hour', '一小时后'],
-          ['morning', '明早九点'],
-          ['custom', '自选时间'],
+          ['hour', tr("一小时后")],
+          ['morning', tr("明早九点")],
+          ['custom', tr("自选时间")],
         ]}
         onSelect={(key) => {
           setPreset(key)
@@ -42,7 +43,7 @@ export function TimePicker({ initial, onChange }: { initial?: number; onChange: 
             <label className="credential">
               <CalendarDays />
               <input
-                aria-label="日期"
+                aria-label={tr("日期")}
                 type="date"
                 value={date}
                 min={localInput(Date.now()).slice(0, 10)}
@@ -53,7 +54,7 @@ export function TimePicker({ initial, onChange }: { initial?: number; onChange: 
             <label className="credential">
               <Clock3 />
               <input
-                aria-label="时间"
+                aria-label={tr("时间")}
                 type="time"
                 value={time}
                 onChange={(e) => update(date + 'T' + e.target.value)}
@@ -63,7 +64,7 @@ export function TimePicker({ initial, onChange }: { initial?: number; onChange: 
         </div>
       </div>
       <div className="plan-hint" aria-live="polite" data-error={!validTime(at)}>
-        {at && validTime(at) ? showTime(at) + ' · 本地时间 ' + (zone || '') : '请选择未来 366 天内的有效时间'}
+        {at && validTime(at) ? showTime(at) + " " + tr("· 本地时间") + " " + (zone || '') : tr("请选择未来 366 天内的有效时间")}
       </div>
     </div>
   )
@@ -79,7 +80,7 @@ export function UndoLabel({ until }: { until: number }) {
   }, [until])
   return (
     <span className="plan-countdown" aria-live="off">
-      {left > 0 ? left + ' 秒后发送' : '正在提交'}
+      {left > 0 ? left + " " + tr("秒后发送") : tr("正在提交")}
     </span>
   )
 }
@@ -112,7 +113,7 @@ export function DeliveryTime({
       >
         <span>
           <CalendarClock size={17} />
-          定时发送
+          {tr("定时发送")}
         </span>
         <ChevronDown size={16} />
       </button>
@@ -121,9 +122,9 @@ export function DeliveryTime({
           <TimePicker onChange={pick} />
         </div>
       </div>
-      {!value && !!delay && <div className="plan-hint">确认后有 {delay} 秒可撤销发送</div>}
+      {!value && !!delay && <div className="plan-hint">{tr("确认后有")} {delay} {tr("秒可撤销发送")}</div>}
       {hostedPassword && (!!value || !!delay) && (
-        <div className="plan-hint">为在离线时投递，服务器将为此任务临时加密保管邮箱密码。</div>
+        <div className="plan-hint">{tr("为在离线时投递，服务器将为此任务临时加密保管邮箱密码。")}</div>
       )}
     </div>
   )

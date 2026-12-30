@@ -188,3 +188,28 @@ test('关闭幂等，关闭后的预览连接拒绝所有操作', async () => {
   ])
     await assert.rejects(operation, { code: 'DISCONNECTED' })
 })
+
+test('模拟邮箱分页超过 500 封时不重复、不漏信，未读数覆盖旧页并拒绝跨邮箱游标', async () => {
+  const connect = createPreviewMail()
+  const mail = await connect(yume)
+  const initial = await mail.sync(50)
+  const size = initial.messages.filter(m => m.folder === 'inbox').length
+  for (let i = 0; i < 515; i++)
+    await mail.send({ to: [yume.email], subject: '回执 ' + i, body: '测试' })
+  const ids = new Set()
+  let page = await mail.sync(50)
+  const foreign = await connect(other)
+  await assert.rejects(foreign.sync(50, undefined, { inbox: page.history.inbox }), { code: 'HISTORY_STALE' })
+  for (;;) {
+    assert.equal(page.unreadCounts.inbox, initial.unreadCounts.inbox + 515)
+    const rows = page.messages.filter(m => m.folder === 'inbox')
+    assert.ok(rows.length && rows.length <= 50)
+    for (const item of rows) {
+      assert.equal(ids.has(item.id), false)
+      ids.add(item.id)
+    }
+    if (!page.history.inbox) break
+    page = await mail.sync(50, undefined, { inbox: page.history.inbox })
+  }
+  assert.equal(ids.size, size + 515)
+})

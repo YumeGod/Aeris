@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { motion } from './motion'
 import { useLayoutEffect, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, Copy, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, ShieldOff, Smartphone } from 'lucide-react'
@@ -48,8 +49,8 @@ export function FactorInput({
         autoCorrect="off"
         inputMode={setup ? 'numeric' : 'text'}
         maxLength={setup ? 8 : 64}
-        aria-label={setup ? '动态验证码' : '动态验证码或备用恢复码'}
-        placeholder={setup ? '6 位动态验证码' : '动态验证码或备用恢复码'}
+        aria-label={setup ? tr("动态验证码") : tr("动态验证码或备用恢复码")}
+        placeholder={setup ? tr("6 位动态验证码") : tr("动态验证码或备用恢复码")}
       />
     </div>
   )
@@ -87,14 +88,14 @@ function Scan({ uri, secret }: { uri: string; secret: string }) {
   }, [uri])
   return (
     <div className="factor-scan">
-      {!failed && <canvas hidden={manual} ref={canvas} role="img" aria-label="验证器绑定二维码" />}
+      {!failed && <canvas hidden={manual} ref={canvas} role="img" aria-label={tr("验证器绑定二维码")} />}
       {manual && <code className="factor-secret">{secret.match(/.{1,4}/g)?.join(' ')}</code>}
       <div>
-        <strong>{manual ? '在验证器中输入密钥' : '用验证器扫码'}</strong>
-        <p>{manual ? '选择基于时间的验证码。' : '在验证器中添加账户，再输入它显示的验证码。'}</p>
+        <strong>{manual ? tr("在验证器中输入密钥") : tr("用验证器扫码")}</strong>
+        <p>{manual ? tr("选择基于时间的验证码。") : tr("在验证器中添加账户，再输入它显示的验证码。")}</p>
         {!failed && (
           <button className="pref-expand" type="button" onClick={() => setManual(!manual)}>
-            {manual ? '显示二维码' : '手动输入密钥'}
+            {manual ? tr("显示二维码") : tr("手动输入密钥")}
           </button>
         )}
       </div>
@@ -121,20 +122,20 @@ function BackupList({ codes, done }: { codes: string[]; done: () => void }) {
   return (
     <div className="factor-panel factor-backups">
       <strong tabIndex={-1} ref={heading}>
-        保存备用恢复码
+        {tr("保存备用恢复码")}
       </strong>
       <p>
-        完整恢复码仅显示这一次。无法使用验证器时，输入任意一组代替动态验证码。每组只能使用一次，请和密码分开保管。
+        {tr("完整恢复码仅显示这一次。无法使用验证器时，输入任意一组代替动态验证码。每组只能使用一次，请和密码分开保管。")}
       </p>
       <pre>{codes.join('\n')}</pre>
-      {error && <p role="alert">请选中上方文字手动复制。</p>}
+      {error && <p role="alert">{tr("请选中上方文字手动复制。")}</p>}
       <div className="aeris-panel-actions">
         <button type="button" onClick={copy}>
           {copied ? <Check /> : <Copy />}
-          {copied ? '已复制' : '复制全部'}
+          {copied ? tr("已复制") : tr("复制全部")}
         </button>
         <button type="button" className="panel-primary" onClick={done}>
-          我已保存
+          {tr("我已保存")}
         </button>
       </div>
     </div>
@@ -159,7 +160,7 @@ export function FactorPanel({ admin, domain, status, run, onBusy, onChange, onPr
   const [error, setError] = useState('')
   const [show, toggle] = useState(false)
   const [code, enter] = useState('')
-  const label = admin ? '管理密钥' : domain ? '邮箱密码' : 'Aeris 密码'
+  const label = admin ? tr("管理密钥") : domain ? tr("邮箱密码") : tr("Aeris 密码")
   const inlineLabel = label.startsWith('Aeris') ? ' ' + label : label
   const root = useRef<HTMLDivElement>(null)
   const previous = useRef(view)
@@ -224,7 +225,7 @@ export function FactorPanel({ admin, domain, status, run, onBusy, onChange, onPr
         setCodes(result.codes)
         onProtect?.(true)
         onChange({ enabled: true, remaining: result.codes.length })
-      } else throw Error('无法确认操作结果，请刷新后核对。')
+      } else throw Error(tr("无法确认操作结果，请刷新后核对。"))
     } catch (err) {
       const problem = err as Error & { code?: string }
       if (problem.code === 'FACTOR_EXPIRED' || problem.code === 'CHALLENGE_EXPIRED') {
@@ -246,19 +247,19 @@ export function FactorPanel({ admin, domain, status, run, onBusy, onChange, onPr
         <div className="factor-panel">
           <strong>
             <ShieldCheck size={18} />
-            双重验证已开启
+            {tr("双重验证已开启")}
           </strong>
           <p>{status.remaining > 1
-              ? '还剩 ' + status.remaining + ' 组备用恢复码。每次登录需要验证器或一组未使用的备用恢复码。'
-              : '仅剩 ' + status.remaining + ' 组备用恢复码，请在仍可使用验证器时及时换发。'}</p>
+              ? tr("还剩") + " " + status.remaining + " " + tr("组备用恢复码。每次登录需要验证器或一组未使用的备用恢复码。")
+              : tr("仅剩") + " " + status.remaining + " " + tr("组备用恢复码，请在仍可使用验证器时及时换发。")}</p>
           <div className="aeris-panel-actions">
             <button type="button" className="panel-danger" onClick={() => switchView('disable')}>
               <ShieldOff />
-              关闭验证
+              {tr("关闭验证")}
             </button>
             <button type="button" className="panel-primary" onClick={() => switchView('rotate')}>
               <RefreshCw />
-              换发备用码
+              {tr("换发备用码")}
             </button>
           </div>
         </div>
@@ -266,7 +267,7 @@ export function FactorPanel({ admin, domain, status, run, onBusy, onChange, onPr
         <form
           key={view}
           className="factor-panel"
-          aria-label="设置双重验证"
+          aria-label={tr("设置双重验证")}
           method="post"
           onSubmit={submit}
           onChange={() => setError('')}
@@ -277,13 +278,13 @@ export function FactorPanel({ admin, domain, status, run, onBusy, onChange, onPr
             <>
               <p>
                 {view === 'begin'
-                  ? '先验证' +
+                  ? tr("先验证") +
                     inlineLabel +
-                    '，再绑定验证器。开启后，其他设备将退出' +
-                    (admin ? '管理后台。' : '此邮箱。')
+                    tr("，再绑定验证器。开启后，其他设备将退出") +
+                    (admin ? tr("管理后台。") : tr("此邮箱。"))
                   : view === 'disable'
-                    ? '关闭后，所有备用恢复码都会失效，下次登录将不再需要验证器。'
-                    : '换发后，所有旧备用恢复码都会失效。'}
+                    ? tr("关闭后，所有备用恢复码都会失效，下次登录将不再需要验证器。")
+                    : tr("换发后，所有旧备用恢复码都会失效。")}
               </p>
               <div className="credential">
                 <KeyRound size={17} aria-hidden />
@@ -297,7 +298,7 @@ export function FactorPanel({ admin, domain, status, run, onBusy, onChange, onPr
                   disabled={busy}
                   autoCapitalize="none"
                   autoFocus={view !== 'begin'}
-                  placeholder={'当前' + inlineLabel}
+                  placeholder={tr("当前") + inlineLabel}
                   spellCheck={false}
                   defaultValue={admin ? preview?.adminKey : undefined}
                 />
@@ -313,17 +314,17 @@ export function FactorPanel({ admin, domain, status, run, onBusy, onChange, onPr
           )}
           <div className="aeris-panel-actions">
             <button type="button" disabled={busy} onClick={close}>
-              {view === 'begin' || scan ? '取消' : '返回'}
+              {view === 'begin' || scan ? tr("取消") : tr("返回")}
             </button>
             <button type="submit" disabled={busy} className={view === 'disable' ? 'panel-danger' : 'panel-primary'}>
               {busy && <LoaderCircle className="login-busy" />}
               {view === 'begin'
-                ? '绑定验证器'
+                ? tr("绑定验证器")
                 : scan
-                  ? '验证并开启'
+                  ? tr("验证并开启")
                   : view === 'disable'
-                    ? '确认关闭'
-                    : '换发备用码'}
+                    ? tr("确认关闭")
+                    : tr("换发备用码")}
             </button>
           </div>
         </form>

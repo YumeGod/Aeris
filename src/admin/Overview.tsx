@@ -1,3 +1,4 @@
+import { t as tr, language, serverText } from '../i18n.ts'
 import { createPortal } from 'react-dom'
 import { useId, useState } from 'react'
 import {
@@ -26,7 +27,7 @@ import {
 import { Empty, Pending, Tabs, type PageProps } from './Controls'
 
 export function Events({ items, compact = false }: { items: Entry[]; compact?: boolean }) {
-  if (!items.length) return <Empty>还没有相关记录</Empty>
+  if (!items.length) return <Empty>{tr("还没有相关记录")}</Empty>
   return (
     <ul className="adm-events">
       {items.map((event) => {
@@ -35,11 +36,11 @@ export function Events({ items, compact = false }: { items: Entry[]; compact?: b
           <li key={event.id} data-warning={event.failed}>
             <Glyph size={17} aria-hidden />
             <div>
-              <span>{event.action}</span>
-              {!compact && event.target && <small>关联编号 {event.target}</small>}
+              <span>{serverText(event.action)}</span>
+              {!compact && event.target && <small>{tr("关联编号")} {event.target}</small>}
             </div>
             <time dateTime={new Date(event.at).toISOString()} title={dateTime(event.at)}>
-              {compact && today(event.at) ? clock(event.at) : dateTime(event.at).slice(5)}
+              {compact && today(event.at) ? clock(event.at) : new Date(event.at).toLocaleString(language(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}
             </time>
           </li>
         )
@@ -92,12 +93,12 @@ function Logins({ days }: { days: Day[] }) {
     <section className="adm-chart">
       <div className="adm-key" aria-live="polite">
         <span>
-          成功 <b>{counts.logins}</b>
+          {tr("成功")} <b>{counts.logins}</b>
         </span>
         <span>
-          失败 <b>{counts.failures}</b>
+          {tr("失败")} <b>{counts.failures}</b>
         </span>
-        <small>{current ? current.day.slice(5).replace('-', '/') : '近 7 天合计'} · UTC</small>
+        <small>{current ? current.day.slice(5).replace('-', '/') : tr("近 7 天合计")} · UTC</small>
       </div>
       <div className="adm-plot" onPointerLeave={() => setHover(undefined)}>
         <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden>
@@ -123,7 +124,7 @@ function Logins({ days }: { days: Day[] }) {
           <button
             key={day.day}
             style={{ left: (i / 6) * 100 + '%' }}
-            aria-label={day.day + '，登录成功 ' + day.logins + ' 次，失败 ' + day.failures + ' 次'}
+            aria-label={day.day + tr("，登录成功") + " " + day.logins + " " + tr("次，失败") + " " + day.failures + " " + tr("次")}
             data-selected={i === hover}
             onFocus={() => setHover(i)}
             onBlur={() => setHover(undefined)}
@@ -152,7 +153,7 @@ function Distribution({ data }: { data: Summary }) {
             <div>
               <i style={{ width: pct + '%', background: 'var(--adm-' + key + ')' }} />
             </div>
-            <strong>{count.toLocaleString()} 人</strong>
+            <strong>{count.toLocaleString()} {tr("人")}</strong>
           </li>
         )
       })}
@@ -160,7 +161,7 @@ function Distribution({ data }: { data: Summary }) {
   )
 }
 
-const charts = { logins: '登录趋势', providers: '用户来源' }
+const charts = { get logins() { return tr("登录趋势") }, get providers() { return tr("用户来源") } }
 export function Overview({ revision, go, refresh }: PageProps) {
   const [chart, show] = useState<keyof typeof charts>('logins')
   const state = useResource('overview', revision)
@@ -168,23 +169,23 @@ export function Overview({ revision, go, refresh }: PageProps) {
   if (!d) return <Pending state={state} retry={refresh} />
   const users = (filter: UserFilter) => () => go('users', filter)
   const stats = [
-    { label: '用户总数', value: d.users, icon: Users, open: users('all') },
-    { label: '当前在线', value: d.online, icon: Laptop, open: users('online') },
-    { label: '近 7 天活跃', value: d.active, icon: UserRoundCheck, open: users('recent') },
+    { label: tr("用户总数"), value: d.users, icon: Users, open: users('all') },
+    { label: tr("当前在线"), value: d.online, icon: Laptop, open: users('online') },
+    { label: tr("近 7 天活跃"), value: d.active, icon: UserRoundCheck, open: users('recent') },
   ]
   return (
     <div className="adm-overview" aria-busy={state.loading}>
       {createPortal(
         <button className="adm-health" onClick={() => go('system')}>
           <i data-warning={!d.healthy} />
-          {d.healthy ? '服务正常' : '服务异常'}
+          {d.healthy ? tr("服务正常") : tr("服务异常")}
         </button>,
         document.getElementById('adm-health')!,
       )}
       {!!d.pending && (
         <button className="adm-alert" onClick={() => go('registration')}>
           <Activity size={16} />
-          {d.pending} 份注册申请待审核
+          {d.pending} {tr("份注册申请待审核")}
           <ChevronRight size={16} />
         </button>
       )}
@@ -201,14 +202,14 @@ export function Overview({ revision, go, refresh }: PageProps) {
         ))}
       </div>
       <section className="adm-figures">
-        <Tabs label="概览图表" value={chart} set={show} options={charts} />
+        <Tabs label={tr("概览图表")} value={chart} set={show} options={charts} />
         {chart === 'logins' ? <Logins days={d.days} /> : <Distribution data={d} />}
       </section>
       <section className="adm-recent">
         <div className="adm-heading">
-          <h2>最近动态</h2>
+          <h2>{tr("最近动态")}</h2>
           <button onClick={() => go('events')}>
-            查看全部
+            {tr("查看全部")}
             <ChevronRight size={15} />
           </button>
         </div>

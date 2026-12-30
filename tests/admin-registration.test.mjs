@@ -93,8 +93,17 @@ test('审批不收密码，不泄露重复申请。审核后仅本人地址可�
   assert.ok(login.registration && login.inviteRequired && login.approvalRequired)
   await post('mail/account/apply', account, 400)
   assert.equal((await admin('overview')).pending, 0)
-  assert.deepEqual((await post('mail/account/apply', { email: 'Ling' })).body, { submitted: true })
-  assert.deepEqual((await post('mail/account/apply', { email, name: '重复' })).body, { submitted: true })
+  const first = (await post('mail/account/apply', { email: 'Ling' })).body
+  const again = (await post('mail/account/apply', { email, name: '重复' })).body
+  for (const receipt of [first, again]) {
+    assert.deepEqual(Object.keys(receipt).sort(), ['code', 'expiresAt', 'submitted'])
+    assert.equal(receipt.submitted, true)
+    assert.match(receipt.code, /^([A-F0-9]{4}-){7}[A-F0-9]{4}$/)
+    const result = (await post('mail/account/application', { code: receipt.code })).body
+    assert.equal(result.status, 'pending')
+    assert.equal(result.expiresAt, receipt.expiresAt)
+  }
+  assert.notEqual(first.code, again.code)
   assert.equal((await admin('overview')).pending, 1)
   const [request] = (await admin('registration')).applications
   assert.equal(request.name, 'ling')
@@ -107,6 +116,8 @@ test('审批不收密码，不泄露重复申请。审核后仅本人地址可�
   assert.equal(updated.invites[0].email, email)
   assert.equal(updated.invites[0].maxUses, 1)
   assert.ok(!JSON.stringify(updated).includes(code))
+  assert.equal((await post('mail/account/application', { code: again.code })).body.status, 'pending')
+  assert.equal((await post('mail/account/application', { code: first.code })).body.status, 'approved')
   await post('mail/account/create', { ...account, inviteCode: 'private-static' }, 403)
   const result = await post('mail/account/create', { ...account, inviteCode: code })
   assert.equal(result.body.profile.email, email)
@@ -114,7 +125,125 @@ test('审批不收密码，不泄露重复申请。审核后仅本人地址可�
   assert.equal(provision.mock.calls[0].arguments[0].mailcow.apiKey, 'private-register')
   assert.deepEqual(provision.mock.calls[0].arguments[1], account)
   assert.equal((await admin('registration')).invites[0].uses, 1)
+  assert.equal((await post('mail/account/application', { code: first.code })).body.status, 'used')
   assert.ok(!JSON.stringify(await admin('events')).includes(code))
+})
+
+test('私密回执可领取审批结果，不能拿记录编号、管理员邀请码或邮箱查询，设密后两个凭据同时失效', async t => {
+  const { admin, post, vault, provision } = await fixture(t)
+  const status = async (code, expected) => (await post('mail/account/application', { code }, expected)).body
+  await admin('registration-mode', { mode: 'review' })
+  const { code, expiresAt } = (await post('mail/account/apply', { email, name: '凌' })).body
+  const pending = await status(code)
+  assert.deepEqual(pending, { status: 'pending', name: '凌', email, createdAt: expiresAt - 30 * 86400000, expiresAt })
+  const [{ id }] = (await admin('registration')).applications
+  for (const input of [{ email }, { email, code }, { code: id }, { code: '0'.repeat(32) }, { code: false }, {}])
+    assert.equal((await post('mail/account/application', input, 403)).body.code, 'INVALID_APPLICATION')
+  await post('mail/account/create', { ...account, inviteCode: code }, 403)
+  for (const message of ['x'.repeat(241), 'a\u202eb', 'a\0b', 42])
+    await admin('registration-review', { id, approve: true, message }, 400)
+  const message = '欢迎加入\n请在七天内完成注册。'
+  const { code: adminCode } = await admin('registration-review', { id, approve: true, message: '  ' + message })
+  assert.notEqual(code, adminCode)
+  await status(adminCode, 403)
+  const approved = await status(code.toLowerCase().replaceAll('-', ''))
+  assert.equal(approved.status, 'approved')
+  assert.equal(approved.message, message)
+  assert.equal(approved.expiresAt - approved.reviewedAt, 7 * 86400000)
+  const data = await admin('registration')
+  assert.equal(approved.inviteId, undefined)
+  assert.deepEqual(data.reviews, [{ id, inviteId: data.invites[0].id, ...approved }])
+  const saved = vault.identityData('admin/registration/' + domain)
+  const publicData = JSON.stringify([data, await admin('events'), approved])
+  assert.ok(!publicData.includes(saved.invites[0].application.proof))
+  for (const token of [code, adminCode]) {
+    for (const value of [token, token.replaceAll('-', '')])
+      assert.ok(!JSON.stringify([saved, publicData]).includes(value))
+  }
+  await post('mail/account/create', { ...account, email: 'other', inviteCode: code }, 403)
+  await post('mail/account/create', { ...account, inviteCode: code })
+  await post('mail/account/create', { ...account, inviteCode: adminCode }, 403)
+  assert.equal((await status(code)).status, 'used')
+  assert.equal(provision.mock.callCount(), 1)
+  assert.deepEqual(provision.mock.calls[0].arguments[1], account)
+})
+
+test('审核结果跨模式可查，暂停时禁止兑换，撤销不影响新申请，拒绝反馈仅旧回执可见', async t => {
+  const { admin, post } = await fixture(t, { ...config(), rateLimits: { ...config().rateLimits, registration: 20 } })
+  const status = async code => (await post('mail/account/application', { code })).body
+  async function apply() {
+    const { code } = (await post('mail/account/apply', { email })).body
+    const [item] = (await admin('registration')).applications
+    return { code, id: item.id }
+  }
+  await admin('registration-mode', { mode: 'review' })
+  const first = await apply()
+  await admin('registration-review', { id: first.id, approve: false, message: '资料不足' })
+  const second = await apply()
+  assert.equal((await status(first.code)).status, 'rejected')
+  assert.equal((await status(first.code)).message, '资料不足')
+  assert.equal((await status(second.code)).message, undefined)
+  await admin('registration-review', { id: second.id, approve: true })
+  for (const mode of ['closed', 'invite', 'configured']) {
+    await admin('registration-mode', { mode })
+    assert.equal((await post('mail/bootstrap')).body.login.applicationLookup, true)
+    assert.equal((await status(second.code)).paused, true)
+    await post('mail/account/create', { ...account, inviteCode: second.code }, 403)
+  }
+  await admin('registration-mode', { mode: 'review' })
+  assert.ok(!(await status(second.code)).paused)
+  const [offer] = (await admin('registration')).invites
+  await admin('invite-revoke', { id: offer.id })
+  assert.equal((await status(second.code)).status, 'revoked')
+  await post('mail/account/create', { ...account, inviteCode: second.code }, 403)
+  const third = await apply()
+  await admin('mailbox-create', { ...account, quotaMiB: 1024 })
+  assert.equal((await status(third.code)).status, 'revoked')
+  assert.equal((await admin('overview')).pending, 0)
+  const duplicate = (await post('mail/account/apply', { email })).body
+  assert.equal((await status(duplicate.code)).status, 'pending')
+  assert.equal((await admin('overview')).pending, 0)
+})
+
+test('查询频率与注册预算分离，查询码不能跨域，重启可查，过期申请和审批结果会被清理', async t => {
+  const { post } = await fixture(t)
+  for (let i = 0; i < 30; i++) await post('mail/account/application', { code: 'bad' }, 403)
+  await post('mail/account/application', { code: 'bad' }, 429)
+  const directory = mkdtempSync(join(tmpdir(), 'aeris-reviews-'))
+  const masterKey = randomBytes(32).toString('base64')
+  let vault = createVault({ directory, masterKey })
+  t.after(() => { vault.close(); rmSync(directory, { recursive: true, force: true }) })
+  const policy = config()
+  const service = (domain = policy.domain) => createRegistration({
+    hosted: { vault, policy: { domain }, adminKey }, audit: vault.admin.audit, managed: { identity: () => ({}) },
+  })
+  const start = Date.now()
+  let now = start
+  t.mock.method(Date, 'now', () => now)
+  const registration = service()
+  await registration.run('registration-mode', { mode: 'review' })
+  const pending = registration.apply({ email: 'kai' })
+  const approved = registration.apply({ email })
+  const [{ id }] = (await registration.run('registration', {})).applications
+  await registration.run('registration-review', { id, approve: true })
+  vault.close()
+  vault = createVault({ directory, masterKey })
+  const next = service()
+  const query = ({ code }) => next.application({ code })
+  assert.equal(query(approved).status, 'approved')
+  assert.throws(() => service({ ...policy.domain, name: 'other.example.test' }).application({ code: approved.code }),
+    { code: 'INVALID_APPLICATION' })
+  now = start + 7 * 86400000
+  assert.equal(query(approved).status, 'expired')
+  await assert.rejects(registerMailbox(vault, policy.domain, assert.fail, { ...account, inviteCode: approved.code }),
+    { code: 'INVALID_INVITE' })
+  now = pending.expiresAt
+  assert.equal(query(pending).status, 'expired')
+  assert.equal(next.pending(), 0)
+  now = start + 60 * 86400000
+  assert.throws(() => query(approved), { code: 'INVALID_APPLICATION' })
+  assert.throws(() => query(pending), { code: 'INVALID_APPLICATION' })
+  assert.deepEqual((await next.run('registration', {})).reviews, [])
 })
 
 test('已拒绝申请可重新提交，地址不匹配或跨模式的审批码无法使用，已登记的地址不会再次排队', async t => {

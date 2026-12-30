@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Check, Folder, FolderPlus, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { Icon } from './Controls'
@@ -39,7 +40,7 @@ export function FolderEditor({ box, close, apply }: {
     if (active && !pending && !box.folders?.some(f => f.id === active.id)) {
       setActive(undefined)
       setName('')
-      setProblem('文件夹已变动，请重新选择。')
+      setProblem(tr("文件夹已变动，请重新选择。"))
     }
   }, [box.folders, active, pending])
 
@@ -60,31 +61,31 @@ export function FolderEditor({ box, close, apply }: {
       if (!target || target.id === created) setCreated(id)
       if (!deleting || deleting.id === active?.id) edit()
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : '操作失败，请同步后重试。')
+      setProblem(e instanceof Error ? e.message : tr("操作失败，请同步后重试。"))
     } finally { setPending(false) }
   }
 
   return (
-    <dialog className="aeris-panel liquid-surface tag-edit folder-editor" ref={modal} aria-label="管理文件夹"
+    <dialog className="aeris-panel liquid-surface tag-edit folder-editor" ref={modal} aria-label={tr("管理文件夹")}
       onCancel={e => { e.preventDefault(); dismiss() }}
       onClick={e => { if (e.target === e.currentTarget) dismiss() }}>
       <div className="label-content" aria-busy={pending}>
         <header className="aeris-panel-head">
-          <div><h2>管理文件夹</h2><p>{box.label} · {box.email}</p></div>
-          <Icon label="关闭文件夹管理" icon={X} onClick={dismiss} disabled={pending} />
+          <div><h2>{tr("管理文件夹")}</h2><p>{box.label} · {box.email}</p></div>
+          <Icon label={tr("关闭文件夹管理")} icon={X} onClick={dismiss} disabled={pending} />
         </header>
         <div className="label-stack" ref={stack}>
-          <ul className="label-list" aria-label="自定义文件夹" hidden={!box.folders?.length} ref={list}>
+          <ul className="label-list" aria-label={tr("自定义文件夹")} hidden={!box.folders?.length} ref={list}>
             {box.folders?.map(folder => {
-              const reason = folder.readOnly ? '只读' : folder.hasChildren ? '含子文件夹' : ''
+              const reason = folder.readOnly ? tr("只读") : folder.hasChildren ? tr("含子文件夹") : ''
               return <li key={folder.id} data-folder={folder.id} data-active={folder.id === (remove ?? active)?.id}>
-                <button className="label-edit" aria-label={'重命名文件夹 ' + folder.name}
+                <button className="label-edit" aria-label={tr("重命名文件夹") + " " + folder.name}
                   disabled={pending || !!reason} aria-current={active?.id === folder.id || undefined}
                   onClick={() => edit(folder)}>
                   <Folder aria-hidden /><span dir="auto">{folder.name}</span>
                   {reason ? <small>{reason}</small> : <Pencil aria-hidden />}
                 </button>
-                {!reason && <Icon className="label-remove" icon={Trash2} label={'删除文件夹 ' + folder.name}
+                {!reason && <Icon className="label-remove" icon={Trash2} label={tr("删除文件夹") + " " + folder.name}
                   disabled={pending} onClick={() => setRemove(folder)} />}
               </li>
             })}
@@ -93,25 +94,25 @@ export function FolderEditor({ box, close, apply }: {
         <form onSubmit={e => { e.preventDefault(); void save() }}>
           <label className="label-field">
             {active ? <Pencil size={17} aria-hidden /> : <FolderPlus size={18} aria-hidden />}
-            <input ref={editor} aria-label="文件夹名称" dir="auto" autoComplete="off" enterKeyHint="done"
-              maxLength={80} disabled={pending} placeholder={active ? '文件夹名称' : '新文件夹名称'}
+            <input ref={editor} aria-label={tr("文件夹名称")} dir="auto" autoComplete="off" enterKeyHint="done"
+              maxLength={80} disabled={pending} placeholder={active ? tr("文件夹名称") : tr("新文件夹名称")}
               value={name} onChange={e => { setName(e.target.value); setProblem('') }}
               onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
               onBlur={() => setComposing(false)} />
           </label>
           {problem && <small className="label-error" role="alert">{problem}</small>}
           <footer className="aeris-panel-actions">
-            {active && <button type="button" onClick={() => edit()} disabled={pending}>取消</button>}
+            {active && <button type="button" onClick={() => edit()} disabled={pending}>{tr("取消")}</button>}
             <button type="submit" className="panel-primary" disabled={disabled}>
               {active ? <Check size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
-              {pending ? '正在同步…' : active ? '保存' : '新建文件夹'}
+              {pending ? tr("正在同步…") : active ? tr("保存") : tr("新建文件夹")}
             </button>
           </footer>
         </form>
       </div>
-      {remove && <PanelConfirmation className="label-confirm" title={<>删除「<bdi>{remove.name}</bdi>」？</>}
-        action="确认删除" onConfirm={() => void save(remove)} onDismiss={() => setRemove(undefined)}>
-        仅可删除空文件夹。删除后，其他设备也会同步此更改。
+      {remove && <PanelConfirmation className="label-confirm" title={<>{tr("删除「")}<bdi>{remove.name}</bdi>{tr("」？")}</>}
+        action={tr("确认删除")} onConfirm={() => void save(remove)} onDismiss={() => setRemove(undefined)}>
+        {tr("仅可删除空文件夹。删除后，其他设备也会同步此更改。")}
       </PanelConfirmation>}
     </dialog>
   )

@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { MailError } from './mime.mjs'
 
 export const systemFolders = { inbox: 'INBOX', sent: 'Sent', archive: 'Archive', junk: 'Junk', trash: 'Trash' }
+// Gmail's \All includes Inbox, Sent and Drafts. Use a fixed server-side query.
+export const gmailArchiveFilter = { gmailraw: '-in:inbox -in:sent -in:drafts -in:spam -in:trash' }
 export const customFolder = id => typeof id === 'string' && /^custom-[a-f0-9]{24}$/.test(id)
 export const validFolder = id => typeof id === 'string' && (Object.hasOwn(systemFolders, id) || customFolder(id))
 export const folderId = (owner, path) => 'custom-' + createHash('sha256').update(owner.toLowerCase() + '\0' + path).digest('hex').slice(0, 24)
@@ -35,8 +37,14 @@ function hasDescendants(sorted, prefix) {
 
 // Only server LIST entries determine a path. IDs remain stable across sessions,
 // without accepting paths or another account's folder handles from the browser.
-export async function folderIndex(client, owner) {
-  const listed = await client.list()
+export async function folderIndex(client, owner, statuses) {
+  // LIST-STATUS obtains counts for every label without a SELECT for each one.
+  // Passing statusQuery to legacy servers makes ImapFlow issue one STATUS
+  // per mailbox, which is unbounded. Use the bounded sync fallback instead.
+  const combined = statuses && client.capabilities?.has('LIST-STATUS') && !client.skipListStatusArgs
+  const listed = combined
+    ? await client.list({ statusQuery: { unseen: true, uidValidity: true, messages: true } })
+    : await client.list()
   const prefix = client.namespace?.prefix || ''
   const separator = client.namespace?.delimiter || listed.find(e => e.delimiter)?.delimiter || '/'
   const names = new Set()
@@ -48,6 +56,7 @@ export async function folderIndex(client, owner) {
     if (flags.some(f => /^\\nonexistent$/i.test(f))) continue
     names.add(fold(path))
     if (control.test(path) || flags.some(f => /^\\noselect$/i.test(f))) continue
+    if (entry.status) statuses?.set(path, entry.status)
     const delimiter = entry.delimiter || separator
     const special = (entry.specialUse || flags.find(f => systemFlag.test(f)) || '').toLowerCase()
     const label = prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path
@@ -57,7 +66,14 @@ export async function folderIndex(client, owner) {
   }
   const paths = { inbox: 'INBOX' }
   const claimed = new Set(['INBOX'])
+  const all = client.capabilities?.has('X-GM-EXT-1') && rows.find(row =>
+    row.special === '\\all' || row.special === '\\allmail' || row.flags.some(flag => /^\\all(mail)?$/i.test(flag)))
+  if (all && !claimed.has(all.path)) {
+    paths.archive = all.path
+    claimed.add(all.path)
+  }
   for (const [folder, alias] of Object.entries(aliases)) {
+    if (paths[folder]) continue
     const target = rows.find(e => e.special === '\\' + folder || (folder === 'junk' && e.special === '\\spam')) ??
       rows.find(e => !e.special && alias.test(e.label))
     if (target && !claimed.has(target.path)) {
@@ -65,6 +81,14 @@ export async function folderIndex(client, owner) {
       claimed.add(target.path)
     }
   }
+  // Drafts have their own operations and must never become a valid mail
+  // mutation target. Use only an unambiguous role or a reserved root name.
+  const markedDrafts = rows.filter(row => row.special === '\\drafts')
+  const draftBoxes = markedDrafts.length ? markedDrafts :
+    rows.filter(row => !row.special && /^(drafts|草稿箱)$/i.test(row.label))
+  const draft = draftBoxes.length === 1 && draftBoxes[0]
+  const draftPath = draft && !/^inbox$/i.test(draft.path) && !claimed.has(draft.path) &&
+    !draft.flags.some(f => systemFlag.test(f) && !/^\\drafts$/i.test(f)) ? draft.path : undefined
   const folders = []
   const entries = new Map()
   const sorted = [...names].sort()
@@ -82,7 +106,9 @@ export async function folderIndex(client, owner) {
     paths[id] = path
     folders.push(folder)
   }
-  return { folders, entries, paths, names, prefix, separator }
+  return { folders, entries, paths, names, prefix, separator,
+    ...(all && paths.archive === all.path && { gmailArchive: true }),
+    ...(draftPath && { draftPath, draftReadOnly: draft.flags.some(f => /^\\readonly$/i.test(f)) }) }
 }
 
 // Limit work per sync even when an IMAP account contains thousands of labels.

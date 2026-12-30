@@ -213,6 +213,27 @@
   -webkit-backdrop-filter: blur(4px) saturate(.96);
   backdrop-filter: blur(4px) saturate(.96);
 }
+/* WebKit can leave composited text sharp behind a native modal even
+   when both backdrop filters are set. Soften only the underlying UI,
+   keeping the wallpaper and the glass reflections in focus. */
+@supports (-webkit-backdrop-filter: blur(1px)) {
+  /* A floating menu must also mask the row directly beneath its labels. */
+  .mail[data-night] :is(.popover, .am-contacts, .notice, .hint).liquid-surface {
+    --popup-tint: color-mix(in srgb, var(--pane-wash) clamp(88%, 91% + var(--veil) * 36%, 97%), transparent);
+  }
+  .mail:has(> .aeris-panel[open]) > .base {
+    transition: filter var(--quick) var(--ease-out);
+  }
+  .mail:has(> .aeris-panel[open]:not([data-closing])) > .base {
+    filter: blur(7px);
+  }
+  .aeris-panel > :is(.pref-body, .label-content) {
+    transition-property: opacity, scale, filter;
+  }
+  .aeris-panel:has(> .panel-confirm[open]:not([data-closing])) > :is(.pref-body, .label-content) {
+    filter: blur(4px);
+  }
+}
 @container (max-width: 685px) {
   .mail .notice.liquid-surface { gap: 7px; }
   .mail .notice button { min-height: 40px; border-radius: 20px; }

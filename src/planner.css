@@ -258,7 +258,7 @@
   .mail .plan-time .pref-choices span {
     font-size: 12px;
   }
-  .mail .pref-choices[aria-label='等待时间'] label span {
+  .mail [data-setting='undo'] .pref-choices label span {
     font-size: 12px;
   }
 }

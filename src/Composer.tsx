@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { DeliveryTime, type Timing } from './TimePicker'
 import { validTime } from './planner'
 import { LayoutTemplate } from 'lucide-react'
@@ -29,7 +30,7 @@ import {
 } from './recipients'
 import { Attachments, MailDialog } from './Attachments'
 import { SenderFace } from './Controls'
-import { ComposeHeader } from './ComposeHeader'
+import { ComposeHeader, type DraftProgress, type DraftRetry } from './ComposeHeader'
 import { useRichLetter } from './RichLetter'
 import { inlineImage } from './richText'
 import { dismissDialog } from './dialog'
@@ -40,7 +41,9 @@ import './composer.css'
 
 interface ComposerProps {
   draft: Draft
-  status: string
+  status: DraftProgress
+  linked?: boolean
+  retry?: DraftRetry
   onBack: () => void
   account: Mailbox
   onChange: (next: Draft) => void
@@ -276,7 +279,7 @@ function Recipients({
                 className="am-token-name"
                 title={address}
                 disabled={busy}
-                aria-label={'编辑' + label + ' ' + (person?.name ?? '') + ' ' + address}
+                aria-label={tr("编辑") + label + ' ' + (person?.name ?? '') + ' ' + address}
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={() => editAddress(address)}
               >
@@ -285,8 +288,8 @@ function Recipients({
               </button>
               <button
                 type="button"
-                title={'移除' + label}
-                aria-label={'移除' + label + ' ' + address}
+                title={tr("移除") + label}
+                aria-label={tr("移除") + label + ' ' + address}
                 disabled={busy}
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={() => removeAddress(i)}
@@ -317,7 +320,7 @@ function Recipients({
           autoCorrect="off"
           spellCheck={false}
           autoComplete="off"
-          placeholder={entry.addresses.length ? '' : field === 'bcc' ? '对其他人隐藏地址' : '姓名或邮箱'}
+          placeholder={entry.addresses.length ? '' : field === 'bcc' ? tr("对其他人隐藏地址") : tr("姓名或邮箱")}
           readOnly={busy}
           onBlur={() => {
             composing.current = false
@@ -361,7 +364,7 @@ function Recipients({
             else if (e.key === 'Enter' && query) {
               if (complete) commit(entry.text)
               else {
-                onInvalid('请填写完整的邮箱地址，或选择一位联系人。')
+                onInvalid(tr("请填写完整的邮箱地址，或选择一位联系人。"))
                 e.currentTarget.select()
               }
             } else if (e.key === 'Backspace' && !entry.text && entry.index > 0)
@@ -384,8 +387,8 @@ function Recipients({
       <button
         type="button"
         className="am-choose"
-        aria-label={field === 'to' ? '选择联系人' : '选择' + label + '联系人'}
-        data-tip={field === 'to' ? '选择联系人' : '选择' + label + '联系人'}
+        aria-label={field === 'to' ? tr("选择联系人") : tr("选择") + label + tr("联系人")}
+        data-tip={field === 'to' ? tr("选择联系人") : tr("选择") + label + tr("联系人")}
         aria-expanded={open}
         aria-haspopup="listbox"
         onPointerDown={(e) => e.preventDefault()}
@@ -395,7 +398,7 @@ function Recipients({
         <BookUser aria-hidden />
       </button>
       <span className="am-sr" id={id + '-help'}>
-        按回车或逗号确认{label}。按方向键选择联系人，退格编辑上一位，Esc 取消修改。
+        {tr("按回车或逗号确认")}{label}{tr("。按方向键选择联系人，退格编辑上一位，Esc 取消修改。")}
       </span>
       {visible && (
         <ul
@@ -403,7 +406,7 @@ function Recipients({
           id={id}
           className="am-contacts liquid-surface"
           role="listbox"
-          aria-label={(field === 'to' ? '' : label) + '联系人建议'}
+          aria-label={(field === 'to' ? '' : label) + tr("联系人建议")}
           data-navigating={visible.byKey || undefined}
           data-leaving={!open}
           inert={!open}
@@ -450,7 +453,7 @@ function DeliverySummary({ draft, sender }: { draft: Draft; sender: string }) {
   return (
     <dl className="am-delivery-summary">
       <div>
-        <dt>发件人</dt>
+        <dt>{tr("发件人")}</dt>
         <dd dir="ltr">{sender}</dd>
       </div>
       {recipientFields.map((field) => groups[field].length > 0 && (
@@ -460,18 +463,18 @@ function DeliverySummary({ draft, sender }: { draft: Draft; sender: string }) {
             {groups[field].map((address) => (
               <bdi key={address} dir="ltr">{address}</bdi>
             ))}
-            {field === 'bcc' && <small>其他收件人看不到这些地址。</small>}
+            {field === 'bcc' && <small>{tr("其他收件人看不到这些地址。")}</small>}
           </dd>
         </div>
       ))}
       <div>
-        <dt>主题</dt>
-        <dd dir="auto">{draft.subject.trim() || '（无主题）'}</dd>
+        <dt>{tr("主题")}</dt>
+        <dd dir="auto">{draft.subject.trim() || tr("（无主题）")}</dd>
       </div>
       {draft.files.length > 0 && (
         <div>
-          <dt>附件</dt>
-          <dd>{draft.files.length} 个</dd>
+          <dt>{tr("附件")}</dt>
+          <dd>{draft.files.length} {tr("个")}</dd>
         </div>
       )}
     </dl>
@@ -482,6 +485,8 @@ export function Composer({
   draft,
   account,
   status,
+  linked,
+  retry,
   onBack,
   onChange,
   onDiscard,
@@ -533,9 +538,9 @@ export function Composer({
   )
   const outOfSpace = usage && usage.bytes > usage.limit
   const warning = usage && usage.bytes >= usage.limit * 0.8
-    ? outOfSpace ? '草稿和壁纸等资料已超出 36 MiB，无法保存，请移除部分附件。'
-      : '账户资料已用 ' + (usage.bytes / 1024 ** 2).toFixed(1) + ' / 36 MiB，建议清理不再需要的草稿。'
-    : letter.plainFallback ? '格式内容过长，当前将以纯文本保存和发送，图片仍保留为附件。' : ''
+    ? outOfSpace ? tr("草稿和壁纸等资料已超出 36 MiB，无法保存，请移除部分附件。")
+      : tr("账户资料已用") + " " + (usage.bytes / 1024 ** 2).toFixed(1) + " " + tr("/ 36 MiB，建议清理不再需要的草稿。")
+    : letter.plainFallback ? tr("格式内容过长，当前将以纯文本保存和发送，图片仍保留为附件。") : ''
   const feedback = useMemo(() => {
     const text = !sending && (sendError || submissionError || warning)
     return text ? { text, warning: !outOfSpace && text === warning } : undefined
@@ -611,25 +616,25 @@ export function Composer({
   function addFiles(files: FileList, reveal = true, inline = false) {
     if (!files.length || busy) return
     if (inline && (files.length !== 1 || !inlineImage(files[0]))) {
-      setSubmissionError('正文图片支持 PNG、JPEG、GIF 或 WebP。')
+      setSubmissionError(tr("正文图片支持 PNG、JPEG、GIF 或 WebP。"))
       return
     }
     const next = [...draft.files, ...files]
     if (next.length > 100 || next.reduce((sum, file) => sum + file.size, 0) > 20 * 1024 ** 2) {
-      setSubmissionError('未添加这批文件。每封邮件最多可添加 100 个附件，总大小不超过 20 MB。')
+      setSubmissionError(tr("未添加这批文件。每封邮件最多可添加 100 个附件，总大小不超过 20 MB。"))
       return
     }
     if (runtime.hosted) {
       const { bytes, limit } = vaultUsage(account, { ...draft, files: next })
       // Leave room for the rest of the message and a few label changes.
       if (bytes > limit - 32 * 1024) {
-        setSubmissionError('未添加这批文件。账户资料空间不足，请移除部分附件或清理其他草稿。')
+        setSubmissionError(tr("未添加这批文件。账户资料空间不足，请移除部分附件或清理其他草稿。"))
         return
       }
     }
     if (inline) letter.insertImage(next)
     else edit({ files: next })
-    setFileNotice(`已添加 ${files.length} 个附件，共 ${next.length} 个。`)
+    setFileNotice(tr('已添加 {count} 个附件，共 {total} 个。', { count: files.length, total: next.length }))
     if (!reveal) return
     requestAnimationFrame(() => {
       const area = scroller.current
@@ -642,7 +647,7 @@ export function Composer({
 
   function removeFile(index: number) {
     const next = draft.files.filter((_, i) => i !== index)
-    setFileNotice(`已移除 ${draft.files[index].name}，还剩 ${next.length} 个附件。`)
+    setFileNotice(tr('已移除 {name}，还剩 {count} 个附件。', { name: draft.files[index].name, count: next.length }))
     letter.save(next)
   }
 
@@ -652,10 +657,10 @@ export function Composer({
     setSending(true)
     setSubmissionError('')
     try {
-      if (timing && !validTime(timing.at)) throw new Error('请重新选择发送时间。')
+      if (timing && !validTime(timing.at)) throw new Error(tr("请重新选择发送时间。"))
       await onSend(timing?.at)
     } catch {
-      setSubmissionError('未能确认发送结果。草稿已保留，请查看「已发送」后再试。')
+      setSubmissionError(tr("未能确认发送结果。草稿已保留，请查看「已发送」后再试。"))
     } finally {
       inFlight.current = false
       setSending(false)
@@ -689,7 +694,7 @@ export function Composer({
     <form
       noValidate
       className="am-compose"
-      aria-label="写信"
+      aria-label={tr("写信")}
       aria-busy={busy}
       onSubmit={(e) => {
         e.preventDefault()
@@ -751,12 +756,13 @@ export function Composer({
       }}
     >
       <ComposeHeader
-        title={{ new: '写邮件', forward: '转发', reply: '回复', replyAll: '全部回复' }[draft.mode]}
+        title={{ new: tr("写邮件"), forward: tr("转发"), reply: tr("回复"), replyAll: tr("全部回复") }[draft.mode]}
         account={account}
         onBack={onBack}
         busy={busy}
-        status={sending ? '正在发送…' :
-          status === '草稿已保存' && draft.id.startsWith('copy-') ? '草稿副本已保存' : status}
+        retry={retry}
+        status={sending ? 'sending' :
+          status === 'saved' && draft.id.startsWith('copy-') ? 'copy' : status}
         onDiscard={() => setConfirm('discard')}
       />
       <div className="am-error" data-open={Boolean(feedback)} aria-hidden={!feedback}>
@@ -773,7 +779,7 @@ export function Composer({
           )}
         </div>
       </div>
-      <div className="am-scroll" ref={scroller} role="group" aria-label="邮件内容" tabIndex={-1}>
+      <div className="am-scroll" ref={scroller} role="group" aria-label={tr("邮件内容")} tabIndex={-1}>
         <div className="am-editor">
           <div className="am-reflection" aria-hidden="true" />
           {addressRow('to',
@@ -781,7 +787,7 @@ export function Composer({
               className="am-choose am-copy-toggle"
               type="button"
               disabled={busy}
-              aria-label={'抄送和密送' + (copyCount ? '，共 ' + copyCount + ' 人' : '')}
+              aria-label={tr("抄送和密送") + (copyCount ? tr("，共") + " " + copyCount + " " + tr("人") : '')}
               aria-expanded={expanded}
               aria-controls={copyId}
               onClick={() => {
@@ -789,7 +795,7 @@ export function Composer({
                 setExpanded(!expanded)
               }}
             >
-              <span>抄送<span className="am-copy-dot" aria-hidden>·</span>密送</span>
+              <span>{tr("抄送")}<span className="am-copy-dot" aria-hidden>·</span>{tr("密送")}</span>
               <span className="am-copy-count" data-show={!expanded && copyCount > 0} aria-hidden>
                 <span>{copyCount}</span>
               </span>
@@ -822,9 +828,9 @@ export function Composer({
             </div>
           </div>
           <label className="am-subject am-field">
-            <span className="am-title-size" aria-hidden dir="auto">{draft.subject || '邮件主题'}</span>
+            <span className="am-title-size" aria-hidden dir="auto">{draft.subject || tr("邮件主题")}</span>
             <textarea
-              aria-label="主题"
+              aria-label={tr("主题")}
               aria-multiline="false"
               dir="auto"
               rows={1}
@@ -832,7 +838,7 @@ export function Composer({
               value={draft.subject}
               name="subject"
               enterKeyHint="next"
-              placeholder="邮件主题"
+              placeholder={tr("邮件主题")}
               readOnly={busy}
               onChange={(e) => edit({ subject: e.target.value.replace(/[\r\n]+/g, ' ') })}
             />
@@ -854,18 +860,18 @@ export function Composer({
           multiple
           hidden
           disabled={busy}
-          aria-label="选择附件"
+          aria-label={tr("选择附件")}
           onChange={(e) => {
             if (e.target.files) addFiles(e.target.files)
             e.target.value = ''
           }}
         />
-        <div className="am-insert tools" role="group" aria-label="写信工具">
+        <div className="am-insert tools" role="group" aria-label={tr("写信工具")}>
           <button
             type="button"
             className="ico am-attach liquid-control"
-            aria-label="添加附件"
-            data-tip="添加附件"
+            aria-label={tr("添加附件")}
+            data-tip={tr("添加附件")}
             disabled={busy}
             onClick={() => picker.current?.click()}
           >
@@ -877,7 +883,7 @@ export function Composer({
             )}
           </button>
           {letter.insertTools}
-          <button type="button" className="ico liquid-control" aria-label="邮件模板" data-tip="邮件模板"
+          <button type="button" className="ico liquid-control" aria-label={tr("邮件模板")} data-tip={tr("邮件模板")}
             aria-haspopup="dialog" disabled={busy} onClick={onTemplates}>
             <LayoutTemplate aria-hidden />
           </button>
@@ -893,22 +899,22 @@ export function Composer({
           className="primary am-send"
           aria-keyshortcuts="Meta+Enter Control+Enter"
           aria-haspopup="dialog"
-          data-tip="核对后发送"
+          data-tip={tr("核对后发送")}
           data-sending={sending}
           disabled={busy}
         >
           <PaperPlane />
-          <span>{sending ? '发送中…' : '发送'}</span>
+          <span>{sending ? tr("发送中…") : tr("发送")}</span>
         </button>
       </footer>
       <div className="am-drop" aria-hidden={!dragging}>
         <Paperclip aria-hidden="true" />
-        松开以添加附件
+        {tr("松开以添加附件")}
       </div>
       {confirm && (
         <MailDialog
           small
-          title={discard ? '丢弃草稿' : '确认发送邮件'}
+          title={discard ? tr("丢弃草稿") : tr("确认发送邮件")}
           descriptionId={confirmDescription}
           close={cancel}
           onKeyDown={(e) => {
@@ -917,10 +923,10 @@ export function Composer({
         >
           <h2 className="am-confirm-heading">
             {discard ? <Trash2 aria-hidden /> : <PaperPlane />}
-            {discard ? '丢弃这封草稿？' : '确认发送这封邮件？'}
+            {discard ? tr("丢弃这封草稿？") : tr("确认发送这封邮件？")}
           </h2>
           <p id={confirmDescription}>
-            {discard ? '草稿和附件将一并删除，无法恢复。' : preview ? '本地模拟只会保存一份已发送副本，不会投递给收件人。' : '确认后，邮件将通过你的邮箱发送给以下收件人。'}
+            {discard ? linked ? tr("这封草稿及附件也将从原邮箱删除，无法恢复。") : tr("草稿和附件将一并删除，无法恢复。") : preview ? tr("本地模拟只会保存一份已发送副本，不会投递给收件人。") : tr("确认后，邮件将通过你的邮箱发送给以下收件人。")}
           </p>
           {!discard && <DeliverySummary draft={draft} sender={account.email} />}
           {!discard && runtime.outbox && <DeliveryTime value={timing} onChange={setTiming}
@@ -930,7 +936,7 @@ export function Composer({
               type="button"
               onClick={(e) => dismissDialog(e.currentTarget.closest('dialog'), cancel)}
             >
-              {discard ? '取消' : '返回编辑'}
+              {discard ? tr("取消") : tr("返回编辑")}
             </button>
             <button
               type="button"
@@ -946,7 +952,7 @@ export function Composer({
                 })
               }
             >
-              {discard ? '确认丢弃' : timing ? '确认定时发送' : '确认发送'}
+              {discard ? tr("确认丢弃") : timing ? tr("确认定时发送") : tr("确认发送")}
             </button>
           </div>
         </MailDialog>

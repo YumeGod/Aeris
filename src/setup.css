@@ -1,0 +1,139 @@
+/* The wizard shares the login shell and its single refracting surface. */
+.login-frame:has(.setup-card) {
+  width: min(476px, 100%);
+}
+.setup-card {
+  --pref-tint: color-mix(in srgb, var(--focus) 62%, var(--sub));
+  --pref-handle: 0 1px 3px #172d4936;
+  --pref-bead: #fcfdff;
+}
+.mail .setup-card .flow-heading { margin-bottom: 20px; }
+.mail .setup-card .flow-heading:has(+ .setup-progress) { margin-bottom: 12px; }
+.setup-progress {
+  width: 64px;
+  height: 3px;
+  background: color-mix(in srgb, var(--sub) 13%, transparent);
+  margin: 0 auto 19px;
+  border-radius: 6px;
+}
+.setup-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--focus) 68%, transparent);
+  transition: width var(--glide) var(--ease-out);
+}
+.setup-content {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  font-size: 14px;
+}
+.mail .setup-card .connect-body { gap: 13px; }
+.mail .setup-content .setup-block { margin-block-start: 16px; }
+.setup-content :is(label > input, .setup-secret, .port-trigger) { margin-top: 6px; }
+.setup-content :is(p,small,code) {
+  color: var(--sub);
+  font-size: 12.5px;
+  line-height: 1.6;
+  font-weight: 410;
+  overflow-wrap: anywhere;
+}
+.setup-content bdi { color: var(--title); }
+.setup-content code {
+  display: block;
+  text-align: center;
+  font-size: 16px;
+  color: var(--title);
+  user-select: all;
+}
+.setup-content .setup-secret { display: block; }
+.setup-content .setup-smtp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 148px;
+  align-items: end;
+  gap: 12px;
+}
+.mail .setup-content .setup-switch,
+.mail .setup-content .setup-copy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 20px;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 510;
+  text-align: start;
+  color: var(--title);
+}
+.mail .setup-content .setup-switch {
+  width: 100%;
+  min-height: 49px;
+}
+.setup-content > .connect-body + .setup-switch { margin-top: 9px; }
+.setup-content > p + .setup-switch { margin-top: 6px; }
+.setup-switch > svg { width: 20px; height: 20px; flex: none; }
+.setup-switch > svg.lucide { color: var(--sub); stroke-width: 1.65; }
+.setup-switch > .pref-toggle { margin-inline-start: auto; }
+.setup-switch small { display: block; }
+.mail .setup-content .setup-copy {
+  width: fit-content;
+  justify-self: center;
+  font-size: 13px;
+  gap: 6px;
+  padding-block: 8px;
+  color: var(--focus);
+}
+.setup-copy svg, .setup-review svg { width: 16px; height: 16px; stroke-width: 1.65; flex: none; }
+.setup-review { margin: 0 0 12px; }
+.setup-review > div {
+  display: flex;
+  gap: 15px;
+  justify-content: space-between;
+  padding-block: 10px;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.setup-review dt {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  align-self: flex-start;
+  gap: 8px;
+  color: var(--sub);
+}
+.setup-review dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+  color: var(--title);
+}
+.setup-open {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows var(--glide) var(--ease-out), opacity var(--smooth);
+}
+.setup-open[inert] { grid-template-rows: 0fr; opacity: 0; }
+.setup-open > div { min-height: 0; overflow: clip; overflow-clip-margin: 4px; }
+.mail .setup-open .connect-body { padding-top: 12px; }
+.login-optical .setup-card .pref-choices label { border-radius: 18px; }
+.login-optical .setup-card .pref-selection { display: none; }
+@media (hover: hover) {
+  .mail:not(.login-optical) .setup-content :is(.setup-switch,.setup-copy):hover {
+    background-color: var(--hover);
+  }
+}
+@media (max-width: 435px) {
+  .setup-content .setup-smtp { grid-template-columns: minmax(0, 1fr); }
+  .mail .setup-content .setup-switch { padding-inline: 6px; gap: 9px; }
+  .setup-card .pref-choices label span { font-size: 12px; }
+}
+@media (max-width: 360px) {
+  .setup-card .pref-choices label span svg { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-open, .setup-progress i { transition: none; }
+}

@@ -21,6 +21,26 @@ export function remapItem<T extends Pick<Message, 'id' | 'previousFolder'>>(item
 export function changedFolders(box: Mailbox, result: FolderResult, change?: FolderChange): Mailbox {
   const next = { ...box, folders: result.folders }
   if (!change) return next
+  const cursor = box.history?.[change.from]
+  if (cursor) {
+    next.history = { ...box.history }
+    delete next.history[change.from]
+    if (change.to) next.history[change.to] = movedKey(cursor, change)
+    next.hasMore = Object.keys(next.history).length > 0
+  }
+  const window = box.windows?.[change.from]
+  if (window) {
+    next.windows = { ...box.windows }
+    delete next.windows[change.from]
+    if (change.to) next.windows[change.to] = window
+  }
+  if (box.unreadCounts) {
+    const counts = { ...box.unreadCounts }
+    const total = counts[change.from]
+    delete counts[change.from]
+    if (change.to && total !== undefined) counts[change.to] = total
+    next.unreadCounts = counts
+  }
   if (change.to && box.prefs?.rules?.some(rule => rule.folder === change.from)) {
     const rules = box.prefs.rules.map(rule => rule.folder === change.from ? { ...rule, folder: change.to } : rule)
     next.prefs = { ...box.prefs, rules }

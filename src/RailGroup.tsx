@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useId, useImperativeHandle, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { revealNewFolder } from './listLayout'
@@ -77,7 +78,7 @@ export function RailGroup({ disclosure, count, current, manage, children, ref }:
       <div ref={panel} id={panelId} className="rail-panel" inert={!open} aria-hidden={!open}>
         <div className="rail-clip">
           <div className="rail-items">
-            {count ? children : <span className="rail-empty">暂无{title}</span>}
+            {count ? children : <span className="rail-empty">{tr('暂无{group}', { group: title })}</span>}
           </div>
         </div>
       </div>

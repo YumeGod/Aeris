@@ -20,7 +20,7 @@
   backdrop-filter: blur(7px) saturate(1.08);
   box-shadow: var(--popup-shadow);
 }
-.mail.adm:not(.adm-optical) :is([data-adm-lens], .adm-tools button.glass-select, [data-adm-flow] > button[aria-pressed='true']) {
+.mail.adm:not(.adm-optical) :is([data-adm-lens], .adm-tools button.glass-select, .login-tools button, [data-adm-flow] > button[aria-pressed='true']) {
   background:
     radial-gradient(ellipse 55% 48% at var(--shine-x, 42%) 0%, var(--glint), transparent),
     linear-gradient(161deg, var(--glass-side), transparent 52%, var(--bend)),
@@ -34,12 +34,13 @@
   box-shadow: var(--field-focus-shadow);
 }
 .mail.adm.adm-optical :is([data-adm-panel], [data-adm-lens], [data-adm-lens='field'] button,
-  .adm-tools button.glass-select, [data-adm-flow] > button) {
+  .login-tools button, :is(.adm-tools, .language-switch) button.glass-select, [data-adm-flow] > button) {
   background: transparent;
   box-shadow: none;
   backdrop-filter: none;
 }
-.mail.adm.adm-optical :is([data-adm-lens], [data-adm-lens='field'] button, [data-adm-flow] > button)[data-glimmer]::before {
+.mail.adm.adm-optical :is([data-adm-lens], [data-adm-lens='field'] button, [data-adm-flow] > button,
+  .login-tools button, .language-switch > button)[data-glimmer]::before {
   content: none;
 }
 .mail.adm [data-adm-flow] > button[aria-pressed='true'] {

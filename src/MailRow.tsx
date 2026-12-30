@@ -1,3 +1,4 @@
+import { t as tr, language } from './i18n.ts'
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArchiveRestore, Inbox, ChevronDown, Eye, FileWarning, Info, LoaderCircle, Mail, MailOpen, Paperclip, SquarePen, Star, Trash2, Undo2, X } from 'lucide-react'
 import { Attachments, MailDialog, Preview } from './Attachments'
@@ -22,10 +23,10 @@ function QuickFiles({
   const request = useRef(0)
   const single = files.length === 1
   const label = !files.length
-    ? '预览附件'
+    ? tr("预览附件")
     : single
-      ? '预览 ' + files[0].name
-      : '查看 ' + files.length + ' 个附件'
+      ? tr("预览") + " " + files[0].name
+      : tr("查看") + " " + files.length + " " + tr("个附件")
   // The fetch and React's commit of the downloaded files can complete in either order.
   const show = phase === 'open' && files.length > 0
   const waiting = phase !== 'idle' && !show
@@ -54,10 +55,10 @@ function QuickFiles({
       <button
         className="row-file"
         type="button"
-        aria-label={waiting ? '取消附件预览' : label}
+        aria-label={waiting ? tr("取消附件预览") : label}
         aria-busy={waiting}
         aria-haspopup="dialog"
-        data-tip={waiting ? '正在加载附件，点击取消预览' : label}
+        data-tip={waiting ? tr("正在加载附件，点击取消预览") : label}
         onClick={(e) => preview(e.currentTarget)}
         onBlur={waiting ? close : undefined}
         onKeyDown={(e) => {
@@ -80,7 +81,7 @@ function QuickFiles({
                 <h2>{subject}</h2>
                 <Icon
                   icon={X}
-                  label="关闭附件列表"
+                  label={tr("关闭附件列表")}
                   onClick={(e) => dismissDialog(e.currentTarget.closest('dialog'), close)}
                 />
               </header>
@@ -137,6 +138,8 @@ export function useRowCommands(commands: RowCommands) {
 }
 
 interface Props {
+  // Locale invalidates the memoized row even when the message itself is unchanged.
+  locale: string
   item: Draft | Message
   view: View
   tag?: Tag
@@ -147,6 +150,8 @@ interface Props {
   suggested: boolean
   today: string
   commands: RowCommands
+  readOnlyDraft?: boolean
+  readingDraft?: boolean
   batchSelected?: boolean
   onBatchSelect?: (id: string, range: boolean) => void
 }
@@ -160,6 +165,8 @@ export const MailRow = memo(function MailRow({
   index,
   suggested,
   commands,
+  readOnlyDraft,
+  readingDraft,
   batchSelected,
   onBatchSelect,
 }: Props) {
@@ -197,7 +204,7 @@ export const MailRow = memo(function MailRow({
   const choosing = batchSelected !== undefined && !draft
   const outgoing = draft || item.email.toLowerCase() === email.toLowerCase()
   const recipients = item.to || item.cc || item.bcc || ''
-  const name = outgoing ? recipients || '未填写收件人' : item.from || item.email || '未知发件人'
+  const name = outgoing ? recipients || tr("未填写收件人") : item.from || item.email || tr("未知发件人")
   const address = outgoing ? recipients.split(/[,，;；]/, 1)[0] : item.email
   const unread = !draft && item.unread
   const starred = !draft && item.starred
@@ -207,12 +214,14 @@ export const MailRow = memo(function MailRow({
   // still offers Unstar in the starred list, and Restore in the archive.
   const archive = !draft && item.folder === 'archive' &&
     (view === 'archive' || (!!query.trim() && view !== 'starred'))
-  const title = item.subject || '（无主题）'
-  const hasFiles = item.files.length > 0 || (!draft && item.hasFiles)
+  const title = item.subject || tr("（无主题）")
+  const hasFiles = item.files.length > 0 || item.hasFiles
   const fetchFiles =
     !draft && item.loaded === false && item.hasFiles ? () => onFetchFiles(item) : undefined
   const teaserAddress = address && name !== address ? address : ''
-  let teaser = item.body.slice(0, 130) || item.files[0]?.name || teaserAddress || '　'
+  let teaser = readingDraft ? tr("正在读取草稿…") : draft && item.envelopeOnly
+    ? readOnlyDraft ? tr("原邮箱只读 · 编辑副本") : tr("来自原邮箱 · 点击续写")
+    : item.body.slice(0, 130) || item.files[0]?.name || teaserAddress || '　'
   if (query.trim()) {
     const word = query.trim().toLowerCase().split(/\s+/)[0]
     const file = item.files.find((f) => f.name.toLowerCase().includes(word))
@@ -242,13 +251,13 @@ export const MailRow = memo(function MailRow({
         <span className="copy">
           <span className="from">
             <strong title={name}>{highlighted(name, query)}</strong>
-            {unread && <span className="sr-mail">未读</span>}
-            {starred && <span className="sr-mail">星标</span>}
-            {hasFiles && <span className="sr-mail">有附件</span>}
-            <time title={new Date(item.date).toLocaleString('zh-CN')}>{timeLabel(item.date)}</time>
+            {unread && <span className="sr-mail">{tr("未读")}</span>}
+            {starred && <span className="sr-mail">{tr("星标")}</span>}
+            {hasFiles && <span className="sr-mail">{tr("有附件")}</span>}
+            <time title={new Date(item.date).toLocaleString(language())}>{timeLabel(item.date)}</time>
           </span>
           <span className="subject" title={title}>
-            {draft && item.id.startsWith('copy-') && <span className="draft-copy">冲突副本</span>}
+            {draft && (item.id.startsWith('copy-') || item.imap?.state === 'conflict') && <span className="draft-copy">{tr("冲突副本")}</span>}
             {highlighted(title, query)}
           </span>
           <span className="tease">{highlighted(teaser, query)}</span>
@@ -263,8 +272,8 @@ export const MailRow = memo(function MailRow({
       {choosing ? (
         hasFiles && <span className="row-file row-file-pending" aria-hidden><Paperclip /></span>
       ) : !draft && hasFiles && item.partial ? (
-        <button type="button" className="row-file" aria-label="附件仅可在原邮箱下载，查看说明"
-          data-tip="附件仅可在原邮箱下载" onClick={() => void onFetchFiles(item)}>
+        <button type="button" className="row-file" aria-label={tr("附件仅可在原邮箱下载，查看说明")}
+          data-tip={tr("附件仅可在原邮箱下载")} onClick={() => void onFetchFiles(item)}>
           <FileWarning aria-hidden />
           <Info aria-hidden />
         </button>
@@ -280,7 +289,7 @@ export const MailRow = memo(function MailRow({
         hidden={choosing}
         type="button"
         className="row-action-toggle"
-        aria-label={title + '快捷操作'}
+        aria-label={tr('{title}快捷操作', { title })}
         aria-controls={'row-actions-' + index}
         aria-expanded={actionsOpen}
         onClick={() => setActionsOpen(!actionsOpen)}
@@ -293,7 +302,7 @@ export const MailRow = memo(function MailRow({
         id={'row-actions-' + index}
         className="row-actions"
         role="group"
-        aria-label={title + '快捷操作'}
+        aria-label={tr('{title}快捷操作', { title })}
         onClick={e => {
           if (!actionsOpen) return
           if (e.detail === 0 && e.currentTarget.contains(document.activeElement))
@@ -303,30 +312,30 @@ export const MailRow = memo(function MailRow({
       >
         {draft || trash ? <>
           {draft
-            ? <Icon icon={SquarePen} label="编辑草稿" onClick={onOpen} />
-            : <Icon icon={Undo2} label="恢复邮件" onClick={() => onMove(item, item.previousFolder ?? 'inbox')} />}
-          <Icon
+            ? <Icon icon={SquarePen} label={tr("编辑草稿")} onClick={onOpen} />
+            : <Icon icon={Undo2} label={tr("恢复邮件")} onClick={() => onMove(item, item.previousFolder ?? 'inbox')} />}
+          {!readOnlyDraft && <Icon
             icon={Trash2}
             className="trash-action delete-forever"
-            label={draft ? '丢弃草稿' : '永久删除'}
+            label={draft ? tr("丢弃草稿") : tr("永久删除")}
             aria-haspopup="dialog"
             onClick={() => onRemove(item)}
-          />
+          />}
         </> : archive || junk ? <>
-          {junk ? <Icon icon={Inbox} label="不是垃圾邮件" onClick={() => onMove(item, item.previousFolder ?? 'inbox')} />
-            : <Icon icon={ArchiveRestore} label="取消归档" onClick={() => onMove(item, 'inbox')} />}
-          <Icon icon={Trash2} className="trash-action" label="移至回收站" onClick={() => onMove(item, 'trash')} />
+          {junk ? <Icon icon={Inbox} label={tr("不是垃圾邮件")} onClick={() => onMove(item, item.previousFolder ?? 'inbox')} />
+            : <Icon icon={ArchiveRestore} label={tr("取消归档")} onClick={() => onMove(item, 'inbox')} />}
+          <Icon icon={Trash2} className="trash-action" label={tr("移至回收站")} onClick={() => onMove(item, 'trash')} />
         </> : <>
           <Icon
             icon={Star}
             className={starred ? 'golden' : ''}
-            label={starred ? '取消此邮件星标' : '星标此邮件'}
+            label={starred ? tr("取消此邮件星标") : tr("星标此邮件")}
             aria-pressed={starred}
             onClick={() => onToggle(item, 'starred')}
           />
           <Icon
             icon={unread ? MailOpen : Mail}
-            label={unread ? '将此邮件标为已读' : '将此邮件标为未读'}
+            label={unread ? tr("将此邮件标为已读") : tr("将此邮件标为未读")}
             onClick={() => onToggle(item, 'unread')}
           />
         </>}

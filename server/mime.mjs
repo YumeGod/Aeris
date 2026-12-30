@@ -1,4 +1,4 @@
-import { groupedRecipients } from './delivery.mjs'
+import { draftRecipients, groupedRecipients } from './delivery.mjs'
 import { randomUUID } from 'node:crypto'
 import { simpleParser } from 'mailparser'
 import MailComposer from 'nodemailer/lib/mail-composer'
@@ -154,12 +154,9 @@ export function summary(meta, folder, id, owner) {
   }
 }
 
-export async function readMime(message, source) {
+async function parseSource(source) {
   checkSize(source.length)
   const mail = await simpleParser(source, parserOptions)
-  const formatted = prepareHtml(mail.html, mail.attachments)
-  if (!mail.text && mail.textConversionError && !formatted.html)
-    throw new MailError('MIME', '无法读取这封邮件的正文。')
   const body = (mail.text ?? '').replace(/\r\n?/g, '\n')
   checkSize(mail.attachments.reduce((n, file) => n + file.content.length, Buffer.byteLength(body)))
   const files = mail.attachments.map((file, index) => ({
@@ -167,12 +164,53 @@ export async function readMime(message, source) {
     type: fileType(file.contentType),
     base64: file.content.toString('base64'),
   }))
+  return { mail, body, files }
+}
+
+export async function readMime(message, source) {
+  const { mail, body, files } = await parseSource(source)
+  const formatted = prepareHtml(mail.html, mail.attachments)
+  if (!mail.text && mail.textConversionError && !formatted.html)
+    throw new MailError('MIME', '无法读取这封邮件的正文。')
   return { ...message, body, ...formatted, files, hasFiles: files.length > 0, loaded: true }
 }
 
-export async function composeMime({ name, email }, draft) {
+// Draft markup goes back into the editor, never into the incoming-message
+// iframe. Rebuild inline image references against this exact attachment list.
+export async function readDraftMime(source) {
+  const { mail, body: plain, files } = await parseSource(source)
+  const cids = new Map()
+  mail.attachments.forEach((file, i) => { if (file.cid) cids.set(file.cid, i) })
+  const { html } = outgoingHtml(mail.html, files, cids)
+  // HTML-only parts nested in multipart/related can lack a text alternative.
+  // Use the existing decoder on the sanitized markup so switching to plain
+  // text or searching the draft doesn't lose the message.
+  const body = !plain && html ? await textPart({ type: 'text/html' }, Buffer.from(html)) : plain
+  if (Buffer.byteLength(body) > 2 * 1024 ** 2 || mail.html?.length > 1_000_000 || html?.length > 1_000_000 ||
+      files.length > 100 || files.some(f => f.name.length > 255 || f.type.length > 200) ||
+      files.reduce((n, f) => n + Buffer.byteLength(f.base64, 'base64'), 0) > 20 * 1024 ** 2)
+    throw Object.assign(new MailError('TOO_LARGE', '这封草稿的正文或附件过大，请在原邮箱中继续编辑。'), { status: 413 })
+  if (!html && ((mail.html && !body.trim()) || (mail.textConversionError && !body)))
+    throw new MailError('MIME', '无法读取这封草稿的正文，请在原邮箱中继续编辑。')
+  // Some servers omit Bcc in the envelope even on an owner's private draft.
+  // This path is limited to the draft editor and never used for incoming mail.
+  const bcc = mail.bcc?.value?.flatMap(item => item.group ?? [item])
+    .map(entry => clean(entry.address)).filter(Boolean).join(', ')
+  return { body, ...(html && { html }), ...(bcc && { bcc }), inReplyTo: messageId(mail.inReplyTo), files }
+}
+
+export function composeMime(config, draft) {
+  return buildMime(config, draft, groupedRecipients(draft))
+}
+
+export function composeDraftMime(config, draft, marker) {
+  return buildMime(config, draft, draftRecipients(draft), {
+    date: new Date(draft.date), headers: { 'X-Aeris-Draft': marker },
+  })
+}
+
+async function buildMime({ name, email }, draft, groups, metadata) {
   const { subject, body, files = [], inReplyTo } = draft
-  const groups = groupedRecipients(draft)
   if (!groups ||
       typeof subject !== 'string' || typeof body !== 'string' || !Array.isArray(files)) {
     throw new MailError('INVALID_DRAFT', '请检查收件人和邮件内容。')
@@ -193,6 +231,7 @@ export async function composeMime({ name, email }, draft) {
   const reply = messageId(inReplyTo)
   const internetId = `<${randomUUID()}@${email.split('@').at(-1)}>`
   const raw = await new MailComposer({
+    ...metadata,
     disableFileAccess: true,
     disableUrlAccess: true,
     messageId: internetId,
@@ -200,14 +239,17 @@ export async function composeMime({ name, email }, draft) {
     to: to.map(address => ({ address })),
     cc: cc.map(address => ({ address })),
     subject: clean(subject),
-    text: body, html,
+    // A single 7-bit text part acquires a trailing CRLF during MIME assembly.
+    // A draft needs to retain the user's exact final line for the next edit.
+    text: metadata && body ? { content: body, contentTransferEncoding: 'base64' } : body,
+    html,
     attachments,
     inReplyTo: reply,
     references: reply,
   }).compile().build()
   checkSize(raw.length)
   // The SMTP message never contains a Bcc header. Preserve it only for
-  // the owner's private IMAP Sent copy, using validated ASCII addresses.
+  // private IMAP copies, using validated ASCII addresses.
   const sentRaw = bcc.length ? Buffer.concat([Buffer.from('Bcc: ' + bcc.join(',\r\n ') + '\r\n', 'ascii'), raw]) : undefined
   if (sentRaw) checkSize(sentRaw.length)
   return { raw, internetId, envelope: { from: email, to: [...to, ...cc, ...bcc] }, ...(sentRaw && { sentRaw }) }

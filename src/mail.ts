@@ -1,3 +1,4 @@
+import { t as tr, language } from './i18n.ts'
 import { replyAllRecipients } from './delivery.ts'
 import type { CustomFolderId, Draft, Folder, Mailbox, Message, View } from './model.ts'
 
@@ -10,13 +11,13 @@ export function localId(): string {
 }
 
 export const names = {
-  inbox: '收件箱',
-  starred: '星标邮件',
-  drafts: '草稿箱',
-  sent: '已发送',
-  archive: '已归档',
-  junk: '垃圾邮件',
-  trash: '回收站',
+  get inbox() { return tr("收件箱") },
+  get starred() { return tr("星标邮件") },
+  get drafts() { return tr("草稿箱") },
+  get sent() { return tr("已发送") },
+  get archive() { return tr("已归档") },
+  get junk() { return tr("垃圾邮件") },
+  get trash() { return tr("回收站") },
 }
 
 export function isCustom(folder: string): folder is CustomFolderId {
@@ -24,7 +25,7 @@ export function isCustom(folder: string): folder is CustomFolderId {
 }
 
 export function folderName(box: Mailbox, folder: Folder) {
-  return isCustom(folder) ? box.folders?.find(f => f.id === folder)?.name ?? '文件夹' : names[folder]
+  return isCustom(folder) ? box.folders?.find(f => f.id === folder)?.name ?? tr("文件夹") : names[folder]
 }
 
 export function restoreFolder(box: Mailbox, item: Message): Folder {
@@ -56,8 +57,9 @@ export function belongs(item: Message, view: View) {
   return item.folder === view
 }
 
-// One pass over the sync window, even for an account with hundreds of folders.
-export function unreadCounts(messages: Mailbox['messages']) {
+// Virtual folders and servers without UNSEEN fall back to the loaded rows.
+// A real server total, including zero, wins over this partial view.
+export function unreadCounts(messages: Mailbox['messages'], server?: Mailbox['unreadCounts']) {
   const totals = new Map<View, number>()
   const add = (view: View) => totals.set(view, (totals.get(view) ?? 0) + 1)
   for (const m of messages) {
@@ -67,7 +69,19 @@ export function unreadCounts(messages: Mailbox['messages']) {
     if (m.starred) add('starred')
     for (const tag of m.tags) add(`tag:${tag}`)
   }
+  for (const [folder, total] of Object.entries(server ?? {}))
+    if (total !== undefined) totals.set(folder as Folder, total)
   return totals
+}
+
+// Only committed flag and folder changes adjust the server's last total.
+// A search-only result still belongs to the physical mailbox on the server.
+function recount(counts: Mailbox['unreadCounts'], from?: Folder, to?: Folder) {
+  if (!counts || from === to) return counts
+  const next = { ...counts }
+  if (from && counts[from] !== undefined) next[from] = Math.max(0, counts[from] - 1)
+  if (to && counts[to] !== undefined) next[to] = counts[to] + 1
+  return next
 }
 
 // A result may belong to a different folder. Keep its reader connected
@@ -103,12 +117,20 @@ export function rowsFor(box: Mailbox, session: Session, serverHits?: ReadonlySet
 }
 
 export function patchMessage(box: Mailbox, id: string, patch: Partial<Message>): Mailbox {
-  return { ...box, messages: box.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) }
+  let counts = box.unreadCounts
+  const messages = box.messages.map(m => {
+    if (m.id !== id) return m
+    const next = { ...m, ...patch }
+    counts = recount(counts, m.unread ? m.folder : undefined, next.unread ? next.folder : undefined)
+    return next
+  })
+  return { ...box, messages, unreadCounts: counts }
 }
 
 export function moveTo(box: Mailbox, m: Message, folder: Folder): Mailbox {
   if (m.folder === folder) return box
-  return { ...box, messages: box.messages.map(row => row.id === m.id ? movedMessage(row, folder) : row) }
+  const current = box.messages.find(row => row.id === m.id)
+  return current ? patchMessage(box, m.id, movedMessage(current, folder)) : box
 }
 
 export function movedMessage(m: Message, folder: Folder): Message {
@@ -118,11 +140,13 @@ export function movedMessage(m: Message, folder: Folder): Message {
 }
 
 // A separately saved draft belongs to the user, even if its source is gone.
-export function withoutMessage(box: Mailbox, id: string): Mailbox {
+export function withoutMessage(box: Mailbox, id: string, movedTo?: Folder): Mailbox {
   const drafts = box.drafts.some(d => d.originalId === id)
     ? box.drafts.map(d => d.originalId === id ? { ...d, originalId: undefined } : d)
     : box.drafts
-  return { ...box, messages: box.messages.filter(m => m.id !== id), drafts }
+  const old = box.messages.find(m => m.id === id)
+  return { ...box, messages: box.messages.filter(m => m.id !== id), drafts,
+    unreadCounts: old?.unread ? recount(box.unreadCounts, old.folder, movedTo) : box.unreadCounts }
 }
 
 export function newDraft(box: Mailbox, mode: Draft['mode'], original?: Message): Draft {
@@ -131,17 +155,17 @@ export function newDraft(box: Mailbox, mode: Draft['mode'], original?: Message):
   const forward = mode === 'forward' && original
   const to = reply ? (reply.email.toLowerCase() === box.email.toLowerCase() ? reply.to : reply.replyTo || reply.email) : ''
   let subject = original?.subject ?? ''
-  if (reply && !/^(回复|Re)[:：]/i.test(subject)) subject = '回复：' + subject
-  if (forward) subject = '转发：' + subject
+  if (reply && !/^(回复|回覆|回復|Re)[:：]/i.test(subject)) subject = tr("回复：") + subject
+  if (forward) subject = tr("转发：") + subject
   const signature = (mode === 'new' || box.prefs?.signatureReplies) && box.prefs?.signature?.trim()
   const body = forward
     ? [
         '',
         '',
-        '—— 转发邮件 ——',
-        '发件人　' + forward.from + ' <' + forward.email + '>',
-        '时间　' + new Date(forward.date).toLocaleString('zh-CN'),
-        '主题　' + forward.subject,
+        tr("—— 转发邮件 ——"),
+        tr("发件人") + "　" + forward.from + ' <' + forward.email + '>',
+        tr("时间") + "　" + new Date(forward.date).toLocaleString(language()),
+        tr("主题") + "　" + forward.subject,
         '',
         forward.body,
       ].join('\n')
@@ -205,19 +229,24 @@ export function timeLabel(stamp: number, full = false) {
   const clock = date.toTimeString().slice(0, 5)
   const day =
     date.toDateString() === today.toDateString()
-      ? '今天'
+      ? tr("今天")
       : date.toDateString() === yesterday.toDateString()
-        ? '昨天'
-        : (date.getFullYear() !== today.getFullYear() ? date.getFullYear() + '年' : '') +
+        ? tr("昨天")
+        : language() === 'en'
+          ? date.toLocaleDateString('en', { month: 'short', day: 'numeric', year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined })
+          : (date.getFullYear() !== today.getFullYear() ? date.getFullYear() + tr("年") : '') +
           (date.getMonth() + 1) +
-          '月' +
+          tr("月") +
           date.getDate() +
-          '日'
+          tr("日")
   if (full) return day + ' ' + clock
-  if (day === '今天') return clock
+  if (day === tr("今天")) return clock
   const elapsed = Math.round((today.setHours(0, 0, 0, 0) - date.setHours(0, 0, 0, 0)) / 86400000)
-  if (elapsed >= 2 && elapsed <= 7) return '周' + '日一二三四五六'[date.getDay()]
-  if (day !== '昨天' && date.getFullYear() !== today.getFullYear())
+  if (elapsed >= 2 && elapsed <= 7) return language() === 'en'
+    ? date.toLocaleDateString('en', { weekday: 'short' })
+    : tr("周") + '日一二三四五六'[date.getDay()]
+  if (language() === 'en') return day
+  if (day !== tr("昨天") && date.getFullYear() !== today.getFullYear())
     return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('/')
   return day
 }

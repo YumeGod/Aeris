@@ -1,16 +1,18 @@
+import { t as tr } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
-import type { Mailbox } from './model'
+import type { Mailbox, Theme } from './model'
+import { applyLoginTheme } from './loginTheme'
 import { consumeSave, forget, needsRecovery, protectDrafts, saveBox } from './persistence'
 import { MailError } from './remote'
 
 type State = 'saving' | 'saved' | 'failed'
 const key = 'aeris-current-account'
 
-export function useMailbox(initial: Mailbox[], onEmpty: () => void, notify?: (text: string) => void) {
-  const [boxes, setBoxes] = useState(initial)
+export function useMailbox(initial: Mailbox[], onEmpty: () => void, notify?: (text: string) => void, loginChoice?: Theme) {
+  const [boxes, setBoxes] = useState(() => applyLoginTheme(initial, loginChoice))
   // Async results always merge into the newest snapshot for their own
   // account, even if a draft was edited or the user switched accounts.
-  const records = useRef(new Map(initial.map(box => [box.id, box])))
+  const records = useRef(new Map(boxes.map(box => [box.id, box])))
   const [id, setId] = useState(() => {
     try {
       return initial.find((b) => b.id === localStorage.getItem(key))?.id ?? initial[0].id
@@ -139,7 +141,10 @@ export function useMailbox(initial: Mailbox[], onEmpty: () => void, notify?: (te
     choose(next.id)
   }
   useEffect(() => {
-    for (const account of initial) if (needsRecovery(account)) edit(account)
+    // Save a login choice and any recovered drafts together, once.
+    boxes.forEach((account, i) => {
+      if (account !== initial[i] || needsRecovery(account)) edit(account)
+    })
     function check() {
       if (document.hidden) flushAll()
     }
@@ -175,7 +180,7 @@ export function useMailbox(initial: Mailbox[], onEmpty: () => void, notify?: (te
       checkExpired(next.id, error)
       const current = latest.current.get(next.id)
       if (current) flush(current)
-      notify?.(error instanceof MailError ? error.message : '操作失败，草稿已保留，请重试。')
+      notify?.(error instanceof MailError ? error.message : tr("操作失败，草稿已保留，请重试。"))
       return false
     } finally {
       committing.current.delete(next.id)

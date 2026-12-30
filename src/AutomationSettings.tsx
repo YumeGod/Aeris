@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Archive, CalendarClock, Check, ChevronRight, Folder, ListFilter, LoaderCircle, Plus, RefreshCw, Tag } from 'lucide-react'
 import { Row, type Controls } from './AccountSettings'
@@ -21,16 +22,16 @@ type Props = {
   applyExistingRule: ApplyExistingRule
 }
 
-const fields = { from: '发件人', to: '收件人', subject: '主题' }
+const fields = { get from() { return tr("发件人") }, get to() { return tr("收件人") }, get subject() { return tr("主题") } }
 const conditions = Object.keys(fields) as MailRule['field'][]
-const explain = (error: unknown) => (error instanceof Error ? error.message : '请稍后再试。')
+const explain = (error: unknown) => (error instanceof Error ? error.message : tr("请稍后再试。"))
 
 function actionLabel(account: Mailbox, rule: MailRule) {
   const folder =
     rule.folder === 'archive'
-      ? '归档'
-      : rule.folder && '移至「' + account.folders?.find((f) => f.id === rule.folder)?.name + '」'
-  const tag = rule.tag && '添加「' + account.tags.find((t) => t.id === rule.tag)?.name + '」'
+      ? tr("归档")
+      : rule.folder && tr("移至「") + account.folders?.find((f) => f.id === rule.folder)?.name + tr("」")
+  const tag = rule.tag && tr("添加「") + account.tags.find((t) => t.id === rule.tag)?.name + tr("」")
   return [folder, tag].filter(Boolean).join(' · ')
 }
 
@@ -61,18 +62,18 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
       draft.enabled !== current?.enabled)
   const matches = draft?.contains.trim() ? account.messages.filter((message) => ruleMatches(draft, message)) : []
   const folderChoices = [
-    { value: '', label: '保留在收件箱' },
-    { value: 'archive', label: '归档' },
+    { value: '', label: tr("保留在收件箱") },
+    { value: 'archive', label: tr("归档") },
     ...(account.folders ?? []).filter((f) => !f.readOnly).map((f) => ({ value: f.id, label: f.name })),
   ]
   const tagChoices = [
-    { value: '', label: '不添加标签' },
+    { value: '', label: tr("不添加标签") },
     ...account.tags.map((tag) => ({ value: tag.id, label: tag.name })),
   ]
   if (draft?.folder && !folderChoices.some((f) => f.value === draft.folder))
-    folderChoices.push({ value: draft.folder, label: '文件夹不可用' })
+    folderChoices.push({ value: draft.folder, label: tr("文件夹不可用") })
   if (draft?.tag && !tagChoices.some((t) => t.value === draft.tag))
-    tagChoices.push({ value: draft.tag, label: '标签不可用' })
+    tagChoices.push({ value: draft.tag, label: tr("标签不可用") })
 
   useLayoutEffect(() => {
     if (!panel.current || panel.current.closest('[inert]') || (!draft && !notice && !error)) return
@@ -108,12 +109,12 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
     if (!draft || !valid || !changed || confirm) return
     void run(async () => {
       const { inboxCursor } = await request<{ inboxCursor?: string }>(account, 'inbox-status')
-      if (!validCursor(inboxCursor)) throw Error('未能读取收件箱编号，请先同步邮件。')
+      if (!validCursor(inboxCursor)) throw Error(tr("未能读取收件箱编号，请先同步邮件。"))
       const next = { ...draft, contains: draft.contains.trim(), cursor: inboxCursor }
       const { rules: updated, apply: commit } = latest.current
       commit({ rules: current ? updated.map((item) => (item.id === next.id ? next : item)) : [...updated, next] })
       change()
-      report(next.enabled ? '已保存，从下一封新邮件开始应用。' : '已保存，规则已暂停。')
+      report(next.enabled ? tr("已保存，从下一封新邮件开始应用。") : tr("已保存，规则已暂停。"))
     })
   }
   function commit() {
@@ -121,7 +122,7 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
     if (confirm === 'delete') {
       apply({ rules: rules.filter((item) => item.id !== current.id) })
       change()
-      report('已删除规则，以前整理的邮件保持原样。')
+      report(tr("已删除规则，以前整理的邮件保持原样。"))
       return
     }
     void run(async () => {
@@ -137,16 +138,16 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
       else {
         change()
         const interrupted = stop.current && matched < confirm.length
-        report((interrupted ? '已停止，' : '') + '已将规则应用到 ' + matched + ' 封邮件。')
+        report((interrupted ? tr("已停止，") : '') + tr("已将规则应用到") + " " + matched + " " + tr("封邮件。"))
       }
     })
   }
   return (
     <div className="automation-content" ref={panel}>
       {draft ? (
-        <form className="pref-auth-form" onSubmit={save} aria-label={current ? '编辑邮件规则' : '新建邮件规则'}>
+        <form className="pref-auth-form" onSubmit={save} aria-label={current ? tr("编辑邮件规则") : tr("新建邮件规则")}>
           <Choice<MailRule['field']>
-            label="匹配"
+            label={tr("匹配")}
             choices={conditions.map((field) => [field, fields[field]])}
             value={draft.field}
             disabled={locked || !!confirm}
@@ -155,22 +156,22 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
           <label className="credential rule-keyword">
             <ListFilter size={17} aria-hidden />
             <input
-              aria-label="匹配关键词"
+              aria-label={tr("匹配关键词")}
               dir="auto"
               autoComplete="off"
               disabled={locked || !!confirm}
               required
-              placeholder={draft.field === 'subject' ? '主题中包含的文字' : '姓名或邮箱中包含的文字'}
+              placeholder={draft.field === 'subject' ? tr("主题中包含的文字") : tr("姓名或邮箱中包含的文字")}
               value={draft.contains}
               maxLength={120}
               onChange={(e) => change({ ...draft, contains: e.target.value })}
             />
           </label>
           <div className="pref-line rule-choice">
-            <span>移至</span>
+            <span>{tr("移至")}</span>
             <GlassSelect
               inline
-              label="规则目标文件夹"
+              label={tr("规则目标文件夹")}
               options={folderChoices}
               value={draft.folder ?? ''}
               disabled={locked || !!confirm}
@@ -178,10 +179,10 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
             />
           </div>
           <div className="pref-line rule-choice">
-            <span>标签</span>
+            <span>{tr("标签")}</span>
             <GlassSelect
               inline
-              label="规则目标标签"
+              label={tr("规则目标标签")}
               options={tagChoices}
               value={draft.tag ?? ''}
               disabled={locked || !!confirm}
@@ -196,7 +197,7 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
             disabled={locked || !!confirm}
             onClick={() => change({ ...draft, enabled: !draft.enabled })}
           >
-            <span>自动处理新邮件</span>
+            <span>{tr("自动处理新邮件")}</span>
             <span className="pref-toggle" aria-hidden />
           </button>
           {confirm ? (
@@ -206,7 +207,7 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
                   <div
                     className="pref-storage"
                     role="progressbar"
-                    aria-label="应用邮件规则"
+                    aria-label={tr("应用邮件规则")}
                     aria-valuemin={0}
                     aria-valuemax={confirm.length}
                     aria-valuenow={completed}
@@ -215,7 +216,7 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
                   </div>
                   <div className="aeris-panel-actions">
                     <span className="rule-notice">
-                      {completed} / {confirm.length} 封
+                      {completed} / {confirm.length} {tr("封")}
                     </span>
                     <button
                       type="button"
@@ -225,7 +226,7 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
                         setStopping(true)
                       }}
                     >
-                      {stopping ? '正在停止…' : '停止'}
+                      {stopping ? tr("正在停止…") : tr("停止")}
                     </button>
                   </div>
                 </>
@@ -233,16 +234,16 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
                 <>
                   <p>
                     {confirm === 'delete'
-                      ? '删除这条规则？已整理的邮件不会改变。'
-                      : '将对 ' +
+                      ? tr("删除这条规则？已整理的邮件不会改变。")
+                      : tr("将对") + " " +
                         confirm.length +
-                        ' 封已同步的邮件执行「' +
+                        " " + tr("封已同步的邮件执行「") +
                         actionLabel(account, draft) +
-                        '」。此操作无法批量撤销。'}
+                        tr("」。此操作无法批量撤销。")}
                   </p>
                   <div className="aeris-panel-actions">
                     <button type="button" disabled={locked} onClick={() => ask(undefined)}>
-                      返回
+                      {tr("返回")}
                     </button>
                     <button
                       type="button"
@@ -250,7 +251,7 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
                       className={confirm === 'delete' ? 'panel-danger' : 'panel-primary'}
                       onClick={commit}
                     >
-                      {confirm === 'delete' ? '确认删除' : '确认应用'}
+                      {confirm === 'delete' ? tr("确认删除") : tr("确认应用")}
                     </button>
                   </div>
                 </>
@@ -259,11 +260,11 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
           ) : (
             <>
               {!ruleAvailable(account, draft) ? (
-                <p>选择可用的文件夹或标签，至少保留一项操作。</p>
+                <p>{tr("选择可用的文件夹或标签，至少保留一项操作。")}</p>
               ) : (
                 draft.contains.trim() && (
                   <p aria-live="polite">
-                    已同步的收件箱中有 {matches.length} 封符合条件。{changed ? '保存时不会改变已有邮件。' : ''}
+                    {tr("已同步的收件箱中有")} {matches.length} {tr("封符合条件。")}{changed ? tr("保存时不会改变已有邮件。") : ''}
                   </p>
                 )
               )}
@@ -274,21 +275,21 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
                   disabled={locked || !connected}
                   onClick={() => ask(matches.map((m) => m.id))}
                 >
-                  应用到当前收件箱 <ChevronRight size={15} aria-hidden />
+                  {tr("应用到当前收件箱")} <ChevronRight size={15} aria-hidden />
                 </button>
               )}
               <div className="aeris-panel-actions">
                 {current && (
                   <button type="button" className="panel-danger" disabled={locked} onClick={() => ask('delete')}>
-                    删除规则
+                    {tr("删除规则")}
                   </button>
                 )}
                 <button type="button" onClick={() => change()} disabled={locked}>
-                  {current && !changed ? '返回' : '取消'}
+                  {current && !changed ? tr("返回") : tr("取消")}
                 </button>
                 {changed && (
                   <button type="submit" className="panel-primary" disabled={!valid || locked || !connected}>
-                    {pending ? <LoaderCircle className="login-busy" aria-hidden /> : <Check aria-hidden />}保存规则
+                    {pending ? <LoaderCircle className="login-busy" aria-hidden /> : <Check aria-hidden />}{tr("保存规则")}
                   </button>
                 )}
               </div>
@@ -298,8 +299,8 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
       ) : (
         <div className="rule-list">
           <p>
-            同步时自动整理新邮件。
-            {rules.length > 1 ? '按顺序采用第一个匹配的移动目标，标签可叠加。' : '可按发件人、收件人或主题匹配。'}
+            {tr("同步时自动整理新邮件。")}
+            {rules.length > 1 ? tr("按顺序采用第一个匹配的移动目标，标签可叠加。") : tr("可按发件人、收件人或主题匹配。")}
           </p>
           {rules.map((rule) => {
             const ok = ruleAvailable(account, rule)
@@ -315,10 +316,10 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
                 <Glyph size={17} aria-hidden />
                 <span>
                   <bdi>
-                    {fields[rule.field]}包含「{rule.contains}」
+                    {fields[rule.field]}{tr("包含「")}{rule.contains}{tr("」")}
                   </bdi>
                   <small>
-                    {ok ? (rule.enabled ? '' : '已暂停 · ') + actionLabel(account, rule) : '目标不可用 · 请重新选择'}
+                    {ok ? (rule.enabled ? '' : tr("已暂停 ·") + " ") + actionLabel(account, rule) : tr("目标不可用 · 请重新选择")}
                   </small>
                 </span>
                 <ChevronRight size={15} aria-hidden />
@@ -335,12 +336,12 @@ function RuleList({ account, apply, applyExistingRule, onBusy, connected, disabl
               }
             >
               <Plus aria-hidden />
-              {rules.length >= 50 ? '已达 50 条上限' : '新建规则'}
+              {rules.length >= 50 ? tr("已达 50 条上限") : tr("新建规则")}
             </button>
           </div>
         </div>
       )}
-      {!connected && <p>请先重新连接此邮箱。</p>}
+      {!connected && <p>{tr("请先重新连接此邮箱。")}</p>}
       {error && (
         <p role="alert" className="pref-error">
           {error}
@@ -422,9 +423,9 @@ function VacationSettings({
   return (
     <div className="automation-content" ref={panel}>
       {!connected ? (
-        <p>请先重新连接此邮箱。</p>
+        <p>{tr("请先重新连接此邮箱。")}</p>
       ) : saved ? (
-        <form className="pref-auth-form" onSubmit={save} aria-label="设置自动回复">
+        <form className="pref-auth-form" onSubmit={save} aria-label={tr("设置自动回复")}>
           <button
             type="button"
             className="pref-line pref-weather"
@@ -436,13 +437,13 @@ function VacationSettings({
               report(false)
             }}
           >
-            <span>启用自动回复</span>
+            <span>{tr("启用自动回复")}</span>
             <span className="pref-toggle" aria-hidden />
           </button>
           <label className="credential pref-signature-field">
             <textarea
-              aria-label="自动回复内容"
-              placeholder="您好，我暂时不在，回来后会尽快回复。"
+              aria-label={tr("自动回复内容")}
+              placeholder={tr("您好，我暂时不在，回来后会尽快回复。")}
               dir="auto"
               value={message}
               rows={4}
@@ -457,13 +458,13 @@ function VacationSettings({
           </label>
           <p>
             {saved.blocked
-              ? '原邮箱已有冲突的筛选规则。为保留现有设置，暂时无法开启。'
-              : '关闭网页后仍生效。同一发件人通常每天只收到一次回复，带有邮件列表或自动投递标记的来信会跳过。'}
+              ? tr("原邮箱已有冲突的筛选规则。为保留现有设置，暂时无法开启。")
+              : tr("关闭网页后仍生效。同一发件人通常每天只收到一次回复，带有邮件列表或自动投递标记的来信会跳过。")}
           </p>
           <div className="aeris-panel-actions">
             {done && (
               <span className="rule-notice" aria-live="polite">
-                已保存
+                {tr("已保存")}
               </span>
             )}
             <button
@@ -475,12 +476,12 @@ function VacationSettings({
                 (enabled === saved.enabled && message.trim() === saved.message)
               }
             >
-              {pending ? <LoaderCircle className="login-busy" aria-hidden /> : <Check aria-hidden />}保存设置
+              {pending ? <LoaderCircle className="login-busy" aria-hidden /> : <Check aria-hidden />}{tr("保存设置")}
             </button>
           </div>
         </form>
       ) : (
-        !error && <p>正在读取服务器设置…</p>
+        !error && <p>{tr("正在读取服务器设置…")}</p>
       )}
       {error && (
         <>
@@ -490,7 +491,7 @@ function VacationSettings({
           <div className="aeris-panel-actions">
             <button type="button" disabled={locked} onClick={() => read((n) => n + 1)}>
               <RefreshCw aria-hidden />
-              重新读取
+              {tr("重新读取")}
             </button>
           </div>
         </>
@@ -513,8 +514,8 @@ export function AutomationSettings({ controls, ...props }: Props & { controls: C
         controls={controls}
         icon={ListFilter}
         name="rules"
-        label="邮件规则"
-        detail={rules.length ? count + ' / ' + rules.length + ' 已启用' : '未设置'}
+        label={tr("邮件规则")}
+        detail={rules.length ? count + ' / ' + rules.length + " " + tr("已启用") : tr("未设置")}
       >
         {showRules && <RuleList {...props} />}
       </Row>
@@ -523,8 +524,8 @@ export function AutomationSettings({ controls, ...props }: Props & { controls: C
           controls={controls}
           icon={CalendarClock}
           name="vacation"
-          label="自动回复"
-          detail={vacation === undefined ? '服务器设置' : vacation ? '已开启' : '未开启'}
+          label={tr("自动回复")}
+          detail={vacation === undefined ? tr("服务器设置") : vacation ? tr("已开启") : tr("未开启")}
         >
           {showVacation && <VacationSettings {...props} onSaved={setVacation} />}
         </Row>

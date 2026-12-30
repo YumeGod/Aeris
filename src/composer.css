@@ -105,7 +105,27 @@
   line-height: 1.4;
   transition: color var(--quick);
 }
-.am-head .am-status svg {
+.am-head .am-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 5px;
+  border-radius: 20px;
+  padding: 0 10px;
+  min-height: 34px;
+  font-size: 12px;
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .am-head .am-retry { animation: tool-in var(--smooth) var(--ease-out); }
+}
+@container (max-width: 540px) {
+  .am-head .am-retry { width: 36px; height: 36px; padding: 0; }
+  .am-retry span { display: none; }
+  .am-status[data-failed='true'] { max-width: 7em; }
+}
+.am-head :is(.am-status, .am-retry) svg {
   width: 16px;
   height: 16px;
   stroke-width: 1.7;
@@ -1069,9 +1089,7 @@
   background: linear-gradient(142deg, #ffac9a 0%, #ff6164 65%, #e75563);
   align-items: flex-end;
   padding-bottom: 5px;
-  font:
-    600 8px/1.1 -apple-system,
-    sans-serif;
+  font: 700 8px/1.1 var(--ui-font);
   clip-path: polygon(0 0, 70% 0, 100% 25%, 100% 100%, 0 100%);
 }
 .am-pdf::after {

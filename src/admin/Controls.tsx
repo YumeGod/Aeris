@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n.ts'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   Check,
@@ -43,13 +44,13 @@ export function Pending({ state, retry }: { state: { problem?: string }; retry: 
           <CircleAlert />
           {state.problem}
           <button onClick={retry} data-adm-lens="">
-            重试
+            {tr("重试")}
           </button>
         </>
       ) : (
         <>
           <LoaderCircle className="login-busy" />
-          正在读取…
+          {tr("正在读取…")}
         </>
       )}
     </div>
@@ -79,7 +80,7 @@ export function SearchField({ label, value, set }: { label: string; value: strin
         autoComplete="off"
         spellCheck={false}
       />
-      {value && <Icon label="清空搜索" icon={X} onClick={() => set('')} />}
+      {value && <Icon label={tr("清空搜索")} icon={X} onClick={() => set('')} />}
     </div>
   )
 }
@@ -118,14 +119,14 @@ export function Pages({ total, page, set }: { total: number; page: number; set: 
   }
   return (
     <div className="adm-pages" ref={anchor}>
-      <span>共 {total.toLocaleString()} 条</span>
+      <span>{tr("共")} {total.toLocaleString()} {tr("条")}</span>
       {last > 1 && (
         <>
-          <Icon label="上一页" icon={ChevronLeft} disabled={page === 1} onClick={() => move(page - 1)} />
+          <Icon label={tr("上一页")} icon={ChevronLeft} disabled={page === 1} onClick={() => move(page - 1)} />
           <span>
             {page} / {last}
           </span>
-          <Icon label="下一页" icon={ChevronRight} disabled={page >= last} onClick={() => move(page + 1)} />
+          <Icon label={tr("下一页")} icon={ChevronRight} disabled={page >= last} onClick={() => move(page + 1)} />
         </>
       )}
     </div>
@@ -210,7 +211,7 @@ export function ActionDialog({
     function count(key: string, max: number, label: string) {
       const s = value(key).trim(),
         v = Number(s)
-      if (!/^\d+$/.test(s) || v < 1 || v > max) throw Error(label + '应为 1 到 ' + max + ' 之间的整数。')
+      if (!/^\d+$/.test(s) || v < 1 || v > max) throw Error(label + tr("应为 1 到") + " " + max + " " + tr("之间的整数。"))
       return v
     }
     setProblem('')
@@ -219,19 +220,20 @@ export function ActionDialog({
         body.email = value('local').trim() + '@' + action.domain
         body.name = value('name').trim()
       }
-      if (needQuota) body.quotaMiB = count('quotaMiB', 1048576, '配额')
+      if (needQuota) body.quotaMiB = count('quotaMiB', 1048576, tr("配额"))
       if (changePassword) {
-        if (value('password') !== value('check')) throw Error('两次输入的密码不一致。')
+        if (value('password') !== value('check')) throw Error(tr("两次输入的密码不一致。"))
         body.password = value('password')
       }
+      if (op === 'registration-review' && value('message').trim()) body.message = value('message').trim()
       if (op === 'invite-create') {
-        body.days = count('days', 365, '天数')
-        body.maxUses = count('maxUses', 1000, '次数')
+        body.days = count('days', 365, tr("天数"))
+        body.maxUses = count('maxUses', 1000, tr("次数"))
         if (value('email').trim()) body.email = value('email').trim()
       }
       setBusy(true)
       const result = await adminCall(op, body)
-      if (!result.ok) throw Error('操作未确认，请刷新后核对。')
+      if (!result.ok) throw Error(tr("操作未确认，请刷新后核对。"))
       if (result.code) {
         setCode(result.code)
         done('')
@@ -252,10 +254,10 @@ export function ActionDialog({
       setCopied(true)
       setProblem('')
     } catch {
-      setProblem('无法自动复制，请选中上方邀请码复制。')
+      setProblem(tr("无法自动复制，请选中上方邀请码复制。"))
     }
   }
-  const title = code ? '邀请码已生成' : action.title
+  const title = code ? action.data?.approve ? tr('申请已通过') : tr("邀请码已生成") : action.title
   return (
     <dialog
       ref={ref}
@@ -274,15 +276,15 @@ export function ActionDialog({
           <div>
             <h2>{title}</h2>
           </div>
-          {!code && <Icon label="关闭" icon={X} onClick={cancel} disabled={busy} />}
+          {!code && <Icon label={tr("关闭")} icon={X} onClick={cancel} disabled={busy} />}
         </header>
         {code ? (
           <div className="adm-result" role="status">
             <p>
               {action.data?.approve
-                ? '仅限 ' + action.detail + ' 使用一次，7 天内有效。'
-                : '请通过可信渠道交给受邀人。'}
-              完整邀请码只显示这一次。
+                ? tr('申请人可凭查询码注册。若需手动邀请，可将下方备用码交给 {email} 的申请人。两种方式共用一次资格，7 天内有效。', { email: action.detail })
+                : tr("请通过可信渠道交给受邀人。")}
+              {tr("完整邀请码只显示这一次。")}
             </p>
             <code>{code}</code>
           </div>
@@ -292,14 +294,14 @@ export function ActionDialog({
             <fieldset disabled={busy}>
               {newBox && (
                 <>
-                  <Field name="local" label="邮箱账号" suffix={'@' + action.domain} max={64} help="用户名" />
-                  <Field name="name" label="显示名称" max={80} optional help="选填" />
+                  <Field name="local" label={tr("邮箱账号")} suffix={'@' + action.domain} max={64} help={tr("用户名")} />
+                  <Field name="name" label={tr("显示名称")} max={80} optional help={tr("选填")} />
                 </>
               )}
               {needQuota && (
                 <Field
                   name="quotaMiB"
-                  label="邮箱配额"
+                  label={tr("邮箱配额")}
                   value={action.quota || undefined}
                   max={1048576}
                   min={1}
@@ -308,15 +310,17 @@ export function ActionDialog({
               )}
               {changePassword && (
                 <>
-                  <Field name="password" label="新密码" max={256} secret help="至少 12 个字符" />
-                  <Field name="check" label="确认密码" max={256} secret help="再次输入密码" />
+                  <Field name="password" label={tr("新密码")} max={256} secret help={tr("至少 12 个字符")} />
+                  <Field name="check" label={tr("确认密码")} max={256} secret help={tr("再次输入密码")} />
                 </>
               )}
+              {op === 'registration-review' && <Field name="message" label={tr('给申请人的留言')}
+                optional max={240} help={tr('选填，申请人查询进度时可见')} />}
               {op === 'invite-create' && (
                 <>
-                  <Field name="days" label="有效期" value={7} max={365} min={1} suffix="天" />
-                  <Field name="maxUses" label="使用上限" value={1} max={1000} min={1} suffix="次" />
-                  <Field name="email" label="限定邮箱" max={254} optional help="选填，完整域名邮箱地址" />
+                  <Field name="days" label={tr("有效期")} value={7} max={365} min={1} suffix={tr("天")} />
+                  <Field name="maxUses" label={tr("使用上限")} value={1} max={1000} min={1} suffix={tr("次")} />
+                  <Field name="email" label={tr("限定邮箱")} max={254} optional help={tr("选填，完整域名邮箱地址")} />
                 </>
               )}
             </fieldset>
@@ -327,23 +331,23 @@ export function ActionDialog({
           {code ? (
             <>
               <button type="button" onClick={cancel}>
-                完成
+                {tr("完成")}
               </button>
               <button type="button" autoFocus className="panel-primary" onClick={copy}>
                 {copied ? <Check /> : <Clipboard />}
-                {copied ? '已复制' : '复制邀请码'}
+                {copied ? tr("已复制") : tr("复制邀请码")}
               </button>
             </>
           ) : (
             <>
               <button type="button" disabled={busy} onClick={cancel}>
-                取消
+                {tr("取消")}
               </button>
               <button type="submit" disabled={busy} className={danger ? 'panel-danger' : 'panel-primary'}>
                 {busy ? (
                   <>
                     <LoaderCircle className="login-busy" />
-                    正在处理…
+                    {tr("正在处理…")}
                   </>
                 ) : (
                   action.submit

@@ -453,9 +453,6 @@ nav {
   }
 }
 @container (max-width:365px) {
-  .mail .dock .theme {
-    display: none;
-  }
   .row .from {
     gap: 4px;
   }
@@ -509,7 +506,6 @@ nav {
 }
 .mail .owner.personal {
   background: linear-gradient(144deg, #a1dbfd -10%, #5c92dd 41%, #8478cb 101%);
-  font-family: system-ui, sans-serif;
 }
 .mail[data-background='wallpaper']
   :is(.from, .reading, .am-field, .copytext, .am-scroll, .row .copy, .quick, .heading) {

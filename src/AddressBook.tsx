@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { AtSign, BookUser, Check, History, Mail, MailPlus, NotebookPen, Pencil, Search, Trash2, UserRound, UserRoundPlus, X } from 'lucide-react'
 import { Icon, SenderFace } from './Controls'
@@ -11,11 +12,11 @@ import type { Contact, Mailbox } from './model'
 import './labels.css'
 import './addressBook.css'
 
-const groups = [['已保存', BookUser], ['最近往来', History]] as const
-const fields = [
-  ['name', '姓名', UserRound],
-  ['email', '邮箱地址', AtSign],
-  ['note', '备注（选填）', NotebookPen],
+const getGroups = () => [[tr("已保存"), BookUser], [tr("最近往来"), History]] as const
+const getFields = () => [
+  ['name', tr("姓名"), UserRound],
+  ['email', tr("邮箱地址"), AtSign],
+  ['note', tr("备注（选填）"), NotebookPen],
 ] as const
 const batch = 32
 const empty: Contact[] = []
@@ -124,7 +125,7 @@ export function AddressBook({
     const neighbour = row.nextElementSibling ?? row.previousElementSibling
     onChange([{ id: localId(), ...next }, ...contacts])
     if (!neighbour) browse(0, '')
-    setStatus('已保存 ' + next.name)
+    setStatus(tr("已保存") + " " + next.name)
     const target = neighbour?.querySelector<HTMLButtonElement>('.contact-add') ?? add.current
     target?.focus({ preventScroll: true })
   }
@@ -151,14 +152,14 @@ export function AddressBook({
     const person = { id: original?.id ?? localId(), ...details }
     onChange(original ? contacts.map(c => c.id === person.id ? person : c) : [person, ...contacts])
     if (!original || !matchesContact(person, query)) browse(0, '')
-    setStatus('已保存 ' + person.name)
+    setStatus(tr("已保存") + " " + person.name)
     back()
   }
 
   function remove() {
     if (!original || locked) return
     onChange(contacts.filter(c => c.id !== original.id))
-    setStatus('已删除 ' + original.name)
+    setStatus(tr("已删除") + " " + original.name)
     back()
   }
 
@@ -166,7 +167,7 @@ export function AddressBook({
     dismissDialog(modal.current, () => onWrite(email))
   }
 
-  const title = editing ? (original ? '编辑联系人' : '新建联系人') : (selecting ? '选择收件人' : '通讯录')
+  const title = editing ? (original ? tr("编辑联系人") : tr("新建联系人")) : (selecting ? tr("选择收件人") : tr("通讯录"))
   const WriteIcon = selecting ? MailPlus : Mail
   return (
     <dialog
@@ -189,8 +190,8 @@ export function AddressBook({
           </div>
           <div className="contact-tools">
             <Icon ref={add} hidden={editing || (!group && !query.trim() && !contacts.length)}
-              label="新建联系人" icon={UserRoundPlus} onClick={event => edit(event.currentTarget)} />
-            <Icon label={editing ? '取消编辑' : '关闭通讯录'} icon={X} onClick={cancel} />
+              label={tr("新建联系人")} icon={UserRoundPlus} onClick={event => edit(event.currentTarget)} />
+            <Icon label={editing ? tr("取消编辑") : tr("关闭通讯录")} icon={X} onClick={cancel} />
           </div>
         </header>
         <div className="pref-pages">
@@ -199,8 +200,8 @@ export function AddressBook({
               <Search size={17} aria-hidden />
               <input
                 ref={search}
-                aria-label="搜索联系人"
-                placeholder={group ? '搜索姓名、邮箱' : '搜索姓名、邮箱或备注'}
+                aria-label={tr("搜索联系人")}
+                placeholder={group ? tr("搜索姓名、邮箱") : tr("搜索姓名、邮箱或备注")}
                 autoComplete="off"
                 value={query}
                 onChange={event => browse(group, event.target.value)}
@@ -216,19 +217,19 @@ export function AddressBook({
                   }
                 }}
               />
-              {query && <Icon label="清除搜索" icon={X} onClick={() => browse(group, '')} />}
+              {query && <Icon label={tr("清除搜索")} icon={X} onClick={() => browse(group, '')} />}
             </div>
             <div className="pref-sections">
               <div
                 className="pref-choices"
                 role="radiogroup"
-                aria-label="联系人来源"
-                style={{ '--pref-count': groups.length, '--pref-index': group } as CSSProperties}
+                aria-label={tr("联系人来源")}
+                style={{ '--pref-count': getGroups().length, '--pref-index': group } as CSSProperties}
               >
                 <i className="pref-selection" aria-hidden />
-                {groups.map(([label, Glyph], index) => (
+                {getGroups().map(([label, Glyph], index) => (
                   <label key={label}>
-                    <input type="radio" name="联系人来源" checked={group === index} onChange={() => browse(index, query)} />
+                    <input type="radio" name={tr("联系人来源")} checked={group === index} onChange={() => browse(index, query)} />
                     <span><Glyph aria-hidden />{label}</span>
                   </label>
                 ))}
@@ -238,7 +239,7 @@ export function AddressBook({
               <ul
                 className="label-list"
                 ref={list}
-                aria-label={groups[group][0]}
+                aria-label={getGroups()[group][0]}
                 hidden={!shown.length}
                 onKeyDown={navigate}
                 onFocus={event => {
@@ -256,7 +257,7 @@ export function AddressBook({
                   return (
                     <li key={email}>
                       <button type="button" className="label-edit"
-                        aria-label={(group ? '编辑后添加 ' : '编辑联系人 ') + name + ' ' + email}
+                        aria-label={(group ? tr("编辑后添加") + " " : tr("编辑联系人") + " ") + name + ' ' + email}
                         onClick={event => edit(event.currentTarget, person)}
                       >
                         <SenderFace name={name} email={email} />
@@ -267,10 +268,10 @@ export function AddressBook({
                         {!group && <Pencil size={16} aria-hidden />}
                       </button>
                       {!!group && (
-                        <Icon icon={UserRoundPlus} label={'保存联系人 ' + name} className="contact-add"
+                        <Icon icon={UserRoundPlus} label={tr("保存联系人") + " " + name} className="contact-add"
                           onClick={event => collect(event.currentTarget, person)} />
                       )}
-                      <Icon icon={WriteIcon} label={(selecting ? '添加收件人 ' : '写信给 ') + name}
+                      <Icon icon={WriteIcon} label={(selecting ? tr("添加收件人") + " " : tr("写信给") + " ") + name}
                         onClick={() => write(email)} />
                     </li>
                   )
@@ -279,23 +280,23 @@ export function AddressBook({
               {!shown.length && (
                 <div className="contact-empty">
                   <BookUser size={30} strokeWidth={1.4} aria-hidden />
-                  <p>{query.trim() ? '没有匹配的联系人' : group ? '没有新的往来联系人' : '还没有保存联系人'}</p>
+                  <p>{query.trim() ? tr("没有匹配的联系人") : group ? tr("没有新的往来联系人") : tr("还没有保存联系人")}</p>
                   {!group && !query.trim() && (
                     <div className="aeris-panel-actions">
                       <button type="button" className="panel-primary" onClick={event => edit(event.currentTarget)}>
-                        <UserRoundPlus size={16} aria-hidden />新建联系人
+                        <UserRoundPlus size={16} aria-hidden />{tr("新建联系人")}
                       </button>
                     </div>
                   )}
                 </div>
               )}
             </div>
-            <p className="contact-count" role="status">{status || (matches.length + ' 位联系人')}</p>
+            <p className="contact-count" role="status">{status || (matches.length + " " + tr("位联系人"))}</p>
           </div>
           <div inert={!editing} className="contact-editor">
             <form noValidate onSubmit={event => { event.preventDefault(); save(event.currentTarget) }}>
               <SenderFace name={details.name} email={details.email} />
-              {fields.map(([field, label, Glyph]) => (
+              {getFields().map(([field, label, Glyph]) => (
                 <label key={field} className="label-field">
                   <Glyph size={17} aria-hidden />
                   <input
@@ -321,16 +322,16 @@ export function AddressBook({
               <p className="label-error" id={errorId} role="alert">{error?.message}</p>
               <footer className="aeris-panel-actions">
                 {original && (
-                  <Icon className="panel-danger" label="删除联系人" icon={Trash2} disabled={locked}
+                  <Icon className="panel-danger" label={tr("删除联系人")} icon={Trash2} disabled={locked}
                     onClick={() => setConfirmation('remove')} />
                 )}
                 {original && emailAddress.test(original.email) && (
                   <button type="button" disabled={dirty || locked} onClick={() => write(original.email)}>
-                    <WriteIcon size={16} aria-hidden />{selecting ? '添加收件人' : '写邮件'}
+                    <WriteIcon size={16} aria-hidden />{selecting ? tr("添加收件人") : tr("写邮件")}
                   </button>
                 )}
                 <button type="submit" className="panel-primary" disabled={composing || (!!original && !dirty) || locked}>
-                  <Check size={16} aria-hidden />保存
+                  <Check size={16} aria-hidden />{tr("保存")}
                 </button>
               </footer>
             </form>
@@ -340,12 +341,12 @@ export function AddressBook({
       {confirmation && (
         <PanelConfirmation
           className="label-confirm"
-          title={confirmation === 'remove' ? <>删除「<bdi>{original?.name}</bdi>」？</> : '放弃本次编辑？'}
-          action={confirmation === 'remove' ? '确认删除' : '放弃编辑'}
+          title={confirmation === 'remove' ? <>{tr("删除「")}<bdi>{original?.name}</bdi>{tr("」？")}</> : tr("放弃本次编辑？")}
+          action={confirmation === 'remove' ? tr("确认删除") : tr("放弃编辑")}
           onConfirm={confirmation === 'remove' ? remove : back}
           onDismiss={() => setConfirmation(undefined)}
         >
-          {confirmation === 'remove' ? '往来邮件会保留，此地址仍可能出现在最近往来中。' : '未保存的联系人信息将丢失。'}
+          {confirmation === 'remove' ? tr("往来邮件会保留，此地址仍可能出现在最近往来中。") : tr("未保存的联系人信息将丢失。")}
         </PanelConfirmation>
       )}
     </dialog>

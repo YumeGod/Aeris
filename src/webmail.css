@@ -44,6 +44,31 @@
   padding: 10px 20px;
   border-radius: 24px;
 }
+.mail .list .history-page {
+  display: inline-grid;
+  grid-template-columns: 16px 7em;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  border-radius: 24px;
+  white-space: nowrap;
+}
+.mail .history-page svg {
+  grid-area: 1 / 1;
+  width: 16px;
+  height: 16px;
+  transition: opacity var(--quick), scale var(--smooth) var(--ease-out);
+}
+.mail .history-page[aria-busy='true'] svg:first-of-type,
+.mail .history-page[aria-busy='false'] svg:last-of-type {
+  scale: .66;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mail .history-page[aria-busy='true'] svg:last-of-type {
+    animation: aeris-sync 1.35s linear infinite;
+  }
+}
 .mail .pop-accounts {
   width: 300px;
   overscroll-behavior: contain;

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n.ts'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import {
   Ban,
@@ -104,11 +105,11 @@ function Command({
   )
 }
 
-const services = Object.entries({ all: '全部来源', ...sources }).map(([value, label]) => ({
+const getServices = () => Object.entries({ all: tr("全部来源"), ...sources }).map(([value, label]) => ({
   value: value as 'all' | Source,
   label,
 }))
-const states = Object.entries({ ...userStates, all: '全部状态' }).map(([value, label]) => ({
+const getStates = () => Object.entries({ ...userStates, all: tr("全部状态") }).map(([value, label]) => ({
   value: value as UserFilter,
   label,
 }))
@@ -132,7 +133,7 @@ export function Users({ revision, ask, refresh, go, filter: state }: PageProps) 
   return (
     <>
       <div className="adm-tools adm-directory-tools">
-        <SearchField label="搜索姓名或邮箱" value={query} set={search} />
+        <SearchField label={tr("搜索姓名或邮箱")} value={query} set={search} />
         <button
           className="adm-directory-toggle"
           data-adm-lens=""
@@ -141,18 +142,18 @@ export function Users({ revision, ask, refresh, go, filter: state }: PageProps) 
           onClick={() => expand(!expanded)}
         >
           <SlidersHorizontal size={16} aria-hidden />
-          筛选{filters ? ' · ' + filters : ''}
+          {tr("筛选")}{filters ? ' · ' + filters : ''}
           <ChevronDown size={14} aria-hidden />
         </button>
       </div>
       <div className="adm-fold" ref={disclosure} id={id} inert={!expanded}>
         <div>
           <div className="adm-tools adm-directory-filters">
-            <GlassSelect label="登录方式" options={services} value={provider} onChange={(v) => apply(v, state)} />
-            <GlassSelect label="用户状态" options={states} value={state} onChange={(v) => apply(provider, v)} />
+            <GlassSelect label={tr("登录方式")} options={getServices()} value={provider} onChange={(v) => apply(v, state)} />
+            <GlassSelect label={tr("用户状态")} options={getStates()} value={state} onChange={(v) => apply(provider, v)} />
             <div className="adm-commands" data-adm-flow="horizontal">
-              <button aria-label="清除筛选" disabled={!filters} onClick={() => apply('all', 'all')}>
-                重置
+              <button aria-label={tr("清除筛选")} disabled={!filters} onClick={() => apply('all', 'all')}>
+                {tr("重置")}
               </button>
             </div>
           </div>
@@ -169,71 +170,73 @@ export function Users({ revision, ask, refresh, go, filter: state }: PageProps) 
                 {...row(u.id)}
                 name={u.name}
                 email={u.email}
-                status={u.suspended ? '已停用' : u.sessions ? '在线' : '离线'}
+                status={u.suspended ? tr("已停用") : u.sessions ? tr("在线") : tr("离线")}
                 level={u.suspended ? 'off' : u.sessions ? 'good' : 'idle'}
                 summary={sources[u.provider]}
               >
                 <div className="adm-directory-facts">
                   <span className="adm-directory-mobile">
-                    登录方式 <b>{sources[u.provider]}</b>
+                    {tr("登录方式")} <b>{sources[u.provider]}</b>
                   </span>
                   <span>
-                    最近登录 <b>{dateTime(u.lastLogin)}</b>
+                    {tr("最近登录")} <b>{dateTime(u.lastLogin)}</b>
                   </span>
                   <span>
-                    本站存储 <b>{fileSize(u.bytes)}</b>
+                    {tr("本站存储")} <b>{fileSize(u.bytes)}</b>
                   </span>
                   {!!u.sessions && (
                     <span>
-                      在线会话 <b>{u.sessions}</b>
+                      {tr("在线会话")} <b>{u.sessions}</b>
                     </span>
                   )}
                 </div>
                 <div className="adm-commands">
                   {!!u.sessions && (
                     <Command
-                      label="强制下线"
+                      label={tr("强制下线")}
                       account={u.email}
                       icon={LogOut}
+                      danger
                       action={() =>
                         ask({
                           op: 'revoke',
-                          title: '强制下线？',
-                          submit: '强制下线',
-                          success: '该用户已在所有设备下线',
+                          danger: true,
+                          title: tr("强制下线？"),
+                          submit: tr("强制下线"),
+                          success: tr("该用户已在所有设备下线"),
                           data: { id: u.id },
                           detail:
                             u.email +
-                            ' 将在所有设备退出 Aeris，待发邮件将停止发送，未保存的内容可能丢失。用户可重新登录。',
+                            " " + tr("将在所有设备退出 Aeris，待发邮件将停止发送，未保存的内容可能丢失。用户可重新登录。"),
                         })
                       }
                     />
                   )}
                   <Command
-                    label={u.suspended ? '恢复访问' : '停用用户'}
+                    label={u.suspended ? tr("恢复访问") : tr("停用用户")}
                     account={u.email}
                     icon={u.suspended ? CirclePower : Ban}
                     danger={!u.suspended}
                     action={() =>
                       ask({
                         op: 'user-state',
-                        title: u.suspended ? '恢复本站访问？' : '停用本站用户？',
+                        title: u.suspended ? tr("恢复本站访问？") : tr("停用本站用户？"),
                         danger: !u.suspended,
                         data: { id: u.id, suspended: !u.suspended },
-                        submit: u.suspended ? '恢复访问' : '确认停用',
-                        success: u.suspended ? '已恢复访问' : '已停用该用户',
+                        submit: u.suspended ? tr("恢复访问") : tr("确认停用"),
+                        success: u.suspended ? tr("已恢复访问") : tr("已停用该用户"),
                         detail:
                           u.email +
                           (u.suspended
-                            ? ' 可以再次登录 Aeris。'
-                            : ' 将立即下线，无法再登录 Aeris，待发邮件将停止发送。邮箱本身不受影响，已保存的资料会保留。'),
+                            ? " " + tr("可以再次登录 Aeris。")
+                            : " " + tr("将立即下线，无法再登录 Aeris，待发邮件将停止发送。邮箱本身不受影响，已保存的资料会保留。")),
                       })
                     }
                   />
                 </div>
               </DirectoryRow>
             ))}
-            {!data.items.length && <Empty>{query || filters ? '没有匹配的用户' : '还没有本站用户'}</Empty>}
+            {!data.items.length && <Empty>{query || filters ? tr("没有匹配的用户") : tr("还没有本站用户")}</Empty>}
           </div>
           <Pages page={page} total={data.total} set={move} />
         </>
@@ -250,9 +253,9 @@ export function Mailboxes({ revision, ask, refresh, go }: PageProps) {
   if (!d.enabled || !d.domain)
     return (
       <Empty>
-        尚未配置自有域名邮箱管理
+        {tr("尚未配置自有域名邮箱管理")}
         <button data-adm-lens="" onClick={() => go('config')}>
-          查看登录配置
+          {tr("查看登录配置")}
         </button>
       </Empty>
     )
@@ -262,29 +265,29 @@ export function Mailboxes({ revision, ask, refresh, go }: PageProps) {
   return (
     <>
       <div className="adm-tools adm-directory-tools">
-        <SearchField label="搜索域名邮箱" value={query} set={search} />
+        <SearchField label={tr("搜索域名邮箱")} value={query} set={search} />
         <button
           className="adm-primary"
           data-adm-lens="action"
           onClick={() =>
             ask({
               op: 'mailbox-create',
-              title: '开通邮箱',
+              title: tr("开通邮箱"),
               domain: d.domain!,
               quota: d.quotaMiB,
-              detail: '将在 ' + d.domain + ' 创建可独立收发邮件的邮箱。',
-              submit: '确认开通',
-              success: '邮箱已开通',
+              detail: tr("将在") + " " + d.domain + " " + tr("创建可独立收发邮件的邮箱。"),
+              submit: tr("确认开通"),
+              success: tr("邮箱已开通"),
             })
           }
         >
           <MailPlus size={17} />
-          开通邮箱
+          {tr("开通邮箱")}
         </button>
       </div>
       <div className="adm-directory" data-adm-flow="rows" aria-busy={result.loading}>
         {items.slice((page - 1) * limit, page * limit).map((b) => {
-          const quota = b.quotaMiB ? fileSize(b.quotaMiB * 1024 ** 2) : '无限制'
+          const quota = b.quotaMiB ? fileSize(b.quotaMiB * 1024 ** 2) : tr("无限制")
           const ratio = b.quotaMiB ? b.usedBytes / (b.quotaMiB * 1024 ** 2) : 0
           const usage = fileSize(b.usedBytes) + ' / ' + quota
           return (
@@ -293,7 +296,7 @@ export function Mailboxes({ revision, ask, refresh, go }: PageProps) {
               {...row(b.email)}
               name={b.name}
               email={b.email}
-              status={b.active ? '已启用' : '已停用'}
+              status={b.active ? tr("已启用") : tr("已停用")}
               level={b.active ? 'good' : 'off'}
               summary={
                 <span className="adm-directory-quota">
@@ -308,45 +311,45 @@ export function Mailboxes({ revision, ask, refresh, go }: PageProps) {
             >
               <div className="adm-directory-facts">
                 <span className="adm-directory-mobile">
-                  已用 / 配额 <b>{usage}</b>
+                  {tr("已用 / 配额")} <b>{usage}</b>
                 </span>
-                <span>{d.canReset ? '更改将直接应用到域名邮箱。' : '本站未配置邮箱密码重置权限。'}</span>
+                <span>{d.canReset ? tr("更改将直接应用到域名邮箱。") : tr("本站未配置邮箱密码重置权限。")}</span>
               </div>
               <div className="adm-commands">
                 <Command
-                  label="修改配额"
+                  label={tr("修改配额")}
                   icon={Gauge}
                   account={b.email}
                   action={() =>
                     ask({
                       op: 'mailbox-quota',
-                      title: '修改邮箱配额',
-                      detail: b.email + ' 已使用 ' + fileSize(b.usedBytes) + '，当前配额为 ' + quota + '。',
+                      title: tr("修改邮箱配额"),
+                      detail: b.email + " " + tr("已使用") + " " + fileSize(b.usedBytes) + tr("，当前配额为") + " " + quota + '。',
                       data: { email: b.email },
                       quota: b.quotaMiB,
-                      submit: '保存配额',
-                      success: '邮箱配额已更新',
+                      submit: tr("保存配额"),
+                      success: tr("邮箱配额已更新"),
                     })
                   }
                 />
                 {d.canReset && (
                   <Command
-                    label="重置密码"
+                    label={tr("重置密码")}
                     icon={KeyRound}
                     account={b.email}
                     danger
                     action={() =>
                       ask({
                         op: 'mailbox-reset',
-                        title: '重置邮箱密码？',
+                        title: tr("重置邮箱密码？"),
                         danger: true,
                         data: { email: b.email },
                         detail:
-                          '将更改 ' +
+                          tr("将更改") + " " +
                           b.email +
-                          ' 的邮箱密码。所有设备将退出 Aeris，待发邮件将停止发送，原恢复密钥将失效。其他邮件客户端也需要更新密码。',
-                        submit: '确认重置',
-                        success: '邮箱密码已重置',
+                          " " + tr("的邮箱密码。所有设备将退出 Aeris，待发邮件将停止发送，原恢复密钥将失效。其他邮件客户端也需要更新密码。"),
+                        submit: tr("确认重置"),
+                        success: tr("邮箱密码已重置"),
                       })
                     }
                   />
@@ -355,14 +358,14 @@ export function Mailboxes({ revision, ask, refresh, go }: PageProps) {
             </DirectoryRow>
           )
         })}
-        {!items.length && <Empty>{query ? '没有匹配的邮箱' : '还没有域名邮箱'}</Empty>}
+        {!items.length && <Empty>{query ? tr("没有匹配的邮箱") : tr("还没有域名邮箱")}</Empty>}
       </div>
       <Pages page={page} total={items.length} set={move} />
     </>
   )
 }
 
-export function Status({ on, yes = '已启用', no = '未启用' }: { on: boolean; yes?: string; no?: string }) {
+export function Status({ on, yes = tr("已启用"), no = tr("未启用") }: { on: boolean; yes?: string; no?: string }) {
   return (
     <span className="adm-status" data-level={on ? 'good' : 'idle'}>
       {on ? <Check size={15} /> : null}

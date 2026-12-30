@@ -26,7 +26,7 @@ export function movePopup(node: HTMLElement | null, open: boolean, kind: Kind, l
     opacity: t,
     transform: kind === 'menu' ? 'scale(' + (.955 + .045 * t) + ')' : 'translateY(' + dy * (1 - t) + 'px)',
   }))
-  const icon = trigger?.matches('.current-folder,.glass-select,.scope-picker') && trigger.querySelector('svg:last-child')
+  const icon = trigger?.matches('.current-folder,.glass-select,.scope-picker') && trigger.querySelector('.lucide-chevron-down')
   const arrow = icon ? playInertia(icon, flight, t => ({ rotate: t * 180 + 'deg' })) : undefined
   function release() {
     next.interrupt = undefined

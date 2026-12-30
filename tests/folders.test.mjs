@@ -158,6 +158,124 @@ test('特殊目录被重映射时拒绝原 UID，重名但不可选的目标不�
   assert.deepEqual(moves, [])
 })
 
+const allMail = '[Gmail]/所有邮件'
+const emailId = '18446744073709551614'
+const labelOptions = { uid: true, useLabels: true }
+
+async function gmailFixture(t) {
+  const changes = [], lookups = []
+  const state = await fixture(t, {
+    INBOX: [], [allMail]: ['\\All'], 已发送: ['\\Sent'], 废纸篓: ['\\Trash'], 垃圾邮件: ['\\Junk'], 旅行: [],
+  }, {
+    // Label operations must also work on a connection without UID MOVE.
+    capabilities: new Set(['X-GM-EXT-1']),
+    async mailboxOpen(path, { readOnly }) {
+      this.mailbox = { path, readOnly, exists: 1, uidValidity: path === allMail ? 91n : 31n }
+      return this.mailbox
+    },
+    async fetchOne(uid, query, options) {
+      assert.equal(options.uid, true)
+      assert.equal(query.labels, true)
+      const labels = { INBOX: ['\\Inbox'], 已发送: ['\\Sent'], 废纸篓: ['\\Trash'], 垃圾邮件: ['\\Spam'], 旅行: ['旅行', '\\Inbox'] }
+      return { ...row(uid), emailId, labels: new Set(labels[this.mailbox.path]) }
+    },
+    async messageFlagsAdd(...args) {
+      changes.push(['add', this.mailbox.path, ...args])
+      return true
+    },
+    async messageFlagsRemove(...args) {
+      changes.push(['remove', this.mailbox.path, ...args])
+      return true
+    },
+    async search(query, options) {
+      lookups.push([this.mailbox.path, this.mailbox.readOnly, query, options])
+      return [this.mailbox.path === allMail ? 612 : 88]
+    },
+  })
+  return { ...state, changes, lookups }
+}
+
+test('Gmail 归档、恢复和移动使用原 UID 修改标签，再按 X-GM-MSGID 解析目标目录的新 UID', async t => {
+  const { mail, client, changes, lookups, moves, commands } = await gmailFixture(t)
+  const travel = idFor('旅行')
+  const archived = { id: 'archive:91:612' }
+  assert.deepEqual(await mail.mutate('inbox:31:7', { folder: 'archive' }), archived)
+  assert.deepEqual(await mail.mutate(archived.id, { folder: 'inbox' }), { id: 'inbox:31:88' })
+  assert.deepEqual(await mail.mutate(travel + ':31:9', { folder: 'archive' }), archived)
+  assert.deepEqual(await mail.mutate(archived.id, { folder: travel }), { id: travel + ':31:88' })
+  assert.deepEqual(await mail.mutate('trash:31:5', { folder: 'archive' }), archived)
+  assert.deepEqual(await mail.mutate('junk:31:13', { folder: 'archive' }), archived)
+  assert.deepEqual(changes, [
+    ['remove', 'INBOX', 7, ['\\Inbox'], labelOptions],
+    ['add', allMail, 612, ['\\Inbox'], labelOptions],
+    ['remove', '旅行', 9, ['旅行', '\\Inbox'], labelOptions],
+    ['add', allMail, 612, ['旅行'], labelOptions],
+    ['remove', '废纸篓', 5, ['\\Trash'], labelOptions],
+    ['remove', '垃圾邮件', 13, ['\\Spam'], labelOptions],
+  ])
+  assert.deepEqual(lookups.map(call => call[0]), [allMail, 'INBOX', allMail, '旅行', allMail, allMail])
+  for (const [path, readOnly, query, options] of lookups) {
+    assert.equal(readOnly, true)
+    assert.equal(options.uid, true)
+    assert.equal(options.strict, true)
+    assert.deepEqual(query, { emailId, deleted: false,
+      ...(path === allMail && { gmailraw: '-in:inbox -in:sent -in:drafts -in:spam -in:trash' }) })
+  }
+  assert.deepEqual(commands, [])
+  assert.deepEqual(moves, [])
+  // Destructive transitions still use a real MOVE and its COPYUID.
+  client.capabilities.add('MOVE')
+  assert.deepEqual(await mail.mutate(archived.id, { folder: 'trash' }), { id: 'trash:58:63' })
+  assert.deepEqual(moves, [[allMail, 612, '废纸篓', { uid: true }]])
+  assert.equal(changes.length, 6)
+})
+
+test('Gmail 拒绝已离开归档的 UID、过期目录和已发送邮件，隐藏所有邮件时不创建同名目录', async t => {
+  const { mail, client, paths, changes, moves, commands } = await gmailFixture(t)
+  await assert.rejects(mail.mutate('sent:31:9', { folder: 'archive' }), { code: 'MOVE_UNSUPPORTED' })
+  await assert.rejects(mail.mutate('archive:92:8', { folder: 'inbox' }), { code: 'STALE' })
+  for (const meta of [ {}, { labels: [] }, { flags: new Set(['\\Draft']), labels: new Set() },
+    ...['\\Sent', '\\Draft', '\\Drafts'].map(label => ({ labels: new Set([label]) })) ]) {
+    client.fetchOne = async uid => ({ ...row(uid), emailId, ...meta })
+    await assert.rejects(mail.mutate('archive:91:8', { folder: 'inbox', starred: true }), { code: 'STALE' })
+    await assert.rejects(mail.mutate(idFor('旅行') + ':31:8', { folder: 'archive', unread: false }), { code: 'MOVE_UNSUPPORTED' })
+  }
+  for (const label of ['\\Inbox', '\\Spam', '\\Trash']) {
+    client.fetchOne = async uid => ({ ...row(uid), emailId, labels: new Set([label]) })
+    await assert.rejects(mail.mutate('archive:91:8', { folder: 'trash', starred: true }), { code: 'STALE' })
+  }
+  paths.delete(allMail)
+  await assert.rejects(mail.mutate('inbox:31:8', { folder: 'archive' }), { code: 'FOLDER' })
+  assert.deepEqual(changes, [])
+  assert.deepEqual(commands, [])
+  assert.deepEqual(moves, [])
+})
+
+test('Gmail 标签变动后未找到唯一目标 UID 时等待同步，查询失败与 STORE 结果不明时不重放操作', async t => {
+  const { mail, client, changes, moves } = await gmailFixture(t)
+  const archive = () => mail.mutate('inbox:31:4', { folder: 'archive' })
+  for (const ids of [[], [21, 22], [0], [4294967296]]) {
+    client.search = async () => ids
+    assert.deepEqual(await archive(), { id: null })
+  }
+  const reset = () => Object.assign(new Error('connection reset'), { code: 'ECONNRESET' })
+  client.search = async () => { throw reset() }
+  assert.deepEqual(await archive(), { id: null })
+  client.fetchOne = async uid => ({ ...row(uid), labels: new Set(['\\Inbox']) })
+  let queries = 0
+  client.search = async () => { queries++; return [123] }
+  assert.deepEqual(await archive(), { id: null })
+  assert.equal(queries, 0)
+  assert.equal(changes.length, 6)
+  let attempts = 0
+  client.messageFlagsRemove = async () => { attempts++; return false }
+  await assert.rejects(archive(), { code: 'MOVE' })
+  client.messageFlagsRemove = async () => { attempts++; throw reset() }
+  await assert.rejects(archive(), { code: 'UNAVAILABLE' })
+  assert.equal(attempts, 2)
+  assert.deepEqual(moves, [])
+})
+
 test('同步优先当前目录，跨目录全文搜索按页覆盖自定义文件夹，隔离垃圾邮件和回收站', async t => {
   const extra = Array.from({ length: 24 }, (_, i) => '计划' + i)
   const { mail, opened } = await fixture(t, {

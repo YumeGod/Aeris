@@ -1,3 +1,4 @@
+import { language } from './i18n.ts'
 import type { Draft, LetterTemplate, Message, Reminder } from './model.ts'
 import { decodeFile, type encodeDraft } from './remote.ts'
 import { localId } from './mail.ts'
@@ -59,7 +60,7 @@ export function validTime(at: number | undefined, now = Date.now()) {
   return at !== undefined && at > now && at <= now + 366 * 86400000
 }
 export const showTime = (at: number) =>
-  new Date(at).toLocaleString('zh-CN', {
+  new Date(at).toLocaleString(language(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

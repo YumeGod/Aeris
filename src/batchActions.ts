@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { isCustom, movedMessage, restoreFolder } from './mail.ts'
 import type { Folder, Mailbox, Message } from './model.ts'
 
@@ -41,7 +42,7 @@ export function destinations(box: Mailbox, items: Message[]): Folder[] {
 function target(box: Mailbox, item: Message, destination: Folder | 'restore') {
   if (destination === 'restore') return restoreFolder(box, item)
   if (isCustom(destination) && !box.folders?.some(f => f.id === destination && !f.readOnly))
-    throw new Error('文件夹已变更，请重新选择。')
+    throw new Error(tr("文件夹已变更，请重新选择。"))
   return destination
 }
 

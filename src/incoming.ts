@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import type { Mailbox, Preferences } from './model.ts'
 import type { Snapshot } from './remote.ts'
 
@@ -19,10 +20,10 @@ export function incomingMail(previous: string | undefined, box: Mailbox, snapsho
 
 export function arrivalText(prefs: Preferences, rows: Pick<Snapshot['messages'][number], 'from' | 'email' | 'subject'>[]) {
   if (!rows.length) return
-  if (!prefs.notificationPreview || rows.length > 1) return '收到 ' + rows.length + ' 封新邮件'
+  if (!prefs.notificationPreview || rows.length > 1) return tr("收到") + " " + rows.length + " " + tr("封新邮件")
   const item = rows[0]
   const clean = (value: string) => value.replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, ' ').trim()
-  return clean(item.from || item.email).slice(0, 22) + ' · ' + (clean(item.subject).slice(0, 64) || '无主题')
+  return clean(item.from || item.email).slice(0, 22) + ' · ' + (clean(item.subject).slice(0, 64) || tr("无主题"))
 }
 
 export function desktopAvailable() {
@@ -32,7 +33,7 @@ export function desktopAvailable() {
 export function showDesktop(text: string, account: string, cursor: string) {
   if (!desktopAvailable()) return
   try {
-    const note = new Notification('Aeris · 新邮件', { body: text, tag: account + '/' + cursor })
+    const note = new Notification(tr("Aeris · 新邮件"), { body: text, tag: account + '/' + cursor })
     note.onclick = () => { window.focus(); note.close() }
     return note
   } catch {

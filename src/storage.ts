@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { restorePreferences, type Mailbox } from './model.ts'
 
 const STORE = 'mailboxes'
@@ -20,7 +21,7 @@ function openDatabase(): Promise<IDBDatabase> {
     let blocked = false
     request.onblocked = () => {
       blocked = true
-      reject(new Error('请关闭其他 Aeris 页面后重试。'))
+      reject(new Error(tr("请关闭其他 Aeris 页面后重试。")))
     }
     request.onupgradeneeded = () => {
       request.result.createObjectStore(STORE, { keyPath: 'id' })
@@ -40,7 +41,7 @@ async function transact(mode: IDBTransactionMode, run: (store: IDBObjectStore) =
       const tx = db.transaction(STORE, mode)
       // A successful put() can still be rolled back, e.g. on a quota error.
       tx.oncomplete = () => resolve()
-      tx.onabort = () => reject(tx.error ?? new Error('本地保存已中止。'))
+      tx.onabort = () => reject(tx.error ?? new Error(tr("本地保存已中止。")))
       try {
         run(tx.objectStore(STORE))
       } catch (error) {
@@ -78,6 +79,6 @@ export async function saveBox(box: Mailbox): Promise<void> {
 }
 
 export async function removeAccount(id: string) {
-  if (!id.startsWith('mail-')) throw new Error('只能移除自行添加的账户。')
+  if (!id.startsWith('mail-')) throw new Error(tr("只能移除自行添加的账户。"))
   await enqueue(() => transact('readwrite', store => { store.delete(id) }))
 }

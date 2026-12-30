@@ -1,10 +1,11 @@
-import { adminSettings, readConfig } from './config.mjs'
+import { runtimeSettings } from './setup-store.mjs'
+import { adminSettings } from './config.mjs'
 
-// Use the server's normal config loader without opening the vault or contacting providers.
+// Wizard installations also check SQLite metadata in read-only mode.
 try {
-  const policy = readConfig()
+  const { env, policy } = runtimeSettings()
   const { domain, providers, allowImap, allowCustom, presets } = policy
-  const { adminKey, backupAt } = adminSettings(policy)
+  const { adminKey, backupAt } = adminSettings(policy, env)
   const methods = [
     ['自有邮箱', domain ? '@' + domain.name + (domain.mailcow ? '（已配置注册接口）' : '（仅登录）') : null],
     ['Google', providers.includes('google') && 'OAuth'],

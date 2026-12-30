@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { Mailbox } from './model'
@@ -168,7 +169,7 @@ export function Popover({
         menu.anchor.focus({ preventScroll: true })
       }}
       aria-label={
-        { accounts: '独立账户', folders: '文件夹与标签', more: '更多邮件操作', filter: '筛选邮件', move: '移至文件夹', scope: '搜索范围' }[menu.type]
+        { accounts: tr("独立账户"), folders: tr("文件夹与标签"), more: tr("更多邮件操作"), filter: tr("筛选邮件"), move: tr("移至文件夹"), scope: tr("搜索范围") }[menu.type]
       }
     >
       {exiting ? displayed.current : children}

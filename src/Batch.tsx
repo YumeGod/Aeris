@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -37,9 +38,9 @@ interface Progress {
 
 function completed(box: Mailbox, count: number, action: BatchAction) {
   const result = 'flag' in action
-    ? action.flag === 'unread' ? action.value ? '标为未读' : '标为已读' : action.value ? '添加星标' : '取消星标'
-    : action.folder === 'restore' ? '恢复' : action.folder === 'archive' ? '归档' : '移至「' + folderName(box, action.folder) + '」'
-  return count + ' 封邮件已' + result
+    ? action.flag === 'unread' ? action.value ? tr("标为未读") : tr("标为已读") : action.value ? tr("添加星标") : tr("取消星标")
+    : action.folder === 'restore' ? tr("恢复") : action.folder === 'archive' ? tr("归档") : tr("移至「") + folderName(box, action.folder) + tr("」")
+  return count + " " + tr("封邮件已") + result
 }
 
 export function useBatch({ box, rows, listKey, list, web, disabled, edit, onEnter, onBusy, notify }: Options) {
@@ -139,8 +140,8 @@ export function useBatch({ box, rows, listKey, list, web, disabled, edit, onEnte
       if (remaining.size) {
         setSelection({ ids: remaining })
         if (error && typeof error === 'object' && 'code' in error && error.code === 'DISCONNECTED') web.report(error)
-        else if (failures && error instanceof Error) notify('已完成 ' + (total - remaining.size) + '/' + total + ' 封 · ' + error.message)
-        else notify('已停止，剩余 ' + remaining.size + ' 封仍已选中')
+        else if (failures && error instanceof Error) notify(tr("已完成") + " " + (total - remaining.size) + '/' + total + " " + tr("封 ·") + " " + error.message)
+        else notify(tr("已停止，剩余") + " " + remaining.size + " " + tr("封仍已选中"))
       } else {
         setSelection(undefined)
         notify(completed(box, total, action))
@@ -167,7 +168,7 @@ export function useBatch({ box, rows, listKey, list, web, disabled, edit, onEnte
 
 type Batch = ReturnType<typeof useBatch>
 export function BatchToggle({ batch }: { batch: Batch }) {
-  return <Icon ref={batch.trigger} className="batch-button batch-toggle" icon={CheckSquare} label="批量选择"
+  return <Icon ref={batch.trigger} className="batch-button batch-toggle" icon={CheckSquare} label={tr("批量选择")}
     aria-pressed={batch.active} disabled={!batch.available}
     onClick={() => batch.enter()} />
 }
@@ -221,37 +222,37 @@ function BatchControls({ batch }: { batch: Batch }) {
     <>
       <div className="batch-options" inert={!!progress} data-waiting={waiting && !!progress}>
         <Icon ref={pill} icon={all ? CheckSquare : present ? MinusSquare : Square} className="batch-button"
-          label={all ? '取消全选' : '全选当前结果'} aria-pressed={all ? true : present ? 'mixed' : false}
+          label={all ? tr("取消全选") : tr("全选当前结果")} aria-pressed={all ? true : present ? 'mixed' : false}
           onClick={() => batch.enter(!all)} />
-        <span role="status" className="batch-count" aria-label={'已选 ' + items.length + ' 封'} aria-atomic>
-          <span>已选 </span>{items.length}<span> 封</span>
+        <span role="status" className="batch-count" aria-label={tr("已选") + " " + items.length + " " + tr("封")} aria-atomic>
+          <span>{tr("已选")} </span>{items.length}<span> {tr("封")}</span>
         </span>
         {!trash && <>
-          <Icon className="batch-button" icon={unread ? MailOpen : Mail} label={unread ? '标为已读' : '标为未读'}
+          <Icon className="batch-button" icon={unread ? MailOpen : Mail} label={unread ? tr("标为已读") : tr("标为未读")}
             disabled={!present} onClick={() => apply({ flag: 'unread', value: !unread })} />
-          <Icon className="batch-button" icon={Star} label={starred ? '取消星标' : '添加星标'} aria-pressed={starred}
+          <Icon className="batch-button" icon={Star} label={starred ? tr("取消星标") : tr("添加星标")} aria-pressed={starred}
             disabled={!present} onClick={() => apply({ flag: 'starred', value: !starred })} />
         </>}
         <Icon className="batch-button" icon={restore ? Undo2 : archived ? ArchiveRestore : Archive}
-          label={restore ? '恢复邮件' : archived ? '取消归档' : '归档'} disabled={!present}
+          label={restore ? tr("恢复邮件") : archived ? tr("取消归档") : tr("归档")} disabled={!present}
           onClick={() => apply({ folder: restore ? 'restore' : archived ? 'inbox' : 'archive' })} />
-        <Icon className="batch-button" icon={FolderInput} label="移至文件夹" disabled={!present}
+        <Icon className="batch-button" icon={FolderInput} label={tr("移至文件夹")} disabled={!present}
           aria-expanded={!!menu} onClick={e => setMenu(menu ? undefined : { type: 'move', anchor: e.currentTarget })} />
-        {!trash && <Icon className="batch-button batch-trash" icon={Trash2} label="移至回收站"
+        {!trash && <Icon className="batch-button batch-trash" icon={Trash2} label={tr("移至回收站")}
           aria-haspopup="dialog" disabled={!present} onClick={() => setConfirm(true)} />}
-        <Icon className="batch-button batch-close" icon={X} label="退出批量选择" onClick={batch.exit} />
+        <Icon className="batch-button batch-close" icon={X} label={tr("退出批量选择")} onClick={batch.exit} />
       </div>
       {waiting && progress && <div className="batch-progress">
         <span role="status">
-          {progress.stopping ? '正在停止' : '正在处理'} · {progress.count} / {progress.total}
+          {progress.stopping ? tr("正在停止") : tr("正在处理")} · {progress.count} / {progress.total}
         </span>
         <button className="ico batch-button batch-stop" autoFocus aria-disabled={progress.stopping} onClick={batch.stop}>
-          停止
+          {tr("停止")}
         </button>
       </div>}
       {panel && host && createPortal(
         <Popover menu={panel} exiting={!menu} close={() => setMenu(undefined)}>
-          <h3>移至文件夹</h3>
+          <h3>{tr("移至文件夹")}</h3>
           {destinations(box, items).map(folder => {
             const Glyph = folder === 'inbox' ? Inbox : folder === 'archive' ? Archive : folder === 'sent' ? Send : FolderIcon
             return <button key={folder} onClick={() => move(folder)}><Glyph /><span dir="auto">{folderName(box, folder)}</span></button>
@@ -259,9 +260,9 @@ function BatchControls({ batch }: { batch: Batch }) {
         </Popover>, host,
       )}
       {confirm && host && createPortal(
-        <PanelConfirmation title={'将 ' + items.length + ' 封邮件移至回收站？'}
-          className="pref-confirm" action="移至回收站" onDismiss={() => setConfirm(false)} onConfirm={() => move('trash')}>
-          你可以在回收站中恢复这些邮件。
+        <PanelConfirmation title={tr("将") + " " + items.length + " " + tr("封邮件移至回收站？")}
+          className="pref-confirm" action={tr("移至回收站")} onDismiss={() => setConfirm(false)} onConfirm={() => move('trash')}>
+          {tr("你可以在回收站中恢复这些邮件。")}
         </PanelConfirmation>, host,
       )}
     </>
@@ -274,7 +275,7 @@ export function BatchBar({ batch }: { batch: Batch }) {
   usePopupMotion(bar, batch.active, 'contacts')
   if (!retained) return null
   return <div id="batch-actions" className="batch-bar" ref={bar} inert={!batch.active}
-    data-leaving={!batch.active} role="group" aria-label="批量操作">
+    data-leaving={!batch.active} role="group" aria-label={tr("批量操作")}>
     <BatchControls batch={batch} />
   </div>
 }

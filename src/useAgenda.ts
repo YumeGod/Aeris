@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Mailbox } from './model'
 import { request } from './remote'
@@ -60,13 +61,13 @@ export function useAgenda(box: Mailbox, online: boolean, shown: boolean, sync: (
         update({ id, jobs: result.jobs })
         if (done.some((job) => job.status !== 'failed' || job.rejected?.length)) synchronize.current()
         if (done.some(review))
-          setActivity({ account: id, text: '有邮件需要核对投递结果', agenda: 'jobs' })
-        else if (done.length) setActivity({ account: id, text: preview ? '已模拟发送，未实际投递' : '已提交给发件服务器' })
+          setActivity({ account: id, text: tr("有邮件需要核对投递结果"), agenda: 'jobs' })
+        else if (done.length) setActivity({ account: id, text: preview ? tr("已模拟发送，未实际投递") : tr("已提交给发件服务器") })
         for (const job of result.jobs)
           if (waiting(job)) delay = Math.min(delay, Math.max(1800, job.at - Date.now() + 750))
       } catch (e) {
         if (!signal.aborted && before === revision.current)
-          update({ id, jobs: latest.current, error: e instanceof Error ? e.message : '无法获取发送记录' })
+          update({ id, jobs: latest.current, error: e instanceof Error ? e.message : tr("无法获取发送记录") })
       } finally {
         running = false
         if (!signal.aborted) timer = window.setTimeout(poll, again ? 0 : delay)

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import type { Contact } from './model.ts'
 import { emailAddress } from './recipients.ts'
 
@@ -29,14 +30,14 @@ export function sameDetails(a: Correspondent, b?: Correspondent) {
 export function contactIssue(details: Correspondent, saved: Contact[], original?: Contact) {
   const { name, email, note } = details
   if (original && !sameDetails(original, saved.find(c => c.id === original.id)))
-    return { field: 'record', message: '联系人已更改，请返回列表后重新打开。' }
+    return { field: 'record', message: tr("联系人已更改，请返回列表后重新打开。") }
   if (!original && saved.length >= contactLimit)
-    return { field: 'record', message: '通讯录已满，最多保存 ' + contactLimit + ' 位联系人。' }
+    return { field: 'record', message: tr("通讯录已满，最多保存") + " " + contactLimit + " " + tr("位联系人。") }
   if (!name || name.length > contactLengths.name || /[\u0000-\u001f\u007f]/.test(name))
-    return { field: 'name', message: '请填写联系人姓名。' }
-  if (!emailAddress.test(email)) return { field: 'email', message: '请检查邮箱地址。' }
+    return { field: 'name', message: tr("请填写联系人姓名。") }
+  if (!emailAddress.test(email)) return { field: 'email', message: tr("请检查邮箱地址。") }
   if (saved.some(c => c.id !== original?.id && c.email.toLowerCase() === email.toLowerCase()))
-    return { field: 'email', message: '此邮箱已在通讯录中。' }
+    return { field: 'email', message: tr("此邮箱已在通讯录中。") }
   if (note && (note.length > contactLengths.note || /[\u0000-\u001f\u007f]/.test(note)))
-    return { field: 'note', message: '备注须在 ' + contactLengths.note + ' 字以内，且不能换行。' }
+    return { field: 'note', message: tr("备注须在") + " " + contactLengths.note + " " + tr("字以内，且不能换行。") }
 }

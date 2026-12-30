@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useDisclosure } from './transitions'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, KeySquare, LoaderCircle } from 'lucide-react'
@@ -6,12 +7,12 @@ import type { Mailbox } from './model'
 import { preview } from './preview'
 import { MailError, request } from './remote'
 
-const fields = [
-  ['currentPassword', '当前密码', '输入当前密码'],
-  ['newPassword', '新密码', '至少 12 个字符'],
-  ['confirm', '确认新密码', '再次输入新密码'],
+const getFields = () => [
+  ['currentPassword', tr("当前密码"), tr("输入当前密码")],
+  ['newPassword', tr("新密码"), tr("至少 12 个字符")],
+  ['confirm', tr("确认新密码"), tr("再次输入新密码")],
 ] as const
-type Field = typeof fields[number][0]
+type Field = ReturnType<typeof getFields>[number][0]
 type Problem = { field?: Field; message: string }
 
 export function PasswordSettings({ account, disabled, saving, onSaving, onRelogin, beforeChange,
@@ -82,13 +83,13 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
     const data = new FormData(event.currentTarget)
     const currentPassword = String(data.get('currentPassword') ?? '')
     const newPassword = String(data.get('newPassword'))
-    if (!verified && !currentPassword) return setProblem({ field: 'currentPassword', message: '请填写当前密码。' })
+    if (!verified && !currentPassword) return setProblem({ field: 'currentPassword', message: tr("请填写当前密码。") })
     if (Array.from(newPassword).length < 12 || !newPassword.trim())
-      return setProblem({ field: 'newPassword', message: '请设置至少 12 个字符的新密码。' })
+      return setProblem({ field: 'newPassword', message: tr("请设置至少 12 个字符的新密码。") })
     if (currentPassword === newPassword)
-      return setProblem({ field: 'newPassword', message: '新密码不能与当前密码相同。' })
+      return setProblem({ field: 'newPassword', message: tr("新密码不能与当前密码相同。") })
     if (data.get('confirm') !== newPassword)
-      return setProblem({ field: 'confirm', message: '两次输入的新密码不一致。' })
+      return setProblem({ field: 'confirm', message: tr("两次输入的新密码不一致。") })
 
     setVisible(undefined)
     setProblem(undefined)
@@ -98,7 +99,7 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
       const result = await request<{ changed: true; relogin?: boolean }>(account, 'account/password',
         verified ? { newPassword, oauthVerified: true } : { currentPassword, newPassword })
       form.current?.reset()
-      if (result.relogin) return onRelogin('密码已修改，请用新密码重新登录。')
+      if (result.relogin) return onRelogin(tr("密码已修改，请用新密码重新登录。"))
       onChanged()
       setSaved(true)
     } catch (error) {
@@ -106,12 +107,12 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
       if (error instanceof MailError && code === 'DISCONNECTED') return onRelogin(error.message)
       if (code === 'OAUTH_EXPIRED') {
         onExpired()
-        return setProblem({ field: 'currentPassword', message: provider + ' 验证已过期。请输入当前 Aeris 密码，或重新授权后再试。' })
+        return setProblem({ field: 'currentPassword', message: provider + " " + tr("验证已过期。请输入当前 Aeris 密码，或重新授权后再试。") })
       }
       if (code === 'PASSWORD_UNKNOWN') form.current?.reset()
       setProblem({
         field: code === 'CURRENT_PASSWORD' ? 'currentPassword' : code === 'PASSWORD_POLICY' ? 'newPassword' : undefined,
-        message: error instanceof Error ? error.message : '修改失败，请稍后重试。',
+        message: error instanceof Error ? error.message : tr("修改失败，请稍后重试。"),
       })
     } finally {
       onSaving(false)
@@ -119,24 +120,24 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
   }
 
   return <>
-    <button type="button" ref={trigger} aria-label="修改密码" className="pref-link pref-edit-connection pref-password-toggle"
+    <button type="button" ref={trigger} aria-label={tr("修改密码")} className="pref-link pref-edit-connection pref-password-toggle"
       disabled={disabled} aria-expanded={open} aria-controls={id} onClick={toggle} onKeyDown={cancel}>
-      <KeySquare aria-hidden />修改密码
+      <KeySquare aria-hidden />{tr("修改密码")}
       <span aria-live="polite">
-        {saved ? <><Check aria-hidden/>密码已修改</> : verified ? provider + ' 已验证' : mailbox ? '邮箱密码' : account.remote?.passwordMode !== 'unavailable' && 'Aeris 密码'}
+        {saved ? <><Check aria-hidden/>{tr("密码已修改")}</> : verified ? provider + " " + tr("已验证") : mailbox ? tr("邮箱密码") : account.remote?.passwordMode !== 'unavailable' && tr("Aeris 密码")}
         <ChevronDown aria-hidden/>
       </span>
     </button>
     <div ref={disclosure} id={id} className="pref-password pref-advanced" inert={!open} aria-hidden={!open} onKeyDown={cancel}>
       <div className="pref-advanced-inner">
         {account.remote?.passwordMode === 'unavailable' ? (
-          <p className="pref-password-content">管理员尚未启用此邮箱的密码修改功能。</p>
-        ) : <form ref={form} method="post" aria-label="修改密码" className="pref-password-content"
+          <p className="pref-password-content">{tr("管理员尚未启用此邮箱的密码修改功能。")}</p>
+        ) : <form ref={form} method="post" aria-label={tr("修改密码")} className="pref-password-content"
           noValidate onSubmit={submit} onInput={() => setProblem(undefined)} aria-busy={saving}>
-          <p>{preview && '本地模拟 · '}{verified && '已通过 ' + provider + ' 验证，可直接设置新密码。'}
-            {mailbox ? '修改此邮箱的登录密码。' : '仅修改 Aeris 密码，原邮箱密码不变。'}其他设备需重新登录，已有恢复密钥将失效。</p>
+          <p>{preview && tr("本地模拟 ·") + " "}{verified && tr('已通过 {provider} 验证，可直接设置新密码。', { provider })}
+            {mailbox ? tr("修改此邮箱的登录密码。") : tr("仅修改 Aeris 密码，原邮箱密码不变。")}{tr("其他设备需重新登录，已有恢复密钥将失效。")}</p>
           <input hidden readOnly name="username" value={account.email} autoComplete="username"/>
-          {fields.map(([name, label, placeholder]) => verified && name === 'currentPassword' ? null : (
+          {getFields().map(([name, label, placeholder]) => verified && name === 'currentPassword' ? null : (
             <div className="credential" key={name}>
               <label htmlFor={id + name}>{label}</label>
               <input id={id + name} name={name} placeholder={placeholder} type={visible === name ? 'text' : 'password'}
@@ -151,9 +152,9 @@ export function PasswordSettings({ account, disabled, saving, onSaving, onRelogi
           <div className="pref-password-footer">
             <p className="pref-error" role="alert" id={id + 'error'}>{problem?.message}</p>
             <div className="aeris-panel-actions">
-              <button type="button" onClick={toggle} disabled={disabled}>取消</button>
+              <button type="button" onClick={toggle} disabled={disabled}>{tr("取消")}</button>
               <button type="submit" className="panel-primary" disabled={disabled}>
-                {saving ? <><LoaderCircle className="login-busy" aria-hidden/>正在保存</> : '保存新密码'}
+                {saving ? <><LoaderCircle className="login-busy" aria-hidden/>{tr("正在保存")}</> : tr("保存新密码")}
               </button>
             </div>
           </div>

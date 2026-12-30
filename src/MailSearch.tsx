@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useRef, useState, type RefObject } from 'react'
 import { ChevronDown, FolderSearch, LoaderCircle, Search, X } from 'lucide-react'
 import { Icon } from './Controls'
@@ -14,14 +15,14 @@ export function SearchMore({ search, empty, reconnect }: {
   if (!active || (!busy && !error && !more)) return null
   const action = !invalid && (!busy || more) && (
     <button className={empty ? 'empty-action' : 'liquid-control'} disabled={busy} onClick={offline ? reconnect : loadMore}>
-      {offline ? '重新连接' : busy ? '正在搜索…' : error ? '重新搜索' : '载入更多搜索结果'}
+      {offline ? tr("重新连接") : busy ? tr("正在搜索…") : error ? tr("重新搜索") : tr("载入更多搜索结果")}
     </button>
   )
   if (empty) return action || null
   return (
     <div className="mail-load search-status">
       {error && <span role="status">{error}</span>}
-      {busy && !more && <span role="status">正在搜索邮箱…</span>}
+      {busy && !more && <span role="status">{tr("正在搜索邮箱…")}</span>}
       {action}
     </div>
   )
@@ -68,7 +69,7 @@ export function MailSearch({
     if (value !== query) change(value)
   }
   return (
-    <div className="search-lane" role="search" aria-label="邮件搜索">
+    <div className="search-lane" role="search" aria-label={tr("邮件搜索")}>
       <div
         className="find"
         onClick={(e) => {
@@ -76,7 +77,7 @@ export function MailSearch({
         }}
       >
         {scope ? (
-          <button type="button" className="scope-picker" aria-label={'搜索范围 · ' + scope.label}
+          <button type="button" className="scope-picker" aria-label={tr("搜索范围 ·") + " " + scope.label}
             data-tip={scope.label} aria-expanded={scope.expanded} onClick={e => scope.open(e.currentTarget)}>
             {searchingRemote ? <LoaderCircle className="search-spinner" aria-hidden /> : <FolderSearch aria-hidden />}
             <ChevronDown aria-hidden />
@@ -89,7 +90,7 @@ export function MailSearch({
           autoCapitalize="off"
           spellCheck={false}
           enterKeyHint="search"
-          aria-label="搜索邮件"
+          aria-label={tr("搜索邮件")}
           aria-busy={searchingRemote}
           aria-controls="mail-results"
           aria-keyshortcuts="/ Meta+k Control+k"
@@ -139,9 +140,9 @@ export function MailSearch({
         />
         <span id="search-help" className="sr-mail" role="status">
           {chosen
-            ? `第 ${suggestion + 1} 封，${chosen.subject || '无主题'}`
+            ? tr('第 {index} 封，{subject}', { index: suggestion + 1, subject: chosen.subject || tr('无主题') })
             : rows.length
-              ? `${rows.length} 封邮件，按上下键选择，回车打开`
+              ? tr('{count} 封邮件，按上下键选择，回车打开', { count: rows.length })
               : ''}
         </span>
         {query ? (
@@ -152,7 +153,7 @@ export function MailSearch({
             </small>
             <Icon
               className="erase"
-              label="清空关键词"
+              label={tr("清空关键词")}
               icon={X}
               onPointerDown={(e) => e.preventDefault()}
               onClick={clear}
@@ -165,8 +166,8 @@ export function MailSearch({
           </kbd>
         )}
       </div>
-      <button className="cancel-search" aria-label="退出搜索" onClick={exit}>
-        取消
+      <button className="cancel-search" aria-label={tr("退出搜索")} onClick={exit}>
+        {tr("取消")}
       </button>
     </div>
   )

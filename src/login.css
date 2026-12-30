@@ -15,6 +15,9 @@
   opacity: 0;
 }
 .login-optical .login-canvas { opacity: 1; }
+.login-scroll, .adm-entry {
+  --tools-top: max(16px, env(safe-area-inset-top));
+}
 .login-scroll {
   position: absolute;
   inset: 0;
@@ -22,6 +25,38 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
+}
+.login-tools {
+  position: absolute;
+  top: var(--tools-top);
+  right: max(18px, env(safe-area-inset-right));
+  z-index: 1;
+  transition: opacity var(--smooth) var(--ease-out);
+}
+.mail .login-tools > .ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  color: var(--sub);
+}
+.mail .login-tools > .ico svg { width: 17px; height: 17px; }
+.mail .login-tools > .ico:is(:enabled:hover, :focus-visible) { color: var(--focus); }
+.mail.login-page:not(.login-optical) .login-tools button {
+  background:
+    radial-gradient(ellipse 55% 48% at var(--shine-x, 42%) 0%, var(--glint), transparent),
+    linear-gradient(161deg, var(--glass-side), transparent 52%, var(--bend)),
+    var(--control-fill);
+  box-shadow: var(--control-shadow);
+}
+.login-page[data-opening] .login-tools { opacity: 0; }
+/* Reserve space above the widest form when there isn't room alongside it.
+   Both scroll together, even when the keyboard shortens the viewport. */
+@media (max-width: 960px) {
+  .login-scroll, .mail .adm-entry { padding-top: calc(var(--tools-top) + 52px); }
+}
+@media (max-width: 650px) {
+  .login-scroll, .adm-entry { --tools-top: max(10px, env(safe-area-inset-top)); }
+  .login-tools { right: max(12px, env(safe-area-inset-right)); }
 }
 .login-page[data-opening] .login-scroll {
   /* Preserve the offset of a long, scrolled registration form on success. */
@@ -66,6 +101,7 @@
   filter: drop-shadow(0 5px 8px #3161ad38);
   pointer-events: none;
 }
+.mail.login-optical .login-tools button:is(.glass-select, .ico),
 .mail.login-optical :is(.login-shell, .login-emblem),
 :is(.mail.login-optical, .mail .login-add[data-control-optics])
   :is(.login-provider, .flow-back, .account-form .login-go, .login-detail .flow-submit) {
@@ -83,9 +119,9 @@
   content: none;
 }
 .login-page h1 {
-  font: 585 41px/1.14 -apple-system, 'SF Pro Display', Arial, sans-serif;
+  font: 700 41px/1.14 var(--ui-font);
   color: var(--title);
-  letter-spacing: -.046em;
+  letter-spacing: -.035em;
   margin: 15px 0 6px;
 }
 .login-subtitle {
@@ -454,6 +490,17 @@
 .account-links:has(button:nth-child(3)) { gap: 6px; }
 .mail .account-links:has(button:nth-child(3)) button { padding-inline: clamp(7px, 2.4vw, 13px); white-space: nowrap; }
 .mail .account-links:has(button:nth-child(3)) button + button::before { margin-left: calc(-3px - clamp(7px, 2.4vw, 13px)); }
+/* Allow long translated status actions to use a second line on narrow cards. */
+.login-home .account-links { flex-wrap: wrap; row-gap: 0; }
+.login-home .account-links button { flex: none; }
+.mail:lang(en) .login-home .account-links:has(button:nth-child(3)) button {
+  font-size: 12.5px;
+  padding-inline: 6px;
+}
+.mail:lang(en) .login-home .account-links button + button::before { content: none; }
+@media (max-width: 370px) {
+  .mail .login-home .account-links button + button::before { content: none; }
+}
 .recovery-fields {
   display: grid;
   grid-template-rows: 1fr;
@@ -466,4 +513,71 @@
 .recovery-fields .connect-password { margin-top: 7px; }
 .mail .login-home .recovery-complete, .mail .login-detail .recovery-complete {
   text-align: center; color: var(--focus); font-size: 13px; margin: 12px 0 0;
+}
+
+/* Application details share the login sheet and its single moving highlight. */
+.review-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--sub);
+}
+.review-tools strong, .mail .review-tools .login-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.review-tools strong { color: var(--title); font-size: 15px; font-weight: 560; }
+.review-tools strong[data-current=true],
+.mail .review-notice[data-ready=true] { color: var(--focus); }
+.mail .review-tools .login-cancel {
+  flex: none;
+  margin: 0 -8px 0 0;
+  padding-inline: 10px;
+  min-height: 36px;
+  font-size: 12.5px;
+  border-radius: 20px;
+}
+.review-tools svg { flex: none; }
+.review-state { text-align: start; }
+.review-message {
+  border-top: 1px solid color-mix(in srgb, var(--sub) 15%, transparent);
+  padding-top: 14px;
+  margin-top: 14px;
+  color: var(--sub);
+}
+.mail .review-message p { margin-top: 4px; color: var(--title); white-space: pre-wrap; }
+.mail .login-detail .review-code {
+  margin: 2px 0 10px;
+  padding: 4px 5px 4px 16px;
+  gap: 4px;
+  min-height: 52px;
+}
+.review-code code {
+  font: 500 13px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--title);
+  text-align: left;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  user-select: all;
+  flex: 1;
+}
+.mail .review-code .password-eye {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--sub);
+}
+.mail .review-code .password-eye svg { width: 18px; height: 18px; }
+.review-links { flex-wrap: wrap; row-gap: 0; }
+.mail .review-links button { padding-inline: 10px; }
+.mail .review-links button + button::before { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .review-state strong, .review-tools .login-cancel svg:not(.login-busy) {
+    animation: panel-reveal var(--smooth) var(--ease-out);
+  }
 }

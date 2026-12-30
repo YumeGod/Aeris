@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { Icon } from './Controls'
@@ -8,13 +9,13 @@ import { useFluidList } from './useFluidList'
 import type { Mailbox, Tag } from './model'
 import './labels.css'
 
-const colors = [
-  ['蓝色', '#347ada'],
-  ['绿色', '#128674'],
-  ['橙色', '#f1a431'],
-  ['粉色', '#e17a91'],
-  ['紫色', '#9262ce'],
-  ['灰蓝色', '#7194ba'],
+const getColors = () => [
+  [tr("蓝色"), '#347ada'],
+  [tr("绿色"), '#128674'],
+  [tr("橙色"), '#f1a431'],
+  [tr("粉色"), '#e17a91'],
+  [tr("紫色"), '#9262ce'],
+  [tr("灰蓝色"), '#7194ba'],
 ]
 
 export function TagEditor({
@@ -36,7 +37,7 @@ export function TagEditor({
   const [active, setActive] = useState<Tag>()
   const [name, setName] = useState('')
   const [composing, setComposing] = useState(false)
-  const [color, setColor] = useState(colors[0][1])
+  const [color, setColor] = useState(getColors()[0][1])
   const [remove, setRemove] = useState<Tag>()
   const trimmed = name.trim()
   const exists =
@@ -44,9 +45,9 @@ export function TagEditor({
   const unchanged = active?.name === trimmed && active.color === color
   const canSave = !composing && !!trimmed && !exists && !unchanged
   const palette =
-    active && !colors.some(([, value]) => value === active.color)
-      ? [...colors, ['原色', active.color]]
-      : colors
+    active && !getColors().some(([, value]) => value === active.color)
+      ? [...getColors(), [tr("原色"), active.color]]
+      : getColors()
   const counts = new Map<string, number>()
   for (const message of box.messages) {
     for (const id of message.tags) counts.set(id, (counts.get(id) ?? 0) + 1)
@@ -69,7 +70,7 @@ export function TagEditor({
       setComposing(false)
       setActive(tag)
       setName(tag?.name ?? '')
-      setColor(tag?.color ?? colors[0][1])
+      setColor(tag?.color ?? getColors()[0][1])
     }
     if (focus) editor.current?.focus()
   }
@@ -97,7 +98,7 @@ export function TagEditor({
     <dialog
       ref={modal}
       className="aeris-panel liquid-surface tag-edit"
-      aria-label="管理标签"
+      aria-label={tr("管理标签")}
       aria-describedby="label-account"
       onCancel={(event) => {
         event.preventDefault()
@@ -110,35 +111,35 @@ export function TagEditor({
       <div className="label-content">
         <header className="aeris-panel-head">
           <div>
-            <h2>管理标签</h2>
+            <h2>{tr("管理标签")}</h2>
             <p id="label-account">
               {box.label} · {box.email}
             </p>
           </div>
-          <Icon label="关闭标签管理" icon={X} onClick={() => close(created.current)} />
+          <Icon label={tr("关闭标签管理")} icon={X} onClick={() => close(created.current)} />
         </header>
 
         <div className="label-stack" ref={stack}>
-          <ul className="label-list" aria-label="已有标签" hidden={!box.tags.length} ref={list}>
+          <ul className="label-list" aria-label={tr("已有标签")} hidden={!box.tags.length} ref={list}>
             {box.tags.map((tag) => (
               <li key={tag.id} data-active={tag.id === (remove ?? active)?.id}>
                 <button
                   type="button"
                   className="label-edit"
-                  aria-label={'编辑标签 ' + tag.name}
+                  aria-label={tr("编辑标签") + " " + tag.name}
                   aria-describedby={countId + tag.id}
                   aria-current={tag.id === active?.id || undefined}
                   onClick={() => edit(tag)}
                 >
                   <i className="dot" style={{ backgroundColor: tag.color }} />
                   <span dir="auto">{tag.name}</span>
-                  <small id={countId + tag.id}>{counts.get(tag.id) ?? 0} 封</small>
+                  <small id={countId + tag.id}>{counts.get(tag.id) ?? 0} {tr("封")}</small>
                   <Pencil size={16} aria-hidden />
                 </button>
                 <Icon
                   icon={Trash2}
                   className="label-remove"
-                  label={'删除标签 ' + tag.name}
+                  label={tr("删除标签") + " " + tag.name}
                   onClick={(event) => {
                     trigger.current = event.currentTarget
                     setRemove(tag)
@@ -159,7 +160,7 @@ export function TagEditor({
             <i className="dot" style={{ backgroundColor: color }} />
             <input
               ref={editor}
-              aria-label="标签名称"
+              aria-label={tr("标签名称")}
               aria-invalid={exists}
               aria-describedby={exists ? error : undefined}
               dir="auto"
@@ -167,7 +168,7 @@ export function TagEditor({
               value={name}
               autoComplete="off"
               enterKeyHint="done"
-              placeholder={active ? '标签名称' : '新标签名称'}
+              placeholder={active ? tr("标签名称") : tr("新标签名称")}
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={() => setComposing(false)}
               onBlur={() => setComposing(false)}
@@ -178,11 +179,11 @@ export function TagEditor({
           <div
             className="label-palette"
             role="radiogroup"
-            aria-label="标签颜色"
+            aria-label={tr("标签颜色")}
             style={
               {
-                '--label-base': colors.length,
-                '--label-extra': palette.length > colors.length ? '1fr' : '0fr',
+                '--label-base': getColors().length,
+                '--label-extra': palette.length > getColors().length ? '1fr' : '0fr',
                 '--label-count': palette.length,
                 '--label-selected': palette.findIndex(([, value]) => color === value),
                 '--label-color': color,
@@ -208,17 +209,17 @@ export function TagEditor({
           <footer className="aeris-panel-actions">
             {exists && (
               <small id={error} className="label-error" role="alert">
-                标签名已存在
+                {tr("标签名已存在")}
               </small>
             )}
             {active && (
               <button type="button" onClick={() => edit()}>
-                取消
+                {tr("取消")}
               </button>
             )}
             <button type="submit" className="panel-primary" disabled={!canSave}>
               {active ? <Check size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
-              {active ? '保存' : '新建标签'}
+              {active ? tr("保存") : tr("新建标签")}
             </button>
           </footer>
         </form>
@@ -228,16 +229,16 @@ export function TagEditor({
           className="label-confirm"
           title={
             <>
-              删除「<bdi>{remove.name}</bdi>」？
+              {tr("删除「")}<bdi>{remove.name}</bdi>{tr("」？")}
             </>
           }
-          action="确认删除"
+          action={tr("确认删除")}
           onDismiss={() => setRemove(undefined)}
           onConfirm={() => confirmDelete(remove)}
         >
           {counts.has(remove.id)
-            ? '将从 ' + counts.get(remove.id) + ' 封邮件中移除这个标签，邮件会保留。'
-            : '此标签没有关联的邮件。'}
+            ? tr("将从") + " " + counts.get(remove.id) + " " + tr("封邮件中移除这个标签，邮件会保留。")
+            : tr("此标签没有关联的邮件。")}
         </PanelConfirmation>
       )}
     </dialog>

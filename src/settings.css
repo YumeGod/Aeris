@@ -608,11 +608,15 @@
 .pref-data p {
   grid-column: 1 / -1;
 }
-.pref-data button {
-  color: color-mix(in srgb, var(--panel-error) 76%, var(--sub));
+/* Session actions keep the shared moving glass instead of a second fill. */
+.mail .aeris-settings button.sign-out,
+.mail .adm-work button.ico.sign-out {
+  color: var(--session-end);
+  transition: color var(--quick), background-color var(--quick), var(--press-transition);
 }
-.pref-data button:hover {
-  color: var(--panel-error);
+.mail .aeris-settings button.sign-out:enabled:is(:hover, :focus-visible),
+.mail .adm-work button.ico.sign-out:enabled:is(:hover, :focus-visible) {
+  color: color-mix(in srgb, var(--session-end) 84%, var(--title));
 }
 .mail .panel-confirm {
   width: min(390px, calc(100vw - 32px));

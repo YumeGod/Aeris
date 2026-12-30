@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto'
+import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import MailComposer from 'nodemailer/lib/mail-composer'
 import { groupedRecipients } from '../server/delivery.mjs'
 import { outgoingHtml, prepareHtml } from '../server/html.mjs'
@@ -152,6 +152,40 @@ function seed(add, custom) {
   })
 }
 
+// Like IMAP APPEND, each edit gets a new UID. The transport survives a
+// disconnect, but is isolated from both the account vault and real mail.
+function previewDrafts(validity) {
+  const scope = randomBytes(12).toString('hex')
+  const prefix = 'd:' + scope + ':' + validity + ':'
+  let uid = 0
+  const drafts = new Map()
+  function find(remoteId) {
+    if (!drafts.has(remoteId)) throw Object.assign(new MailError('DRAFT_STALE', '草稿已在其他设备更改。'), { status: 409 })
+    return drafts.get(remoteId)
+  }
+  return {
+    async listDrafts() {
+      const rows = [...drafts.values()].reverse().slice(0, 500).map(({ files, body, html, ...row }) =>
+        ({ ...row, hasFiles: !!files.length, size: Buffer.byteLength(body) + files.reduce((n, f) => n + Buffer.byteLength(f.base64, 'base64'), 0) }))
+      return { supported: true, scope, drafts: rows, truncated: drafts.size > rows.length }
+    },
+    async readDraft(remoteId) { return { draft: structuredClone(find(remoteId)) } },
+    async checkDraft(remoteId) { find(remoteId); return { current: true } },
+    async saveDraft(draft, previous) {
+      if (previous) find(previous)
+      const remoteId = prefix + (++uid)
+      drafts.set(remoteId, { ...structuredClone(draft), remoteId })
+      if (previous) drafts.delete(previous)
+      return { remoteId, scope }
+    },
+    async deleteDraft(remoteId) {
+      find(remoteId)
+      drafts.delete(remoteId)
+      return { deleted: true }
+    },
+  }
+}
+
 function mailbox(owner, validity) {
   const messages = new Map()
   let uid = 0
@@ -241,7 +275,7 @@ function mailbox(owner, validity) {
     },
   }
   seed(add, folderId(owner.email, sampleFolder))
-  return { messages, add, nextId, directory, inboxStatus }
+  return { messages, add, nextId, directory, inboxStatus, validity, drafts: previewDrafts(validity) }
 }
 
 // Each preview process owns its own mail. A closed connection releases only
@@ -252,7 +286,7 @@ export function createPreviewMail(findMailbox) {
   return async function connect({ email, name }) {
     const key = email.trim().toLowerCase()
     if (!accounts.has(key)) accounts.set(key, mailbox({ email: key, name }, validity++))
-    const { messages, add, nextId, directory, inboxStatus } = accounts.get(key)
+    const { messages, add, nextId, directory, inboxStatus, validity: generation, drafts } = accounts.get(key)
     const index = () => folderIndex(directory, key)
     let closed = false
     function active() {
@@ -286,6 +320,10 @@ export function createPreviewMail(findMailbox) {
         if (!row.quotaMiB) return { unavailable: true }
         return { usedBytes: row.usedBytes, limitBytes: row.quotaMiB * 1024 ** 2 }
       },
+      ...Object.fromEntries(Object.entries(drafts).map(([op, command]) => [op, async (...args) => {
+        active()
+        return command(...args)
+      }])),
       async folders(action, id, name) {
         active()
         return manageFolders(directory, await index(), key, action, id, name)
@@ -312,24 +350,37 @@ export function createPreviewMail(findMailbox) {
         active()
         return inboxStatus()
       },
-      async sync(limit, focus) {
+      async sync(limit, focus, before) {
         active()
         if (!Number.isInteger(limit) || limit < 1 || limit > 500)
           throw new MailError('LIMIT', '同步数量无效。')
         // IMAP fetches the newest UIDs per folder and then sorts by message date.
         const current = await index()
         const { chosen, skipped } = syncFolders(current, focus)
-        const counts = new Map()
-        let hasMore = false
+        const selected = before ? Object.keys(before) : [...Object.keys(systemFolders), ...chosen]
+        const fetched = new Map(), history = {}, unreadCounts = {}, generations = {}
+        for (const folder of selected) {
+          if (before && ((!Object.hasOwn(systemFolders, folder) && !current.entries.has(folder)) ||
+              !String(before[folder]).startsWith(folder + ':' + generation + ':')))
+            throw Object.assign(new MailError('HISTORY_STALE', '邮件夹已更新，请重新同步。'), { status: 409 })
+          generations[folder] = String(generation)
+          unreadCounts[folder] = 0
+        }
         const rows = []
         for (const item of [...messages.values()].reverse()) {
-          if (!Object.hasOwn(systemFolders, item.folder) && !chosen.has(item.folder)) continue
-          const count = counts.get(item.folder) || 0
-          if (count === limit) { hasMore = true; continue }
-          counts.set(item.folder, count + 1)
+          if (!Object.hasOwn(generations, item.folder)) continue
+          if (item.unread) unreadCounts[item.folder]++
+          if (before && Number(item.id.split(':')[2]) >= Number(before[item.folder].split(':')[2])) continue
+          const page = fetched.get(item.folder) ?? []
+          if (page.length === limit) { history[item.folder] = page.at(-1); continue }
+          page.push(item.id)
+          fetched.set(item.folder, page)
           rows.push(summary(item))
         }
-        return { messages: rows.sort((a, b) => b.date - a.date), hasMore, ...inboxStatus(), folders: current.folders,
+        const page = { messages: rows.sort((a, b) => b.date - a.date), hasMore: !!Object.keys(history).length,
+          history, generations, unreadCounts }
+        if (before) return page
+        return { ...page, ...inboxStatus(), folders: current.folders,
           ...(skipped.length && { skippedFolders: skipped }) }
       },
       async read(id) {

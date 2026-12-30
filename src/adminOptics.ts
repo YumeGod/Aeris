@@ -26,7 +26,7 @@ function workspace(host: HTMLElement, canvas: HTMLCanvasElement): GlassWorkspace
     const find = (selector: string) => [...host.querySelectorAll<HTMLElement>(selector)]
       .filter(node => !node.closest(popupSurfaces))
     panels = find('[data-adm-panel]')
-    controls = find('[data-adm-lens], .adm-tools button.glass-select')
+    controls = find('[data-adm-lens], .adm-tools button.glass-select, .login-tools button')
     const next = new Map<HTMLElement, Strip>()
     for (const node of find(flow)) {
       const value = node.dataset.admFlow

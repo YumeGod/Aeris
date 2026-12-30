@@ -17,11 +17,11 @@ export function focusAmount(previous: number, focused: boolean, step: number) {
 // transient drop used by the rest of the form.
 export const formControls = [
   '.login-emblem', '.credential', '.login-go', '.flow-submit', '.register-address', '.pref-choices',
-  '.login-page .login-provider', '.login-page .flow-back',
+  '.login-page .login-provider', '.login-page .flow-back', '.login-tools button',
   '.connect-body input:not(.register-address input)', '.connect-body .port-trigger', '.label-field',
 ].join(',')
 
-export const loginActions = '.password-eye, .suffix-trigger, .account-links button, .login-cancel'
+export const loginActions = '.setup-card .pref-choices label, .setup-card .setup-switch, .setup-card .setup-copy, .password-eye, .suffix-trigger, .account-links button, .login-cancel'
 
 // One transient reflection for the whole dialog. Whole rows are hit targets
 // even if their text and trailing icon are separate native buttons.

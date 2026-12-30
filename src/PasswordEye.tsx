@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import './passwordEye.css'
 
 type Props = {
@@ -9,7 +10,7 @@ type Props = {
 }
 
 export function PasswordEye({ visible, label, disabled, tip, onToggle }: Props) {
-  const action = (visible ? '隐藏' : '显示') + label
+  const action = (visible ? tr("隐藏") : tr("显示")) + label
   return (
     <button type="button" className={tip ? 'ico password-eye' : 'password-eye'}
       aria-label={action} data-tip={tip ? action : undefined} data-visible={visible}

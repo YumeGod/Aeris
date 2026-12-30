@@ -22,14 +22,15 @@ async function fixture(t, files) {
   return { dir, request: (path, options) => fetch(base + path, options) }
 }
 
-test('only fingerprinted Vite scripts and styles have immutable private caching', async t => {
-  const bundles = ['assets/index-BEe15zR0.js', 'assets/Admin-D_Rk-X9q.css']
+test('only fingerprinted Vite scripts, styles and fonts have immutable private caching', async t => {
+  const bundles = ['assets/index-BEe15zR0.js', 'assets/Admin-D_Rk-X9q.css', 'assets/Nunito-BEe15zR0.woff2']
   const other = ['index.html', 'mail-body.html', 'assets/index.js', 'assets/a-1234567.js',
-    'assets/app-123456789.css', 'assets/app-12345678.json', 'index-12345678.js']
+    'assets/app-123456789.css', 'assets/app-12345678.json', 'assets/Nunito.woff2', 'index-12345678.js']
   const { request } = await fixture(t, [...bundles, ...other])
   for (const path of [...bundles, ...other, '', 'admin', 'admin/', 'mail-body.html?images=1']) {
     const res = await request('/' + path, { method: 'HEAD', headers: { 'If-None-Match': '*' } })
     assert.equal(res.status, 200, path)
+    if (path.endsWith('.woff2')) assert.equal(res.headers.get('content-type'), 'font/woff2')
     assert.equal(res.headers.get('cache-control'),
       bundles.includes(path) ? 'private, max-age=31536000, immutable' : 'no-cache', path)
     assert.equal(res.headers.get('etag'), null)

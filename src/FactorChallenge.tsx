@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useState, type FormEvent } from 'react'
 import type { Mailbox } from './model'
 import { MailError } from './remote'
@@ -44,8 +45,8 @@ export function FactorChallenge({ challenge, enter, back, onBusy }: Props) {
     }
   }
   return (
-    <form className="factor-challenge" onSubmit={verify} method="post" aria-label="双重验证">
-      <StepHeader title="双重验证" busy={busy} back={leave}>
+    <form className="factor-challenge" onSubmit={verify} method="post" aria-label={tr("双重验证")}>
+      <StepHeader title={tr("双重验证")} busy={busy} back={leave}>
         <bdi>{challenge.email}</bdi>
       </StepHeader>
       {!expired && (
@@ -59,11 +60,11 @@ export function FactorChallenge({ challenge, enter, back, onBusy }: Props) {
               setProblem('')
             }}
           />
-          <p className="factor-notes">输入 6 位动态验证码，也可使用备用恢复码。</p>
+          <p className="factor-notes">{tr("输入 6 位动态验证码，也可使用备用恢复码。")}</p>
         </>
       )}
       <StepFeedback message={problem} />
-      <StepAction busy={busy}>{expired ? '返回登录' : '验证并继续'}</StepAction>
+      <StepAction busy={busy}>{expired ? tr("返回登录") : tr("验证并继续")}</StepAction>
     </form>
   )
 }

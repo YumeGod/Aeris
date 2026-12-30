@@ -89,6 +89,11 @@ function sameDraft(a?: StoredDraft, b?: StoredDraft) {
 }
 const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map(item => [item.id, item]))
 
+// Never let two independently editable copies point at the same IMAP UID.
+function conflictCopy({ imap: _link, ...draft }: StoredDraft): StoredDraft {
+  return { ...draft, id: 'copy-' + localId() }
+}
+
 // A draft is one unit: combining a recipient from one device with a body
 // from another could send the wrong text. Keep the local editor's id stable.
 export function mergeDrafts(base: StoredDraft[], mine: StoredDraft[], theirs: StoredDraft[], editor?: string) {
@@ -100,13 +105,17 @@ export function mergeDrafts(base: StoredDraft[], mine: StoredDraft[], theirs: St
     remote.delete(draft.id)
     // Even an unchanged open editor must not be replaced underneath the
     // user's caret: subsequent typing would overwrite the incoming letter.
-    if (draft.id !== editor && sameDraft(draft, prior)) {
+    const unchangedLink = draft.imap?.state === prior?.imap?.state &&
+      draft.imap?.remoteId === prior?.imap?.remoteId && draft.imap?.scope === prior?.imap?.scope
+    // A successful APPEND changes only the pointer. A concurrent preference
+    // edit must not restore a queued upload or a UID that no longer exists.
+    if (unchangedLink && sameDraft(draft, prior) && (draft.id !== editor || sameDraft(draft, other))) {
       if (other) drafts.push(other)
     } else {
       drafts.push(draft)
       if (!sameDraft(prior, other) && !sameDraft(draft, other)) {
         conflict = true
-        if (other) drafts.push({ ...other, id: 'copy-' + localId() })
+        if (other) drafts.push(conflictCopy(other))
       }
     }
   }
@@ -116,7 +125,7 @@ export function mergeDrafts(base: StoredDraft[], mine: StoredDraft[], theirs: St
     else if (!sameDraft(prior, other)) {
       // The local user discarded or sent a draft while a different device
       // edited it. Keep that edit separate from the submitted message.
-      drafts.push({ ...other, id: 'copy-' + localId() })
+      drafts.push(conflictCopy(other))
       conflict = true
     }
   }

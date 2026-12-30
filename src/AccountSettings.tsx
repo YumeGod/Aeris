@@ -1,3 +1,4 @@
+import { t as tr, language, deviceText } from './i18n.ts'
 import { motion } from './motion'
 import { useDeparture, useDisclosure } from './transitions'
 import {
@@ -47,9 +48,9 @@ type Props = {
   confirm: (prompt: AccountConfirmation) => void
 }
 
-const dateTime = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
-function displayTime(value: number) { return dateTime.format(new Date(value)) }
-function describe(error: unknown) { return error instanceof Error ? error.message : '操作失败，请稍后重试。' }
+const dateTime = () => new Intl.DateTimeFormat(language(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+function displayTime(value: number) { return dateTime().format(new Date(value)) }
+function describe(error: unknown) { return error instanceof Error ? error.message : tr("操作失败，请稍后重试。") }
 
 async function exportAccount(account: Mailbox) {
   const { version, data } = await request<{ version: number; data: object | null }>(account, 'vault/read')
@@ -91,7 +92,7 @@ export function Row<T extends string>({ controls, name, icon: Glyph, label, deta
       <Glyph aria-hidden />{label}
       <span aria-live="polite"><bdi id={id + 'detail'}>{detail}</bdi><ChevronDown aria-hidden/></span>
     </button>
-    <div ref={disclosure} id={id} className="pref-password pref-advanced" inert={!open} aria-hidden={!open} onKeyDown={cancel}>
+    <div ref={disclosure} id={id} data-setting={name} className="pref-password pref-advanced" inert={!open} aria-hidden={!open} onKeyDown={cancel}>
       <div className="pref-advanced-inner">
         <div className="pref-password-content">{children}</div>
       </div>
@@ -117,15 +118,15 @@ function Verify({ factor, account, disabled, onSubmit, button, destructive, busy
   return <form className="pref-auth-form" onSubmit={submit} method="post" aria-label={button} onInput={onInput}>
     <input type="hidden" name="username" value={account.email} autoComplete="username"/>
     <div className="credential">
-      <label htmlFor={id}>{account.remote?.passwordMode ? '邮箱密码' : 'Aeris 密码'}</label>
+      <label htmlFor={id}>{account.remote?.passwordMode ? tr("邮箱密码") : tr("Aeris 密码")}</label>
       <input type={visible ? 'text' : 'password'} id={id} name="currentPassword" autoFocus={destructive}
         autoComplete="current-password" spellCheck={false} required maxLength={1024}
-        disabled={disabled} autoCapitalize="none" autoCorrect="off" placeholder="输入当前密码"/>
-      <PasswordEye label="当前密码" visible={visible} disabled={disabled} onToggle={() => setVisible(!visible)} />
+        disabled={disabled} autoCapitalize="none" autoCorrect="off" placeholder={tr("输入当前密码")}/>
+      <PasswordEye label={tr("当前密码")} visible={visible} disabled={disabled} onToggle={() => setVisible(!visible)} />
     </div>
     {factor && <FactorInput value={code} onChange={setCode} disabled={disabled}/>}
     <div className="aeris-panel-actions">
-      <button type="button" disabled={disabled} onClick={onCancel}>取消</button>
+      <button type="button" disabled={disabled} onClick={onCancel}>{tr("取消")}</button>
       <button type="submit" className={destructive ? 'panel-danger' : 'panel-primary'} disabled={disabled}>
         {busy && <LoaderCircle aria-hidden className="login-busy"/>}{button}
       </button>
@@ -152,14 +153,14 @@ function RecoveryKey({ value, onDone }: { value: string; onDone: () => void }) {
     }
   }
   return <>
-    <p>恢复密钥仅显示一次，请保存在安全的地方。有效期一年，使用或修改密码后失效。</p>
+    <p>{tr("恢复密钥仅显示一次，请保存在安全的地方。有效期一年，使用或修改密码后失效。")}</p>
     <code ref={shown} className="pref-recovery-key" dir="ltr" tabIndex={-1}>{value}</code>
-    {copied === 'manual' && <p role="alert">请手动复制上方密钥。</p>}
+    {copied === 'manual' && <p role="alert">{tr("请手动复制上方密钥。")}</p>}
     <div className="aeris-panel-actions">
       <button type="button" onClick={copy} aria-live="polite">
-        {copied === 'done' ? <><Check aria-hidden/>已复制</> : <><Copy aria-hidden/>复制密钥</>}
+        {copied === 'done' ? <><Check aria-hidden/>{tr("已复制")}</> : <><Copy aria-hidden/>{tr("复制密钥")}</>}
       </button>
-      <button type="button" className="panel-primary" onClick={onDone}>我已保存</button>
+      <button type="button" className="panel-primary" onClick={onDone}>{tr("我已保存")}</button>
     </div>
   </>
 }
@@ -178,30 +179,30 @@ function Devices({ access, disabled, loading, refresh, revoke }: {
         return <li key={device.id}>
           <DeviceIcon aria-hidden/>
           <div>
-            <bdi>{device.label}</bdi>
-            <small title={'登录于 ' + displayTime(device.createdAt)}>最近活动 {displayTime(device.lastActiveAt)}</small>
+            <bdi>{deviceText(device.label)}</bdi>
+            <small title={tr("登录于") + " " + displayTime(device.createdAt)}>{tr("最近活动")} {displayTime(device.lastActiveAt)}</small>
           </div>
-          {device.current ? <span>当前设备</span> : <div className="aeris-panel-actions">
-            <button type="button" disabled={disabled || loading} onClick={() => revoke(device)}
-              aria-label={'下线 ' + device.label + ' · ' + displayTime(device.createdAt)}>下线</button>
+          {device.current ? <span>{tr("当前设备")}</span> : <div className="aeris-panel-actions">
+            <button type="button" className="sign-out" disabled={disabled || loading} onClick={() => revoke(device)}
+              aria-label={tr("下线") + " " + deviceText(device.label) + ' · ' + displayTime(device.createdAt)}>{tr("下线")}</button>
           </div>}
         </li>
       })}
     </ul>}
     <div className="aeris-panel-actions">
       <button type="button" onClick={refresh} disabled={disabled || loading}>
-        <RefreshCw className={loading ? 'login-busy' : ''} aria-hidden/>{loading ? '正在刷新' : '刷新'}
+        <RefreshCw className={loading ? 'login-busy' : ''} aria-hidden/>{loading ? tr("正在刷新") : tr("刷新")}
       </button>
-      {others.length > 0 && <button type="button" onClick={() => revoke()} disabled={disabled || loading}>下线其他设备</button>}
+      {others.length > 0 && <button type="button" className="sign-out" onClick={() => revoke()} disabled={disabled || loading}>{tr("下线其他设备")}</button>}
     </div>
     {!!access?.history?.length && <div>
       <button type="button" className="pref-expand" aria-expanded={history} aria-controls={id}
-        onClick={() => setHistory(!history)}>最近登录记录<ChevronDown aria-hidden/></button>
+        onClick={() => setHistory(!history)}>{tr("最近登录记录")}<ChevronDown aria-hidden/></button>
       <div ref={logins} className="pref-advanced" id={id} inert={!history} aria-hidden={!history}>
         <div className="pref-advanced-inner">
           <ul className="pref-device-list pref-logins">
             {access.history.map((item, index) => <li key={index}>
-              <bdi>{item.label}</bdi><time dateTime={new Date(item.createdAt).toISOString()}>{displayTime(item.createdAt)}</time>
+              <bdi>{deviceText(item.label)}</bdi><time dateTime={new Date(item.createdAt).toISOString()}>{displayTime(item.createdAt)}</time>
             </li>)}
           </ul>
         </div>
@@ -242,7 +243,7 @@ export function AccountSettings({
   const wasRemoving = useRef(false)
   const usage = useMemo(() => vaultUsage(account), [account])
   const domain = !!account.remote?.passwordMode
-  const removal = domain ? '移除本站资料' : '解除绑定'
+  const removal = domain ? tr("移除本站资料") : tr("解除绑定")
 
   async function refresh() {
     const n = ++seq.current
@@ -329,11 +330,11 @@ export function AccountSettings({
     })
   }
   function revoke(device?: Device) {
-    const target = device ? device.label + ' · 登录于 ' + displayTime(device.createdAt) : '所有其他设备'
+    const target = device ? deviceText(device.label) + " " + tr("· 登录于") + " " + displayTime(device.createdAt) : tr("所有其他设备")
     confirm({
-      title: device ? '下线此设备？' : '下线其他设备？',
-      detail: <><bdi>{target}</bdi> 将退出 <bdi>{account.email}</bdi>。当前设备和其他邮箱不受影响。</>,
-      action: '确认下线',
+      title: device ? tr("下线此设备？") : tr("下线其他设备？"),
+      detail: <><bdi>{target}</bdi> {tr("将退出")} <bdi>{account.email}</bdi>{tr("。当前设备和其他邮箱不受影响。")}</>,
+      action: tr("确认下线"),
       run: () => void run('revoke', async () => {
         const result = await request<Access>(account, 'account/revoke', { device: device?.id ?? 'others' })
         setAccess(result)
@@ -344,27 +345,27 @@ export function AccountSettings({
     if (section !== 'recovery' || !access?.recovery || loading) return
     const create = () => void run('recover', async () => {
       const result = await request<{ key: string }>(account, 'account/recovery-key', { currentPassword })
-      if (!result.key) throw new Error('未收到恢复密钥，请重新生成。')
+      if (!result.key) throw new Error(tr("未收到恢复密钥，请重新生成。"))
       setAccess({ ...access, hasRecovery: true })
       setKey(result.key)
     })
     if (!access.hasRecovery) create()
     else confirm({
-      title: '更换恢复密钥？',
-      detail: '生成新密钥后，旧密钥将立即失效。请及时保存新密钥。',
-      action: '确认更换', run: create,
+      title: tr("更换恢复密钥？"),
+      detail: tr("生成新密钥后，旧密钥将立即失效。请及时保存新密钥。"),
+      action: tr("确认更换"), run: create,
     })
   }
   function remove(currentPassword: string, code?: string) {
     if (section !== 'data' || !removing) return
     confirm({
       title: removal + '？',
-      detail: <>将从所有设备退出 <bdi>{account.email}</bdi>，永久删除此账户在 Aeris 的草稿、附件、通讯录、标签、设置和登录资料。原邮箱和其中的邮件将保留。</>,
-      action: '确认移除',
+      detail: <>{tr("将从所有设备退出")} <bdi>{account.email}</bdi>{tr("，永久删除此账户在 Aeris 的草稿、附件、通讯录、标签、设置和登录资料。原邮箱和其中的邮件将保留。")}</>,
+      action: tr("确认移除"),
       run: () => void run('remove', async () => {
         await beforeChange()
         const result = await request<{ removed: true }>(account, 'account/remove', { currentPassword, code })
-        if (!result.removed) throw new Error('未能确认移除结果，请重新登录检查。')
+        if (!result.removed) throw new Error(tr("未能确认移除结果，请重新登录检查。"))
         onRemoved()
       }),
     })
@@ -375,31 +376,31 @@ export function AccountSettings({
   const size = usage.bytes < 1024 ** 2 ? Math.ceil(usage.bytes / 1024) + ' KiB' : (usage.bytes / 1024 ** 2).toFixed(1) + ' MiB'
   const quota = size + ' / ' + (usage.limit / 1024 ** 2) + ' MiB'
   const unread = access?.alerts.filter(row => !row.read).length
-  const recoveryState = !access ? loading ? '正在检查' : '待检查' :
-    access.recovery ? access.hasRecovery ? '已设置密钥' : '未设置密钥' : '联系管理员'
+  const recoveryState = !access ? loading ? tr("正在检查") : tr("待检查") :
+    access.recovery ? access.hasRecovery ? tr("已设置密钥") : tr("未设置密钥") : tr("联系管理员")
 
   return <>
-    <Row controls={controls} icon={UserRound} name="name" label="发件人名称" detail={notice === 'rename' ? '名称已保存' : account.name}>
+    <Row controls={controls} icon={UserRound} name="name" label={tr("发件人名称")} detail={notice === 'rename' ? tr("名称已保存") : account.name}>
       <form className="pref-auth-form" onSubmit={rename}>
-        <p>通过此账户发送邮件时，收件人会看到这个名称。</p>
+        <p>{tr("通过此账户发送邮件时，收件人会看到这个名称。")}</p>
         <div className="credential">
-          <label htmlFor={id}>显示名称</label>
-          <input type="text" id={id} name="name" dir="auto" maxLength={80} autoComplete="name" placeholder="输入发件人名称"
+          <label htmlFor={id}>{tr("显示名称")}</label>
+          <input type="text" id={id} name="name" dir="auto" maxLength={80} autoComplete="name" placeholder={tr("输入发件人名称")}
             required disabled={section !== 'name'} readOnly={disabled} value={name}
             onChange={e => { setName(e.target.value); setError('') }}/>
         </div>
         {section === 'name' && errorMessage}
         <div className="aeris-panel-actions">
-          <button type="button" disabled={disabled} onClick={close}>取消</button>
+          <button type="button" disabled={disabled} onClick={close}>{tr("取消")}</button>
           <button type="submit" className="panel-primary" disabled={disabled || !name.trim() || name.trim() === account.name}>
-            {pending === 'rename' && <LoaderCircle aria-hidden className="login-busy"/>}保存名称
+            {pending === 'rename' && <LoaderCircle aria-hidden className="login-busy"/>}{tr("保存名称")}
           </button>
         </div>
       </form>
     </Row>
     <div className="pref-rule" />
-    <Row controls={controls} icon={BellRing} name="alerts" label="安全提醒" detail={!access ? loadError ? '待检查' : '正在检查' :
-      unread ? <span className="security-badge">{unread} 条未读</span> : '暂无未读'}>
+    <Row controls={controls} icon={BellRing} name="alerts" label={tr("安全提醒")} detail={!access ? loadError ? tr("待检查") : tr("正在检查") :
+      unread ? <span className="security-badge">{unread} {tr("条未读")}</span> : tr("暂无未读")}>
       {status}
       {access && <div ref={revealAlert}>
         <SecurityFeed alerts={access.alerts} disabled={disabled || loading} seen={() => void run('alerts', async () => {
@@ -421,8 +422,8 @@ export function AccountSettings({
         setAccess(previous => previous && { ...previous, oauthVerified: false, hasRecovery: false })
         void refresh()
       }}/>
-    <Row controls={controls} icon={ShieldCheck} name="factor" label="双重验证" detail={!access ? loadError ? '待检查' : '正在检查' :
-      access.factor.enabled ? '已开启 · 剩余 ' + access.factor.remaining + ' 组备用码' : '未开启'}>
+    <Row controls={controls} icon={ShieldCheck} name="factor" label={tr("双重验证")} detail={!access ? loadError ? tr("待检查") : tr("正在检查") :
+      access.factor.enabled ? tr("已开启 · 剩余") + " " + access.factor.remaining + " " + tr("组备用码") : tr("未开启")}>
       {status}
       {showFactor && access && <FactorPanel key={instance.factor} status={access.factor} domain={domain} onClose={close}
         onBusy={value => onBusy(value || protecting.current)}
@@ -434,43 +435,43 @@ export function AccountSettings({
         }}/>}
     </Row>
     {!domain && account.remote && !account.remote.provider && runtime.providers.length > 0 &&
-      <Row controls={controls} icon={LogIn} name="migration" label="登录方式" detail="IMAP / SMTP">
+      <Row controls={controls} icon={LogIn} name="migration" label={tr("登录方式")} detail="IMAP / SMTP">
         {status}
         {showMigration && access && <Migration key={instance.migration} account={account} factor={access.factor.enabled}
           disabled={disabled} beforeChange={beforeChange} onBusy={onBusy} onRelogin={onRelogin} onCancel={close}/>}
       </Row>}
-    <Row controls={controls} icon={KeyRound} name="recovery" label="账户恢复" detail={recoveryState}>
+    <Row controls={controls} icon={KeyRound} name="recovery" label={tr("账户恢复")} detail={recoveryState}>
       {key ? <RecoveryKey value={key} onDone={() => { setKey(''); onBusy(false); close() }}/> :
         loadError ? <>
           {status}
-          <div className="aeris-panel-actions"><button type="button" onClick={refresh}>重试</button></div>
-        </> : !access ? <p>正在检查恢复方式…</p> :
-          !access.recovery ? <p>暂时无法自助找回密码，请联系邮箱管理员重设。</p> : <>
-            <p>忘记{domain ? '邮箱' : ' Aeris '}密码时，可用恢复密钥重设密码。密钥一年内可使用一次，修改密码后失效。</p>
+          <div className="aeris-panel-actions"><button type="button" onClick={refresh}>{tr("重试")}</button></div>
+        </> : !access ? <p>{tr("正在检查恢复方式…")}</p> :
+          !access.recovery ? <p>{tr("暂时无法自助找回密码，请联系邮箱管理员重设。")}</p> : <>
+            <p>{tr("忘记")}{domain ? tr("邮箱") : ' Aeris '}{tr("密码时，可用恢复密钥重设密码。密钥一年内可使用一次，修改密码后失效。")}</p>
             <Verify key={String(section === 'recovery')} account={account} disabled={disabled || loading || section !== 'recovery'}
               onSubmit={recover} onCancel={close} onInput={() => setError('')}
-              button={access.hasRecovery ? '更换恢复密钥' : '生成恢复密钥'} busy={pending === 'recover'}/>
+              button={access.hasRecovery ? tr("更换恢复密钥") : tr("生成恢复密钥")} busy={pending === 'recover'}/>
             {section === 'recovery' && errorMessage}
           </>}
     </Row>
-    <Row controls={controls} icon={Monitor} name="devices" label="登录设备" detail={notice === 'revoke' ? '已下线' : access && access.devices.length + ' 台'}>
+    <Row controls={controls} icon={Monitor} name="devices" label={tr("登录设备")} detail={notice === 'revoke' ? tr("已下线") : access && access.devices.length + " " + tr("台")}>
       {status}
       <Devices access={access} disabled={disabled} loading={loading} refresh={refresh} revoke={revoke}/>
       {section === 'devices' && errorMessage}
     </Row>
     <div className="pref-rule" />
     <Quota box={account} active={active} disabled={disabled}/>
-    <Row controls={controls} icon={Database} name="data" label="本站资料" detail={quota}>
-      <div className="pref-storage" role="meter" aria-label="本站资料用量" aria-valuenow={Math.min(usage.limit, usage.bytes)}
+    <Row controls={controls} icon={Database} name="data" label={tr("本站资料")} detail={quota}>
+      <div className="pref-storage" role="meter" aria-label={tr("本站资料用量")} aria-valuenow={Math.min(usage.limit, usage.bytes)}
         aria-valuemin={0} aria-valuemax={usage.limit} aria-valuetext={quota}>
         <span style={{ width: Math.min(100, 100 * usage.bytes / usage.limit) + '%' }}/>
       </div>
       {removing ? <>
-        <p>移除后将永久删除此账户的本站资料。原邮箱和其中的邮件会保留。请输入当前密码以继续。</p>
+        <p>{tr("移除后将永久删除此账户的本站资料。原邮箱和其中的邮件会保留。请输入当前密码以继续。")}</p>
         <Verify account={account} factor={access?.factor.enabled} disabled={disabled || !access} onSubmit={remove} onCancel={() => { setRemoving(false); setError('') }}
           onInput={() => setError('')} button={removal} destructive busy={pending === 'remove'}/>
       </> : <>
-        <p>导出的 JSON 包含本站保存的草稿、附件、通讯录、标签和个人设置，不含邮箱密码。文件未加密，请妥善保管。</p>
+        <p>{tr("导出的 JSON 包含本站保存的草稿、附件、通讯录、标签和个人设置，不含邮箱密码。文件未加密，请妥善保管。")}</p>
         <div className="aeris-panel-actions" aria-live="polite">
           <button type="button" ref={startRemoval} disabled={disabled} className="panel-danger" onClick={() => { setRemoving(true); setError('') }}>{removal}</button>
           <button type="button" disabled={disabled} className="panel-primary" onClick={() => void run('export', async () => {
@@ -478,7 +479,7 @@ export function AccountSettings({
             await exportAccount(account)
           })}>
             {pending === 'export' ? <LoaderCircle aria-hidden className="login-busy"/> : <Download aria-hidden/>}
-            {notice === 'export' ? '已开始下载' : '导出资料'}
+            {notice === 'export' ? tr("已开始下载") : tr("导出资料")}
           </button>
         </div>
       </>}

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import type { Message, Preferences } from './model'
 
 export const readerWithImages = '/mail-body.html?images=1'
@@ -67,7 +68,7 @@ export function mountBody(
       else {
         const fallback = doc.createElement('span')
         fallback.dataset.alt = ''
-        fallback.textContent = failed ? img.alt + '（图片未载入）' : img.alt
+        fallback.textContent = failed ? img.alt + tr("（图片未载入）") : img.alt
         img.replaceWith(fallback)
       }
     }

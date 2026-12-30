@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { ArrowRight, ChevronLeft, LoaderCircle } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
@@ -6,7 +7,7 @@ export function StepHeader({ title, back, busy, previous, children }: {
 }) {
   return <header className="flow-heading">
     <button type="button" className="flow-back liquid-control" data-track="back" disabled={busy}
-      aria-label={previous ? '上一步' : '返回登录'} onClick={back}>
+      aria-label={previous ? tr("上一步") : tr("返回登录")} onClick={back}>
       <ChevronLeft aria-hidden size={20}/>
     </button>
     <h2 tabIndex={-1}>{title}</h2>
@@ -16,7 +17,7 @@ export function StepHeader({ title, back, busy, previous, children }: {
 
 export function StepAction({ busy, children }: { busy: boolean; children: ReactNode }) {
   return <button className="flow-submit liquid-control primary" data-track="submit" type="submit" disabled={busy} aria-busy={busy} aria-live="polite">
-    {busy ? <><LoaderCircle size={17} className="login-busy" aria-hidden/>正在连接…</>
+    {busy ? <><LoaderCircle size={17} className="login-busy" aria-hidden/>{tr("正在连接…")}</>
       : <>{children}<ArrowRight size={17} aria-hidden/></>}
   </button>
 }
@@ -38,7 +39,7 @@ export function StepFeedback({ message, inline, repair }: {
         {message || last.message}
       </p>
       {(message ? canRepair : last.canRepair) &&
-        <button type="button" className="login-cancel" onClick={repair}>更新邮箱连接</button>}
+        <button type="button" className="login-cancel" onClick={repair}>{tr("更新邮箱连接")}</button>}
     </div>
   </div>
 }

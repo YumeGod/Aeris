@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import type { Mailbox } from './model.ts'
 
 export const divider = /[,，;；]/
@@ -14,12 +15,12 @@ export function recipientError(to: string) {
       found = true
       if (!emailAddress.test(address)) {
         const start = offset + part.indexOf(address)
-        return { message: '请检查邮箱地址，多个收件人用逗号隔开。', start, end: start + address.length }
+        return { message: tr("请检查邮箱地址，多个收件人用逗号隔开。"), start, end: start + address.length }
       }
     }
     offset += part.length + 1
   }
-  if (!found) return { message: '请填写收件人邮箱。', start: 0, end: to.length }
+  if (!found) return { message: tr("请填写收件人邮箱。"), start: 0, end: to.length }
 }
 
 export interface Contact {

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, LockKeyhole, X } from 'lucide-react'
 import { PasswordEye } from './PasswordEye'
@@ -65,7 +66,7 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
   const domain = domainOf(email)
   const known = runtime.login?.presets[domain]
   const servers = manual ?? saved ?? known ?? { imapHost: '', smtpHost: '', smtpPort: 465 }
-  const title = step === 2 ? editing ? '确认修改' : '设置 Aeris 密码' : editing ? '修改邮箱连接' : '添加已有邮箱'
+  const title = step === 2 ? editing ? tr("确认修改") : tr("设置 Aeris 密码") : editing ? tr("修改邮箱连接") : tr("添加已有邮箱")
   useLayoutEffect(() => {
     if (!changeStep && step === 2) loginSecret.current?.focus({ preventScroll: true })
     panel.current?.querySelector('.connect-body')?.scrollTo(0, 0)
@@ -115,20 +116,20 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
       !saved &&
       (!emailAddress.test(address) || event.currentTarget.querySelector(':invalid[type=email]'))
     ) {
-      return setProblem({ field: 'email', message: '请填写完整的邮箱地址。' })
+      return setProblem({ field: 'email', message: tr("请填写完整的邮箱地址。") })
     }
-    if (runtime.login?.domain === domain) return setProblem({ field: 'email', message: '这个域名请直接使用邮箱账号密码登录。' })
-    if (runtime.domains && !runtime.domains.includes(domain)) return setProblem({ field: 'email', message: '当前支持 ' + runtime.domains.join('、') })
+    if (runtime.login?.domain === domain) return setProblem({ field: 'email', message: tr("这个域名请直接使用邮箱账号密码登录。") })
+    if (runtime.domains && !runtime.domains.includes(domain)) return setProblem({ field: 'email', message: tr("当前支持") + " " + runtime.domains.join('、') })
     if (!password.trim())
-      return setProblem({ field: 'password', message: '请输入邮箱授权码或应用专用密码。' })
+      return setProblem({ field: 'password', message: tr("请输入邮箱授权码或应用专用密码。") })
     if (!publicHost(imapHost))
-      return setProblem({ field: 'imapHost', message: '请填写 IMAP 公网域名，不含协议或端口。' })
+      return setProblem({ field: 'imapHost', message: tr("请填写 IMAP 公网域名，不含协议或端口。") })
     if (!publicHost(smtpHost))
-      return setProblem({ field: 'smtpHost', message: '请填写 SMTP 公网域名，不含协议或端口。' })
+      return setProblem({ field: 'smtpHost', message: tr("请填写 SMTP 公网域名，不含协议或端口。") })
     if (!editing && !(known?.imapHost === imapHost && known.smtpHost === smtpHost && known.smtpPort === servers.smtpPort)) {
       const related = (host: string) => host === domain || host.endsWith('.' + domain)
       if (!related(imapHost) || !related(smtpHost))
-        return setProblem({ message: '首次绑定请使用邮箱同域的服务器。跨域托管请让管理员添加服务商预设。' })
+        return setProblem({ message: tr("首次绑定请使用邮箱同域的服务器。跨域托管请让管理员添加服务商预设。") })
     }
     setShow(false)
     if (step === 1) {
@@ -137,11 +138,11 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
     }
     const loginPassword = loginSecret.current!.value
     if (!loginPassword || (!editing && Array.from(loginPassword).length < 12))
-      return setProblem({ message: editing ? '请填写当前 Aeris 登录密码。' : '请设置至少 12 个字符的密码。' })
+      return setProblem({ message: editing ? tr("请填写当前 Aeris 登录密码。") : tr("请设置至少 12 个字符的密码。") })
     if (!editing && loginPassword !== confirmation.current!.value)
-      return setProblem({ message: '两次输入的密码不一致。' })
+      return setProblem({ message: tr("两次输入的密码不一致。") })
     if (loginPassword === password)
-      return setProblem({ message: 'Aeris 登录密码须与邮箱授权码不同。' })
+      return setProblem({ message: tr("Aeris 登录密码须与邮箱授权码不同。") })
     setBusy(true)
     setProblem(undefined)
     try {
@@ -168,7 +169,7 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
         message:
           error instanceof Error && error.message && !error.message.includes(password)
             ? error.message
-            : '暂时无法连接，请检查邮箱授权码和服务器设置。',
+            : tr("暂时无法连接，请检查邮箱授权码和服务器设置。"),
       })
       setBusy(false)
     }
@@ -206,14 +207,14 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
               </p>
             )}
           </div>
-          <Icon label="关闭连接窗口" icon={X} onClick={close} disabled={busy} />
+          <Icon label={tr("关闭连接窗口")} icon={X} onClick={close} disabled={busy} />
         </header>}
         <div className="connect-body">
           <div className="connect-fields" hidden={step !== 1}>
           {!editing && (
             <div className="connect-identity">
               <div>
-                <label htmlFor="connect-email">邮箱地址</label>
+                <label htmlFor="connect-email">{tr("邮箱地址")}</label>
                 <input
                   id="connect-email" data-track="first"
                   type="email"
@@ -241,11 +242,11 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
                 {error('email')}
               </div>
               <label>
-                显示名称
+                {tr("显示名称")}
                 <input
                   autoComplete="off"
                   dir="auto"
-                  placeholder="选填，默认邮箱前缀"
+                  placeholder={tr("选填，默认邮箱前缀")}
                   maxLength={80}
                   value={name}
                   readOnly={busy}
@@ -255,7 +256,7 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
             </div>
           )}
           <div>
-            <label htmlFor="connect-password">授权码或应用专用密码</label>
+            <label htmlFor="connect-password">{tr("授权码或应用专用密码")}</label>
             <div className="connect-password">
               <input
                 id="connect-password" data-track={editing ? 'first' : 'second'}
@@ -267,25 +268,25 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
                 spellCheck={false}
                 required
                 readOnly={busy}
-                placeholder={editing ? '重新输入授权码以验证新连接' : '请输入邮箱授权码'}
+                placeholder={editing ? tr("重新输入授权码以验证新连接") : tr("请输入邮箱授权码")}
                 maxLength={1024}
                 aria-describedby="connect-help"
                 {...errorProps('password')}
               />
-              <PasswordEye label="授权码" visible={show} disabled={busy} tip onToggle={() => setShow(!show)} />
+              <PasswordEye label={tr("授权码")} visible={show} disabled={busy} tip onToggle={() => setShow(!show)} />
             </div>
             {error('password')}
             <p id="connect-help">
-              {preview ? '本地模拟 · 只需填写测试授权码，请勿输入真实凭据。' : oauth
-                ? '请返回并点击 Microsoft 图标登录。'
-                : '请在邮箱设置中开启 IMAP 和 SMTP，使用服务商提供的授权码。'}
+              {preview ? tr("本地模拟 · 只需填写测试授权码，请勿输入真实凭据。") : oauth
+                ? tr("请返回并点击 Microsoft 图标登录。")
+                : tr("请在邮箱设置中开启 IMAP 和 SMTP，使用服务商提供的授权码。")}
             </p>
           </div>
-          <section className="connect-servers" aria-label="邮件服务器">
+          <section className="connect-servers" aria-label={tr("邮件服务器")}>
             {!saved && (
               <div className="connect-server-head">
-                <h3>邮件服务器</h3>
-                <span>{manual ? '手动设置' : known ? '已自动识别' : allowCustom ? '请填写公网域名' : runtime.domains?.join('、')}</span>
+                <h3>{tr("邮件服务器")}</h3>
+                <span>{manual ? tr("手动设置") : known ? tr("已自动识别") : allowCustom ? tr("请填写公网域名") : runtime.domains?.join('、')}</span>
               </div>
             )}
             {(['imapHost', 'smtpHost'] as const).map((key) => {
@@ -296,7 +297,7 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
                   <div className="connect-server">
                     <label htmlFor={'connect-' + key}>{label}</label>
                     {!allowCustom ? (
-                      <bdi>{servers[key] || '按邮箱域名自动识别'}</bdi>
+                      <bdi>{servers[key] || tr("按邮箱域名自动识别")}</bdi>
                     ) : (
                       <input
                         id={'connect-' + key}
@@ -309,7 +310,7 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
                         autoComplete="off"
                         spellCheck={false}
                         readOnly={busy}
-                        aria-label={label + ' 服务器'}
+                        aria-label={label + " " + tr("服务器")}
                         value={servers[key]}
                         placeholder={label.toLowerCase() + '.example.com'}
                         {...errorProps(key)}
@@ -322,7 +323,7 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
                       </span>
                     ) : (
                       <div className="connect-port">
-                        <GlassSelect label="SMTP 端口" options={smtpPorts} value={servers.smtpPort}
+                        <GlassSelect label={tr("SMTP 端口")} options={smtpPorts} value={servers.smtpPort}
                           disabled={busy || step !== 1} onChange={smtpPort => {
                             if (smtpPort === servers.smtpPort) return
                             setProblem(undefined)
@@ -338,35 +339,35 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
           </section>
           </div>
           {step === 2 && <div className="connect-fields connect-second">
-            <p>{editing ? '确认你的身份后，Aeris 将验证新的收发连接。验证失败会保留原设置。' : <>以后可用 <bdi>{email}</bdi> 和此密码登录，无需再次填写收发服务器。</>}</p>
-            <label>{editing ? '当前 Aeris 密码' : 'Aeris 登录密码'}
+            <p>{editing ? tr("确认你的身份后，Aeris 将验证新的收发连接。验证失败会保留原设置。") : <>{tr("以后可用")} <bdi>{email}</bdi> {tr("和此密码登录，无需再次填写收发服务器。")}</>}</p>
+            <label>{editing ? tr("当前 Aeris 密码") : tr("Aeris 登录密码")}
               <input type="password" defaultValue={preview?.password} ref={loginSecret} data-track="first" autoComplete={editing ? 'current-password' : 'new-password'}
-                placeholder={editing ? '请输入你的登录密码' : '至少 12 个字符'} maxLength={256} readOnly={busy}/>
+                placeholder={editing ? tr("请输入你的登录密码") : tr("至少 12 个字符")} maxLength={256} readOnly={busy}/>
             </label>
-            {!editing && <label>确认密码<input type="password" defaultValue={preview?.password} ref={confirmation} data-track="second" autoComplete="new-password"
-              placeholder="再次输入登录密码" maxLength={256} readOnly={busy}/></label>}
+            {!editing && <label>{tr("确认密码")}<input type="password" defaultValue={preview?.password} ref={confirmation} data-track="second" autoComplete="new-password"
+              placeholder={tr("再次输入登录密码")} maxLength={256} readOnly={busy}/></label>}
           </div>}
           <div>
             <p className="connect-policy" id="connect-policy">
               <LockKeyhole size={15} aria-hidden />
-              {preview ? '模拟连接仅在本次预览有效，请勿使用真实密码。' : '邮箱授权码和服务器设置会加密保存，用于以后自动连接。'}
+              {preview ? tr("模拟连接仅在本次预览有效，请勿使用真实密码。") : tr("邮箱授权码和服务器设置会加密保存，用于以后自动连接。")}
             </p>
             {error()}
           </div>
         </div>
         {changeStep
-          ? <StepAction busy={busy}>{step === 1 ? '下一步' : editing ? '验证并保存' : '绑定并登录'}</StepAction>
+          ? <StepAction busy={busy}>{step === 1 ? tr("下一步") : editing ? tr("验证并保存") : tr("绑定并登录")}</StepAction>
           : <footer className="aeris-panel-actions">
           <button type="button" disabled={busy} onClick={back}>
-            {step === 1 ? '取消' : '上一步'}
+            {step === 1 ? tr("取消") : tr("上一步")}
           </button>
           <button type="submit" className="panel-primary" aria-live="polite" disabled={busy}>
             {busy ? (
               <>
                 <LoaderCircle size={16} aria-hidden />
-                正在连接…
+                {tr("正在连接…")}
               </>
-            ) : step === 1 ? '下一步' : editing ? '验证并保存' : '绑定并登录'}
+            ) : step === 1 ? tr("下一步") : editing ? tr("验证并保存") : tr("绑定并登录")}
           </button>
         </footer>}
       </form>
@@ -376,7 +377,7 @@ export function Connect({ account, repairEmail, onConnect, onVerified, onClose, 
     <dialog
       ref={panel}
       className="aeris-panel liquid-surface aeris-connect"
-      aria-label={factor ? '双重验证' : undefined}
+      aria-label={factor ? tr("双重验证") : undefined}
       aria-labelledby={factor ? undefined : 'connect-title'}
       aria-describedby={factor ? undefined : 'connect-policy'}
       onCancel={(event) => {

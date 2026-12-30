@@ -5,6 +5,8 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
+    "presetup": "npm run build",
+    "setup": "node server/setup.mjs",
     "config:check": "node server/check-config.mjs",
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",

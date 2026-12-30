@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
   Bold, CaseSensitive, ChevronUp, Image as ImageIcon, Italic, Link2, List, ListOrdered,
@@ -12,13 +13,13 @@ import {
 } from './richText'
 import { useDisclosure } from './transitions'
 
-const marks = [
-  ['bold', '加粗', Bold],
-  ['italic', '斜体', Italic],
-  ['underline', '下划线', Underline],
-  ['strikeThrough', '删除线', Strikethrough],
-  ['insertUnorderedList', '项目列表', List],
-  ['insertOrderedList', '编号列表', ListOrdered],
+const getMarks = () => [
+  ['bold', tr("加粗"), Bold],
+  ['italic', tr("斜体"), Italic],
+  ['underline', tr("下划线"), Underline],
+  ['strikeThrough', tr("删除线"), Strikethrough],
+  ['insertUnorderedList', tr("项目列表"), List],
+  ['insertOrderedList', tr("编号列表"), ListOrdered],
 ] as const
 
 function selected(root: HTMLElement | null) {
@@ -42,7 +43,7 @@ function FormatMarks({ editor, run }: {
   useEffect(() => {
     const update = () => {
       if (!selected(editor.current)) return
-      setActive(marks.reduce((mask, [cmd], i) => document.queryCommandState(cmd) ? mask | (1 << i) : mask, 0))
+      setActive(getMarks().reduce((mask, [cmd], i) => document.queryCommandState(cmd) ? mask | (1 << i) : mask, 0))
     }
     update()
     document.addEventListener('selectionchange', update)
@@ -52,7 +53,7 @@ function FormatMarks({ editor, run }: {
       document.removeEventListener('input', update)
     }
   }, [editor])
-  return marks.map(([cmd, label, Icon], i) => (
+  return getMarks().map(([cmd, label, Icon], i) => (
     <button type="button" key={cmd} className="liquid-control" aria-label={label}
       data-tip={label} aria-pressed={!!(active & (1 << i))}
       onClick={() => { run(cmd); setActive(mask => document.queryCommandState(cmd) ? mask | (1 << i) : mask & ~(1 << i)) }}>
@@ -68,7 +69,7 @@ function LinkDialog({ initial, finish }: {
   const [value, setValue] = useState(initial)
   const [checked, setChecked] = useState(false)
   const valid = linkAddress(value)
-  const title = initial ? '编辑链接' : '插入链接'
+  const title = initial ? tr("编辑链接") : tr("插入链接")
   function accept(dialog: HTMLDialogElement | null) {
     if (!valid) return setChecked(true)
     dismissDialog(dialog, () => finish(valid))
@@ -82,22 +83,22 @@ function LinkDialog({ initial, finish }: {
       }}>
       <h2 className="am-confirm-heading"><Link2 aria-hidden />{title}</h2>
       <label className="label-field am-url">
-        <input aria-label="链接地址" type="url" inputMode="url" placeholder="https://" autoComplete="off"
+        <input aria-label={tr("链接地址")} type="url" inputMode="url" placeholder="https://" autoComplete="off"
           autoCapitalize="off" spellCheck={false} maxLength={2048} enterKeyHint="done"
           value={value} aria-invalid={checked && !valid}
           onChange={e => setValue(e.target.value)} />
       </label>
       <p role="status" className="am-url-help" data-error={checked && !valid}>
-        {checked && !valid ? '请输入完整的 http 或 https 网址。' : '仅支持 http 或 https 网址。'}
+        {checked && !valid ? tr("请输入完整的 http 或 https 网址。") : tr("仅支持 http 或 https 网址。")}
       </p>
       <div className="am-confirm-choices">
-        {initial && <button type="button" aria-label="移除链接" data-tip="移除链接"
+        {initial && <button type="button" aria-label={tr("移除链接")} data-tip={tr("移除链接")}
           onClick={e => dismissDialog(e.currentTarget.closest('dialog'), () => finish(null))}>
           <Unlink aria-hidden />
         </button>}
-        <button type="button" onClick={e => dismissDialog(e.currentTarget.closest('dialog'), () => finish())}>取消</button>
+        <button type="button" onClick={e => dismissDialog(e.currentTarget.closest('dialog'), () => finish())}>{tr("取消")}</button>
         <button type="button" className="panel-primary" onClick={e => accept(e.currentTarget.closest('dialog'))}>
-          {initial ? '更新' : '插入'}
+          {initial ? tr("更新") : tr("插入")}
         </button>
       </div>
     </MailDialog>
@@ -306,9 +307,9 @@ export function useRichLetter(
         end.collapse(false)
         restore(end)
       }}>
-        <div ref={body} className="am-body" role="textbox" aria-label="正文" aria-multiline="true"
+        <div ref={body} className="am-body" role="textbox" aria-label={tr("正文")} aria-multiline="true"
           aria-readonly={busy} contentEditable={!busy} spellCheck
-          aria-placeholder="写下正文…" data-empty={!draft.body}
+          aria-placeholder={tr("写下正文…")} data-empty={!draft.body}
           onInput={() => { if (!running.current && !busy) save() }}
           onKeyDown={e => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.nativeEvent.isComposing) {
@@ -335,21 +336,21 @@ export function useRichLetter(
     ),
     insertTools: (
       <>
-        <button type="button" className="ico liquid-control" disabled={busy} aria-label="插入图片" data-tip="插入图片"
+        <button type="button" className="ico liquid-control" disabled={busy} aria-label={tr("插入图片")} data-tip={tr("插入图片")}
           onMouseDown={e => e.preventDefault()} onClick={() => picker.current?.click()}><ImageIcon aria-hidden /></button>
-        <input type="file" aria-label="选择正文图片" hidden ref={picker} disabled={busy}
+        <input type="file" aria-label={tr("选择正文图片")} hidden ref={picker} disabled={busy}
           accept="image/png,image/jpeg,image/gif,image/webp" onChange={e => {
             if (e.target.files?.length) addPicture(e.target.files)
             e.target.value = ''
           }} />
-        <button type="button" className="ico liquid-control" disabled={busy} aria-label="插入链接" data-tip="插入链接"
+        <button type="button" className="ico liquid-control" disabled={busy} aria-label={tr("插入链接")} data-tip={tr("插入链接")}
           aria-keyshortcuts="Meta+K Control+K" aria-haspopup="dialog"
           onMouseDown={e => e.preventDefault()} onClick={chooseLink}><Link2 aria-hidden /></button>
       </>
     ),
     toggle: (
       <button type="button" className="ico am-format-toggle liquid-control" disabled={busy}
-        aria-label="文字格式" data-tip="文字格式" aria-controls={toolbarId} aria-expanded={open}
+        aria-label={tr("文字格式")} data-tip={tr("文字格式")} aria-controls={toolbarId} aria-expanded={open}
         onMouseDown={e => e.preventDefault()} onClick={() => setOpen(!open)}>
         <CaseSensitive aria-hidden /><ChevronUp aria-hidden />
       </button>
@@ -358,12 +359,12 @@ export function useRichLetter(
       <div className="am-format-drawer" ref={drawer} data-open={open} inert={!open || busy}
         id={toolbarId} aria-hidden={!open}>
         <div>
-          <div className="am-format" role="group" aria-label="正文格式" onMouseDown={e => e.preventDefault()}>
+          <div className="am-format" role="group" aria-label={tr("正文格式")} onMouseDown={e => e.preventDefault()}>
             <FormatMarks editor={body} run={run} />
-            <button type="button" className="liquid-control" aria-label="清除格式" data-tip="清除格式"
+            <button type="button" className="liquid-control" aria-label={tr("清除格式")} data-tip={tr("清除格式")}
               onClick={() => run('removeFormat')}><RemoveFormatting aria-hidden /></button>
             {signature?.trim() && <button type="button" className="liquid-control" disabled={!!signed}
-              aria-label="插入签名" data-tip={signed ? '已包含签名' : '插入签名'}
+              aria-label={tr("插入签名")} data-tip={signed ? tr("已包含签名") : tr("插入签名")}
               onClick={insertSignature}>
               <Signature aria-hidden />
             </button>}

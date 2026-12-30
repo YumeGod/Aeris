@@ -4,6 +4,7 @@ import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
 import { simpleParser } from 'mailparser'
 import { connectMailbox } from '../server/mail.mjs'
+import { historyUids } from '../server/history.mjs'
 import { describeParts, maxBytes, preview, readMime } from '../server/mime.mjs'
 
 const config = {
@@ -423,7 +424,10 @@ test('a broken idle connection reconnects for sync, an ambiguous MOVE is never r
   const mail = await state.open()
   const broken = async () => { throw Object.assign(new Error('disconnected'), { code: 'ECONNRESET' }) }
   state.connections[0].list = broken
-  assert.deepEqual(await mail.sync(1), { messages: [], hasMore: false })
+  assert.deepEqual(await mail.sync(1), {
+    messages: [], hasMore: false, history: {},
+    generations: { inbox: '23', sent: '23' }, unreadCounts: { inbox: 0, sent: 0 },
+  })
   assert.equal(state.connections.length, 2)
   state.connections[1].messageMove = broken
   await assert.rejects(mail.mutate(id, { folder: 'sent' }), { code: 'UNAVAILABLE' })
@@ -484,4 +488,184 @@ test('空收件箱可建立提醒基线，后续 STATUS 不下载邮件、切换
   state.connections[0].mailboxOpen = () => assert.fail('unexpected SELECT')
   assert.deepEqual(await mail.inboxStatus(), { inboxCursor: '23:9' })
   assert.deepEqual(state.flags, [])
+})
+
+const metadata = (uid, unread = true) => ({
+  uid, flags: new Set(unread ? [] : ['\\Seen']),
+  envelope: { date: new Date(uid * 1000), subject: String(uid) },
+})
+
+test('按 UID 连续翻页至第 500 封以外，插入新信、移除游标信件不会重读历史或漏信', async t => {
+  const state = fixture(t)
+  const uids = Array.from({ length: 553 }, (_, i) => 2 * i + 1)
+  const fetched = []
+  let validity = 23n
+  state.imap.mailboxOpen = async path => {
+    state.opened.push(path)
+    return path === 'INBOX' ? { exists: uids.length, uidValidity: validity, uidNext: uids.at(-1) + 1, unseen: 3 }
+      : { exists: 0, uidValidity: 31n }
+  }
+  state.imap.fetchAll = async (ids, query, opts) => {
+    assert.ok(!query.source && !query.bodyParts)
+    if (typeof ids === 'string') {
+      const [first, last] = ids.split(':').map(Number)
+      ids = uids.slice(first - 1, last)
+    } else assert.ok(opts.uid)
+    fetched.push(ids.length)
+    return ids.map(uid => metadata(uid, uid <= 101))
+  }
+  state.imap.search = async (query, options) => {
+    assert.ok(options.uid && options.strict)
+    assert.equal(query.deleted, false)
+    const [min, max] = query.uid.split(':').map(Number)
+    return uids.filter(uid => uid >= min && uid <= max)
+  }
+  state.imap.status = async path => {
+    assert.equal(path, 'INBOX')
+    return { uidValidity: validity, unseen: 51 }
+  }
+  const mail = await state.open()
+  let page = await mail.sync(50)
+  assert.deepEqual(page.history, { inbox: 'inbox:23:1007' })
+  assert.equal(page.unreadCounts.inbox, 51)
+  assert.equal(page.inboxCursor, '23:1106')
+  const seen = page.messages.map(m => Number(m.subject))
+  const expected = [...uids].reverse()
+  uids.splice(-50, 1)
+  uids.push(1109, 1111)
+  while (page.hasMore && seen.length < 600) {
+    page = await mail.sync(50, undefined, page.history)
+    assert.equal(page.inboxCursor, undefined)
+    assert.equal(page.unreadCounts.inbox, 51)
+    seen.push(...page.messages.map(m => Number(m.subject)))
+  }
+  assert.deepEqual(page.history, {})
+  assert.deepEqual(seen, expected)
+  assert.equal(state.opened.filter(path => path !== 'INBOX').length, 1)
+  assert.deepEqual(fetched, [...Array(11).fill(50), 3])
+  const fresh = await mail.sync(50)
+  assert.equal(fetched.at(-1), 50)
+  assert.equal(fresh.messages[0].id, 'inbox:23:1111')
+  validity = 24n
+  uids.length = 0
+  await assert.rejects(mail.sync(50, undefined, fresh.history), { code: 'HISTORY_STALE', status: 409 })
+  await assert.rejects(mail.sync(50, undefined, { archive: 'archive:23:2' }), { code: 'HISTORY_STALE' })
+})
+
+test('密集 UID 只查近期，稀疏大目录中游标被删除后仍以有界序号块读取', async () => {
+  const dense = {
+    async search(query) {
+      assert.equal(query.uid, '19872:19999')
+      return Array.from({ length: 128 }, (_, i) => 19872 + i)
+    },
+  }
+  const page = await historyUids(dense, 20000, 50, 20000)
+  assert.equal(page.hasMore, true)
+  assert.deepEqual(page.uids, Array.from({ length: 50 }, (_, i) => 19999 - i))
+
+  const uidAt = seq => (seq < 15500 ? seq : seq + 1) * 10000
+  let probes = 0
+  const sparse = {
+    async fetchOne(id, fields, options) {
+      probes++
+      assert.deepEqual(fields, { uid: true })
+      if (options?.uid) return false
+      return { uid: uidAt(id) }
+    },
+    async search(query) {
+      if (!query.seq) return []
+      const [low, high] = query.seq.split(':').map(Number)
+      assert.equal(high, 15499)
+      assert.ok(high - low < 8192)
+      return Array.from({ length: high - low + 1 }, (_, i) => uidAt(low + i))
+    },
+  }
+  const older = await historyUids(sparse, 20000, 3, 155000000)
+  assert.deepEqual(older, { uids: [154990000, 154980000, 154970000], hasMore: true })
+  assert.ok(probes > 1 && probes <= 17)
+})
+
+test('已删除的首屏、已清空的历史页、缺失未读总数与不完整的 SEARCH 响应', async t => {
+  const state = fixture(t)
+  state.imap.list = async () => []
+  state.imap.mailboxOpen = async () => ({ exists: 8, uidValidity: 3n, unseen: 1 })
+  state.imap.status = async () => { throw new Error('STATUS unsupported') }
+  state.imap.fetchAll = async ids => typeof ids === 'string'
+    ? [{ ...metadata(8), flags: new Set(['\\Deleted']) }]
+    : ids.map(uid => metadata(uid))
+  state.imap.search = async () => [4, 1, 3, 3]
+  const mail = await state.open()
+  const first = await mail.sync(2)
+  assert.deepEqual(first.messages.map(m => m.id), ['inbox:3:4', 'inbox:3:3'])
+  assert.deepEqual(first.unreadCounts, {})
+  assert.deepEqual(first.history, { inbox: 'inbox:3:3' })
+  state.connections[0].search = async (_, options) => { options.onMessageLimit(); return [1] }
+  await assert.rejects(mail.sync(2, undefined, first.history), { code: 'HISTORY' })
+  state.connections[0].search = async () => []
+  const empty = await mail.sync(2, undefined, first.history)
+  assert.equal(empty.hasMore, false)
+  assert.deepEqual(empty.messages, [])
+  assert.deepEqual(empty.history, {})
+})
+
+test('LIST-STATUS 一次取得未加载目录的完整未读数，数字缺失或代次过期时不猜测', async t => {
+  const state = fixture(t)
+  const calls = []
+  state.imap.list = async options => {
+    calls.push(options)
+    return ['INBOX', ...Array.from({ length: 16 }, (_, i) => '目录' + i)].map((path, i) => ({
+      path, flags: new Set(), status: { unseen: 48 + i, messages: 100, uidValidity: i === 2 ? 12n : 6n },
+    }))
+  }
+  state.imap.status = async path => ({ uidValidity: 99n, unseen: 42 })
+  state.imap.mailboxOpen = async path => {
+    state.opened.push(path)
+    return { exists: 100, uidValidity: 6n, unseen: 2 }
+  }
+  state.imap.fetchAll = async () => [metadata(100, false)]
+  const mail = await state.open()
+  state.connections[0].capabilities.set('LIST-STATUS', true)
+  const page = await mail.sync(1)
+  assert.deepEqual(calls, [{ statusQuery: { unseen: true, uidValidity: true, messages: true } }])
+  assert.equal(page.unreadCounts.inbox, 48)
+  assert.equal(page.unreadCounts[page.folders[1].id], undefined)
+  assert.equal(page.unreadCounts[page.folders.at(-1).id], 64)
+  assert.equal(page.generations[page.folders.at(-1).id], '6')
+  assert.equal(page.skippedFolders.length, 8)
+  assert.equal(state.opened.length, 9)
+})
+
+test('Gmail All Mail 仅显示归档邮件，翻页、未读总数与历史搜索使用相同筛选范围', async t => {
+  const state = fixture(t)
+  const searches = []
+  state.imap.mailboxOpen = async path => ({ exists: path === '所有邮件' ? 2000 : 0, uidValidity: 41n })
+  state.imap.search = async (criteria, options) => {
+    searches.push({ criteria, options })
+    if (criteria.seen === false) return { count: 7 }
+    if (criteria.text) return [23]
+    if (criteria.uid) return [23, 17]
+    return [90, 402, 23, 17]
+  }
+  state.imap.fetchAll = async ids => {
+    assert.ok(Array.isArray(ids))
+    return ids.map(uid => metadata(uid))
+  }
+  const mail = await state.open()
+  state.connections[0].capabilities.set('X-GM-EXT-1', true)
+  const first = await mail.sync(2)
+  assert.deepEqual(first.messages.map(m => m.id), ['archive:41:402', 'archive:41:90'])
+  assert.equal(first.unreadCounts.archive, 7)
+  assert.deepEqual(first.history, { archive: 'archive:41:90' })
+  const last = await mail.sync(2, undefined, first.history)
+  assert.deepEqual(last.messages.map(m => m.id), ['archive:41:23', 'archive:41:17'])
+  assert.equal(last.hasMore, false)
+  const found = await mail.search('周刊', false, undefined, undefined, 'archive')
+  assert.equal(found.messages[0].id, 'archive:41:23')
+  assert.equal(searches.length, 5)
+  assert.equal(searches.at(-1).criteria.text, '周刊')
+  for (const { criteria, options } of searches) {
+    assert.equal(criteria.deleted, false)
+    assert.equal(criteria.gmailraw, '-in:inbox -in:sent -in:drafts -in:spam -in:trash')
+    if (criteria.seen === false) assert.deepEqual(options.returnOptions, ['COUNT'])
+  }
 })

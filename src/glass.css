@@ -1,7 +1,5 @@
 #root {
   container-type: inline-size;
-  font-family: -apple-system, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  -webkit-font-smoothing: antialiased;
 }
 * {
   box-sizing: border-box;
@@ -17,6 +15,7 @@
   --hover: #fff5;
   --accent: #246aff;
   --focus: #1c58cd;
+  --session-end: #a32740;
   --paper: #f5faffed;
   --border: #ffffffb8;
   --spring: cubic-bezier(0.21, 0.8, 0.24, 1);
@@ -43,6 +42,7 @@
   --hover: #c4dfff16;
   --accent: #79bfff;
   --focus: #9ed6ff;
+  --session-end: #ffa3af;
   --gold: #ffda8b;
   --paper: #172536f2;
   --border: #d6e9ff38;
@@ -390,7 +390,6 @@
 }
 .z1 {
   background: linear-gradient(145deg, #334759, #11182b 77%);
-  font-family: 'Helvetica Neue', Arial, sans-serif;
 }
 .mail .z1 svg {
   fill: #fff;

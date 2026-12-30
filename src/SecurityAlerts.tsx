@@ -1,3 +1,4 @@
+import { t as tr, language, deviceText } from './i18n.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, KeyRound, MailCheck, ShieldAlert, Smartphone } from 'lucide-react'
 import { request } from './remote'
@@ -10,12 +11,12 @@ export type SecurityAlert = {
   label?: string
   kind: 'device' | 'failures' | 'backup' | 'migration'
 }
-const events = {
-  device: ['新浏览器登录', Smartphone],
-  failures: ['短时间内多次登录失败', ShieldAlert],
-  backup: ['使用了备用恢复码', KeyRound],
-  migration: ['已切换到 OAuth 登录', MailCheck],
-} as const
+const getEvents = () => ({
+  device: [tr("新浏览器登录"), Smartphone],
+  failures: [tr("短时间内多次登录失败"), ShieldAlert],
+  backup: [tr("使用了备用恢复码"), KeyRound],
+  migration: [tr("已切换到 OAuth 登录"), MailCheck],
+} as const)
 
 // Watch only the active inbox. This read does not extend the mail session,
 // expose messages, or depend on notification permission for incoming mail.
@@ -55,7 +56,7 @@ export function useSecurityAlerts({ id, email }: Mailbox, enabled: boolean, paus
   const announce = useCallback(() => {
     if (!alert || notified.current.get(id) === alert.id) return
     notified.current.set(id, alert.id)
-    return events[alert.kind][0]
+    return getEvents()[alert.kind][0]
   }, [alert, id])
   return { alert, announce }
 }
@@ -72,23 +73,23 @@ export function SecurityFeed({
   return (
     <>
       {!alerts.length ? (
-        <p>暂无安全提醒。新浏览器登录或连续验证失败时，会在这里提醒你。</p>
+        <p>{tr("暂无安全提醒。新浏览器登录或连续验证失败时，会在这里提醒你。")}</p>
       ) : (
         <>
-          <p>如果不是本人操作，请检查登录设备、下线陌生设备并修改密码。</p>
+          <p>{tr("如果不是本人操作，请检查登录设备、下线陌生设备并修改密码。")}</p>
           <ul className="pref-alert-feed">
             {alerts.map((alert) => {
-              const [title, Glyph] = events[alert.kind]
+              const [title, Glyph] = getEvents()[alert.kind]
               const date = new Date(alert.at)
               return (
                 <li key={alert.id} data-read={alert.read}>
                   <Glyph size={16} aria-hidden />
                   <div>
                     {title}
-                    {alert.read ? '' : ' · 未读'}
+                    {alert.read ? '' : " " + tr("· 未读")}
                     <small>
-                      {alert.label && alert.label + ' · '}
-                      <time dateTime={date.toISOString()}>{date.toLocaleString('zh-CN', { hour12: false })}</time>
+                      {alert.label && deviceText(alert.label) + ' · '}
+                      <time dateTime={date.toISOString()}>{date.toLocaleString(language(), { hour12: false })}</time>
                     </small>
                   </div>
                 </li>
@@ -99,7 +100,7 @@ export function SecurityFeed({
             <div className="aeris-panel-actions">
               <button type="button" disabled={disabled} onClick={seen}>
                 <Check />
-                全部标为已读
+                {tr("全部标为已读")}
               </button>
             </div>
           )}

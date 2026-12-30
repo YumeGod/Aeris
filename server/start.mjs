@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { createReadStream, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createMailApi } from './api.mjs'
+import { runtimeSettings } from './setup-store.mjs'
 import { createRuntime } from './runtime.mjs'
 
 const dist = new URL('../dist/', import.meta.url)
@@ -16,7 +17,7 @@ const csp = "default-src 'self'; img-src 'self' blob: data:; font-src 'self' dat
 const messageCsp = "sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; img-src blob: data:"
 
 // Only Vite's fingerprinted bundles change URL when their content changes.
-const bundle = /^\/assets\/[\w-]+-[\w-]{8}\.(?:js|css)$/
+const bundle = /^\/assets\/[\w-]+-[\w-]{8}\.(?:js|css|woff2)$/
 const image = /^\/[\w-]+\.(?:jpg|png|svg)$/
 
 export function serveApp(api = createMailApi(), hosted, assets = dist) {
@@ -73,7 +74,8 @@ export function serveApp(api = createMailApi(), hosted, assets = dist) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!statSync(new URL('index.html', dist), { throwIfNoEntry: false })) throw new Error('请先运行 npm run build')
   const port = Number(process.env.PORT || 5173)
-  const hosted = createRuntime()
+  const { env, policy } = runtimeSettings()
+  const hosted = createRuntime(env, policy)
   const server = serveApp(createMailApi({ hosted }), hosted)
   server.listen(port, hosted.origin ? '0.0.0.0' : '127.0.0.1', () => {
     const url = hosted.origin ? hosted.origin : 'http://127.0.0.1:' + server.address().port + '/'

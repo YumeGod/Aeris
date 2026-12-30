@@ -458,7 +458,7 @@ export function dropWake(last: (Shape & { age: number; opacity: number }) | unde
 export function hoverLens(mail: HTMLElement) {
   let group: HTMLElement | null = null
   let state: Lens | undefined
-  let aim: Point | undefined
+  let pointer: Point | undefined
   let tags = false
   function reset() {
     if (group) {
@@ -467,7 +467,7 @@ export function hoverLens(mail: HTMLElement) {
       group.style.removeProperty('--lens-strength')
       group.style.removeProperty('--lens-radius')
     }
-    state = aim = undefined
+    state = pointer = undefined
     group = null
     tags = false
   }
@@ -475,17 +475,18 @@ export function hoverLens(mail: HTMLElement) {
     const hit = e.target as Element
     const next = hit.closest<HTMLElement>('.dock, .tools')
     if (!next || e.pointerType === 'touch') {
-      aim = undefined
+      pointer = undefined
       return
     }
     if (next !== group) reset()
     group = next
-    aim = { x: e.clientX, y: e.clientY }
+    pointer = { x: e.clientX, y: e.clientY }
   }
   function step(dt: number, optical: boolean, contact = 0, blocked = false) {
     if (!group) return
     if (!group.isConnected || blocked) return reset()
     const rect = group.getBoundingClientRect()
+    const aim = pointer
     const toolbar = group.classList.contains('tools')
     let horizontal = toolbar || rect.width > rect.height
     let target: Target | null = null
@@ -493,7 +494,8 @@ export function hoverLens(mail: HTMLElement) {
       // Scrolling or collapsing the dock can move a different button under a
       // stationary pointer. Only measure siblings when crossing a narrow gap.
       const hit = mail.ownerDocument.elementFromPoint(aim.x, aim.y)
-      if (hit && group.contains(hit)) {
+      // The WebGL utility strip has its own paired drops, just like admin.
+      if (hit && group.contains(hit) && !(optical && hit.closest('.utilities'))) {
         const tagList = hit.closest('.nav-tags')
         const utilities = hit.closest('.utilities')
         const pair = utilities?.getBoundingClientRect()
@@ -507,6 +509,7 @@ export function hoverLens(mail: HTMLElement) {
         for (const button of nodes) {
           if (button.closest('[inert]') || (!direct && button.closest('.rail-clip') !== clip)) continue
           if (!direct && !tagList && button.closest('.nav-tags')) continue
+          if (!direct && optical && button.closest('.utilities')) continue
           const strength = button.matches('.active,.compose,.account') ? 0.34 : toolbar ? 0.72 : 0.79
           buttons.push({ ...buttonBox(button), strength })
         }
@@ -533,7 +536,7 @@ export function hoverLens(mail: HTMLElement) {
     step,
     reset,
     leave() {
-      aim = undefined
+      pointer = undefined
       return !!state
     },
   }

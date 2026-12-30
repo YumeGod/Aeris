@@ -174,7 +174,6 @@
 .pref-device-list .aeris-panel-actions button {
   min-width: 0;
   padding-inline: 12px;
-  color: var(--focus);
 }
 .pref-password .pref-expand {
   min-height: 42px;

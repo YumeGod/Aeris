@@ -1,3 +1,4 @@
+import { t as tr, language, serverText } from './i18n.ts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import {
   Archive,
@@ -24,19 +25,19 @@ import {
   MailPlus,
   CloudOff,
   RefreshCw,
-  Moon,
   CheckCircle2,
   Search,
   Send,
   Settings2,
   SquarePen,
   Star,
-  Sun,
   Tags,
   Trash2,
 } from 'lucide-react'
 import { motionStyle } from './motion'
 import { useNight } from './useNight'
+import { InterfaceTools } from './LanguageSwitch'
+import { loginTheme, rememberLoginTheme } from './loginTheme'
 import { useReflections } from './surfaces'
 import { usePopupOptics } from './popupOptics'
 import { createGlass } from './glass'
@@ -54,7 +55,8 @@ import { AddressBook } from './AddressBook'
 import { divider, emailAddress } from './recipients'
 import { BatchBar, BatchToggle, useBatch } from './Batch'
 import { useWebmail, errorText } from './useWebmail'
-import { maxLimit, request } from './remote'
+import { request } from './remote'
+import { historyFor, partialUnreadViews } from './history'
 import { Reader } from './Reader'
 import { Icon, Owner, Popover, type Menu } from './Controls'
 import { TagEditor } from './TagEditor'
@@ -115,7 +117,7 @@ const folders = {
   trash: Trash2,
 }
 const folderKeys = Object.keys(folders) as (keyof typeof names)[]
-const scopes = { all: '全部', unread: '未读', files: '附件' }
+const scopes = { get all() { return tr("全部") }, get unread() { return tr("未读") }, get files() { return tr("附件") } }
 const scopeKeys = Object.keys(scopes) as (keyof typeof scopes)[]
 const compact = matchMedia('(max-width:685px)')
 function observeCompact(update: () => void) {
@@ -141,7 +143,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
   onRelogin: (remaining: Mailbox[], reason: string) => void
 }) {
   const [notice, setNotice] = useState<Notice>()
-  const store = useMailbox(initial, onEmpty, text => setNotice({ text }))
+  const store = useMailbox(initial, onEmpty, text => setNotice({ text }), arriving ? loginTheme().choice : undefined)
   const { box, boxes, edit } = store
   const { id, prefs } = box
   const material = glassMaterial(prefs)
@@ -154,6 +156,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
   const single = narrow && spread
   const searchOnPhone = narrow && searching && !spread
   const night = useNight(prefs.theme, !arriving)
+  useEffect(() => { rememberLoginTheme(prefs.theme) }, [prefs.theme])
   const [menu, setMenu] = useState<Menu>()
   const [book, setBook] = useState<{ initial?: { name: string; email: string } }>()
   async function finishConnection(next:Mailbox) {
@@ -163,7 +166,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     setSendError(undefined)
     navigate({ selected: undefined })
     void web.sync(false, true)
-    setNotice({ text: '邮箱连接已更新' })
+    setNotice({ text: tr("邮箱连接已更新") })
   }
   const [agenda, setAgenda] = useState<Section>()
   const [reminding, setReminding] = useState<Reminder>()
@@ -171,6 +174,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
   const [letterTool, setLetterTool] = useState<LetterTool>()
   const [handling, setHandling] = useState(false)
   const claiming = useRef(false)
+  const draftTicket = useRef(0)
   const activeId = useRef(id)
   activeId.current = id
   useEffect(() => {
@@ -194,15 +198,16 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
   })
   const busy = store.busy || web.sending || moving || discarding
   const plans = useAgenda(box, !!runtime.outbox && !!web.connected && !store.expired, !!agenda, () => void web.sync(false, true))
-  const agendaLabel = runtime.outbox ? '发送与提醒' : '稍后提醒'
+  const agendaLabel = runtime.outbox ? tr("发送与提醒") : tr("稍后提醒")
   const alarm = message && prefs.reminders?.find(r => reminderMessage(r, [message]))
   const offline = web.connected === false || store.expired
   const canEditConnection = !!runtime.login?.allowImap && !box.remote?.provider &&
     !(runtime.login.domain && box.email.toLowerCase().endsWith('@' + runtime.login.domain))
-  const syncLabel = offline ? '重新连接邮箱' : web.syncing ? '正在同步邮件' : '同步邮件'
+  const refreshing = web.syncing && !web.paging
+  const syncLabel = offline ? tr("重新连接邮箱") : web.paging ? tr("正在载入更早的邮件") : refreshing ? tr("正在同步邮件") : tr("同步邮件")
   const ConnectionIcon = offline || web.error ? CloudOff : RefreshCw
   function leaveExpiredSession() {
-    if (store.protectDrafts()) onRelogin([], '此页面暂存了未保存的草稿，请用原邮箱和密码重新登录。')
+    if (store.protectDrafts()) onRelogin([], tr("此页面暂存了未保存的草稿，请用原邮箱和密码重新登录。"))
     else window.location.replace('/')
   }
   useEffect(() => {
@@ -279,15 +284,15 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     el.style.removeProperty('--drag-alpha')
   }
   const searchScope = scopeFor(session)
-  const scopeLabel = searchScope === 'all' ? '全部邮件' : folderName(box, searchScope)
+  const scopeLabel = searchScope === 'all' ? tr("全部邮件") : folderName(box, searchScope)
   const directory = useMemo(() => new Map(box.folders?.map(f => [f.id, f])), [box.folders])
   const directories = useMemo<Folder[]>(() =>
     ['inbox', 'sent', 'archive', ...directory.keys(), 'junk', 'trash'], [directory])
   const listKey = id + '/' + searchScope + '/' + view + '/' + unread + '/' + withFiles + '/' + query
   const location = (split ? 'split/' : 'list/') + listKey
   const today = new Date().toDateString()
-  const rows = useMemo(() => rowsFor(box, session, web.search.ids),
-    [view === 'drafts' ? box.drafts : box.messages, view, query, searchScope, unread, withFiles,
+  const rows = useMemo(() => rowsFor(view === 'drafts' ? { ...box, drafts: web.drafts.list } : box, session, web.search.ids),
+    [view === 'drafts' ? web.drafts.list : box.messages, view, query, searchScope, unread, withFiles,
       (unread || message?.searchOnly) && selected, web.search.ids])
   const rowIds = useMemo(() => rows.map(item => item.id).join('/'), [rows])
   const batch = useBatch({
@@ -304,7 +309,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     onOpen: open,
     onFetchFiles: async item => {
       if (item.partial) {
-        setNotice({ text: '邮件超过 30 MiB，请在原邮箱下载附件。' })
+        setNotice({ text: tr("邮件超过 30 MiB，请在原邮箱下载附件。") })
         return false
       }
       if (offline) { connect(box); return false }
@@ -323,8 +328,22 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
   const viewTitle = view.startsWith('tag:')
     ? box.tags.find((t) => t.id === view.slice(4))?.name
     : isCustom(view) ? folderName(box, view) : names[view as keyof typeof names]
-  const totals = useMemo(() => unreadCounts(box.messages), [box.messages])
-  const count = (v: View) => v === 'drafts' ? box.drafts.length : totals.get(v) ?? 0
+  const totals = useMemo(() => unreadCounts(box.messages, box.unreadCounts), [box.messages, box.unreadCounts])
+  const count = (v: View) => v === 'drafts' ? web.drafts.list.length : totals.get(v) ?? 0
+  const partial = useMemo(() => partialUnreadViews(box), [box.history, box.skippedFolders, box.unreadCounts, box.tags])
+  const tallyText = (v: View) => (v === 'drafts' ? web.drafts.truncated : partial.has(v)) ? count(v) + '+' : count(v)
+  const tallyDescription = (v: View) => !count(v) ? undefined : v === 'drafts' ? tallyText(v) + " " + tr("封草稿")
+    : (partial.has(v) ? tr("已载入的邮件中有") + " " : '') + count(v) + " " + tr("封未读")
+  const hasHistory = !web.search.active && !!box.remote && !!historyFor(box, view) &&
+    (!unread || partial.has(view) || count(view) > 0)
+  const historyButton = hasHistory && (
+    <button type="button" className={`history-page ${rows.length ? 'liquid-control' : 'empty-action'}`}
+      disabled={web.syncing} aria-busy={web.paging === view} onClick={() => offline ? connect(box) : void web.sync(true)}>
+      <ChevronDown aria-hidden />
+      <RefreshCw aria-hidden />
+      <span>{offline ? tr("重新连接") : web.paging === view ? tr("正在载入…") : tr("载入更早的邮件")}</span>
+    </button>
+  )
   const failed = store.state === 'failed'
   usePopupMotion(toastRef, failed || !!notice, 'notice')
   const EmptyIcon = query.trim()
@@ -336,28 +355,36 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
         : (folders[view as keyof typeof folders] ?? (isCustom(view) ? FolderIcon : Tags))
   const preparing = !!box.remote && !box.lastSync && !web.error && !offline
   const pendingFolder = isCustom(view) && box.skippedFolders?.includes(view) && !query.trim()
-  const emptyText = pendingFolder ? web.error || (offline ? '邮箱已断开，可以重新连接' : '正在同步文件夹…')
-    : web.search.busy ? '正在搜索邮箱…'
+  const emptyHistory = withFiles ? tr("已载入的邮件中没有附件")
+    : unread && count(view) && !partial.has(view) ? tr('还有 {count} 封更早的未读邮件', { count: count(view) })
+    : unread ? tr("已载入的邮件中没有未读邮件")
+    : view === 'starred' ? tr("已载入的邮件中没有星标邮件") : tr("还有更早的邮件可供查看")
+  const emptyText = view === 'drafts' && web.drafts.loading ? tr("正在同步草稿…")
+    : view === 'drafts' && web.drafts.error ? tr("未能读取原邮箱草稿")
+    : pendingFolder ? web.error || (offline ? tr("邮箱已断开，可以重新连接") : tr("正在同步文件夹…"))
+    : web.search.busy ? tr("正在搜索邮箱…")
     : web.search.error ? web.search.error
     : box.remote && view !== 'drafts' && !query && !box.messages.length &&
-    (preparing || web.syncing || web.error || offline)
-    ? (preparing || web.syncing ? '正在同步邮件…' : web.error || '邮箱已断开，可以重新连接')
+    (preparing || refreshing || web.error || offline)
+    ? (preparing || refreshing ? tr("正在同步邮件…") : web.error || tr("邮箱已断开，可以重新连接"))
     : query.trim()
     ? outsideScope
-      ? (unread ? '未读' : '带附件的') + '邮件中没有匹配结果'
-      : '没有找到相关邮件'
+      ? unread ? tr('未读邮件中没有匹配结果') : tr('带附件的邮件中没有匹配结果')
+      : tr("没有找到相关邮件")
+    : hasHistory ? emptyHistory
     : withFiles
-      ? '没有带附件的邮件'
+      ? tr("没有带附件的邮件")
       : unread
-        ? '没有未读邮件'
+        ? tr("没有未读邮件")
         : view === 'drafts'
-          ? '暂无草稿'
+          ? tr("暂无草稿")
           : view === 'starred'
-            ? '还没有星标邮件'
-            : '暂无邮件'
+            ? tr("还没有星标邮件")
+            : tr("暂无邮件")
 
   function navigate(changes: Partial<Session>) {
     if (busy) return
+    draftTicket.current++
     if ('writing' in changes) setSendError(undefined)
     if (notice?.resumeId) setNotice(undefined)
     setMenu(undefined)
@@ -406,13 +433,14 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     setMenu(undefined)
     setShowReply(false)
     setSendError(undefined)
+    draftTicket.current++
     store.select(next)
   }
   function back() {
     if (writing) {
       const saved = box.drafts.some((draft) => draft.id === writing.id)
       navigate({ writing: undefined })
-      if (saved && !failed) setNotice({ text: '已收起至草稿箱', resumeId: writing.id })
+      if (saved && !failed) setNotice({ text: tr("已收起至草稿箱"), resumeId: writing.id })
     } else navigate({ selected: undefined })
     if (!writing || !selected) {
       if (index >= 0) returnIndex.current = index
@@ -428,7 +456,16 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           : `.am-compose [name="${field}"]`)?.focus()
         return
       }
-      navigate({ selected: undefined, writing: item, searching: !!query })
+      if (item.envelopeOnly) {
+        if (offline) return connect(box)
+        const ticket = ++draftTicket.current
+        void web.drafts.open(item).then(draft => {
+          if (ticket === draftTicket.current && activeId.current === id)
+            navigate({ selected: undefined, writing: draft, searching: !!query })
+        }, error => {
+          if (ticket === draftTicket.current && activeId.current === id) web.report(error)
+        })
+      } else navigate({ selected: undefined, writing: item, searching: !!query })
     } else {
       navigate({ selected: item.id, writing: undefined, searching: !!query })
       if (item.loaded === false && !offline) void web.read(item)
@@ -444,7 +481,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     if (busy) return
     const original = mode === 'new' ? undefined : message
     if (original?.loaded === false) return
-    if (mode === 'forward' && original?.partial) return setNotice({ text: original.partial })
+    if (mode === 'forward' && original?.partial) return setNotice({ text: serverText(original.partial) })
     const existing = original && box.drafts.find((d) => d.mode === mode && d.originalId === original.id)
     const draft = existing ?? newDraft(box, mode, original)
     // Prefilled addresses and quoted text alone should not create a draft.
@@ -452,8 +489,10 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     setNotice(undefined)
   }
   function changeDraft(draft: Draft) {
-    navigate({ writing: draft })
-    edit(saveDraft(box, draft), draft.files === writing?.files)
+    const current = store.get(id) ?? box
+    const next = web.drafts.stage(current, draft)
+    navigate({ writing: next })
+    edit(saveDraft(current, next), draft.files === writing?.files)
   }
   function editPrefs(patch: Partial<Preferences>) {
     const current = store.get(id)
@@ -466,12 +505,12 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
   function setReminder(old: Reminder, item?: Reminder) {
     const rows = (store.get(id)?.prefs.reminders || []).filter(row => row.id !== old.id)
     editPrefs({ reminders: item ? [item, ...rows] : rows })
-    if (!agenda) setNotice({ text: item ? '提醒已保存' : '已取消提醒', agenda: 'reminders' })
+    if (!agenda) setNotice({ text: item ? tr("提醒已保存") : tr("已取消提醒"), agenda: 'reminders' })
   }
   function remind(item: Message) {
     setMenu(undefined)
     if (!alarm && (prefs.reminders?.length || 0) >= 200)
-      return setNotice({ text: '已有 200 条提醒，请先完成部分提醒', agenda: 'reminders' })
+      return setNotice({ text: tr("已有 200 条提醒，请先完成部分提醒"), agenda: 'reminders' })
     setReminding(alarm || {
       id: localId(), messageId: item.id, internetId: item.internetId?.slice(0, 1000),
       subject: item.subject.slice(0, 256), from: (item.from || item.email).slice(0, 128), at: 0,
@@ -489,13 +528,13 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
         if (!current) return
         // A cancelled letter remains recoverable until the draft has actually been saved.
         const key = 'restored-' + job.id.slice(-110)
-        const restored = current.drafts.find(d => d.id === key) || restoreQueued(draft, key)
+        const restored = current.drafts.find(d => d.id === key) || web.drafts.stage(current, restoreQueued(draft, key))
         edit(saveDraft(current, restored))
         await store.settle()
         if (activeId.current === id) {
           if (!writing && !busy) navigate({ writing: restored, selected: undefined })
           if (agenda) dismissDialog(root.current?.querySelector<HTMLDialogElement>('.plan-panel[open]') ?? null, () => setAgenda(undefined))
-          setNotice({ text: job.status === 'pending' ? '已撤销发送，已存入草稿箱' : '已取回草稿' })
+          setNotice({ text: job.status === 'pending' ? tr("已撤销发送，已存入草稿箱") : tr("已取回草稿") })
         }
       }
       await request(box, 'outbox/dismiss', payload)
@@ -515,7 +554,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     if (!writing || busy) return
     setSendError(undefined)
     if (offline) {
-      setSendError('邮箱连接已断开。重新连接后，请再次确认发送。')
+      setSendError(tr("邮箱连接已断开。重新连接后，请再次确认发送。"))
       connect(box)
       return
     }
@@ -525,9 +564,10 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
         if (activeId.current !== id) return
         plans.change(job.id, job)
         navigate({ writing: undefined })
-        if (job.status !== 'pending') setNotice({ text: '请核对投递记录', agenda: 'jobs' })
-        else if (at) setNotice({ text: '已安排定时发送', agenda: 'jobs' })
-        else setNotice({ text: prefs.undoSeconds + ' 秒后发送', job })
+        if (job.status !== 'pending') setNotice({ text: tr("请核对投递记录"), agenda: 'jobs' })
+        else if (job.warning) setNotice({ text: serverText(job.warning), job })
+        else if (at) setNotice({ text: tr("已安排定时发送"), agenda: 'jobs' })
+        else setNotice({ text: prefs.undoSeconds + " " + tr("秒后发送"), job })
         return
       }
       const result = await web.send(writing)
@@ -535,8 +575,8 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
       navigate({ writing: undefined })
       setShowReply(!!(message && writing.threadId === message.threadId))
       setNotice({ text: result.rejected.length
-        ? '部分收件人未接受，已为他们单独保留草稿'
-        : result.warning || '已提交给发件服务器' })
+        ? tr("部分收件人未接受，已为他们单独保留草稿")
+        : serverText(result.warning || '') || tr("已提交给发件服务器") })
     } catch (error) {
       setSendError(errorText(error))
     }
@@ -545,7 +585,8 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     if (busy) return
     if (notice?.resumeId === draft.id) setNotice(undefined)
     setDiscarding(true)
-    const committed = await web.discard(draft).catch(() => false)
+    draftTicket.current++
+    const committed = await web.discard(draft).catch(error => { web.report(error); return false })
     setDiscarding(false)
     if (committed) {
       // A different draft may still be open on the right.
@@ -555,7 +596,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
         const removed = rows.findIndex(row => row.id === draft.id)
         if (removed >= 0) returnIndex.current = removed
       }
-      setNotice({ text: '草稿已丢弃' })
+      setNotice({ text: tr("草稿已丢弃") })
     }
   }
   function changeMessage(patch: Partial<Message>) {
@@ -612,9 +653,9 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     } finally { setMoving(false) }
     afterRemoval(item, movedId)
     setNotice({
-      text: to === 'trash' ? '已移至回收站' : to === 'archive' ? '已归档'
-        : folder === 'archive' && to === 'inbox' ? '已取消归档，移回收件箱'
-        : (folder === 'trash' || folder === 'junk' ? '已恢复到「' : '已移至「') + folderName(box, to) + '」',
+      text: to === 'trash' ? tr("已移至回收站") : to === 'archive' ? tr("已归档")
+        : folder === 'archive' && to === 'inbox' ? tr("已取消归档，移回收件箱")
+        : (folder === 'trash' || folder === 'junk' ? tr("已恢复到「") : tr("已移至「")) + folderName(box, to) + tr("」"),
       undo: movedId ? { id: movedId, folder, previousFolder, reopen: selected === item.id } : undefined,
     })
   }
@@ -634,7 +675,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     try {
       await web.purge(purging)
       afterRemoval(purging)
-      setNotice({ text: '邮件已永久删除' })
+      setNotice({ text: tr("邮件已永久删除") })
     } catch (error) {
       web.report(error)
     } finally { setMoving(false) }
@@ -643,11 +684,11 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     if (!notice?.undo || busy) return
     const { id, folder, previousFolder, reopen } = notice.undo
     const item = box.messages.find(m => m.id === id)
-    if (!item) return setNotice({ text: '这封邮件已变动，请同步后查看。' })
+    if (!item) return setNotice({ text: tr("这封邮件已变动，请同步后查看。") })
     setMoving(true)
     try {
       const newId = await web.move(item, folder, previousFolder)
-      setNotice({ text: '已撤销移动' })
+      setNotice({ text: tr("已撤销移动") })
       if (writing?.originalId === id) navigate({ writing: { ...writing, originalId: newId ?? undefined } })
       if (reopen && !writing && !selected && newId && view === folder) {
         navigate({ selected: newId })
@@ -677,7 +718,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
         writing: writing?.originalId ? { ...writing, originalId: movedKey(writing.originalId, change) } : writing,
       })
     }
-    setNotice({ text: action === 'create' ? '文件夹已新建' : action === 'delete' ? '文件夹已删除' : '文件夹已重命名' })
+    setNotice({ text: action === 'create' ? tr("文件夹已新建") : action === 'delete' ? tr("文件夹已删除") : tr("文件夹已重命名") })
     return result.id
   }
   function closeFolders(created?: CustomFolderId) {
@@ -785,7 +826,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     const fresh = plans.due.filter(r => announced.current.get(id + '/' + r.id) !== r.at)
     if (fresh.length) {
       for (const r of fresh) announced.current.set(id + '/' + r.id, r.at)
-      setNotice({ text: fresh.length + ' 封邮件到提醒时间了', agenda: 'reminders' })
+      setNotice({ text: fresh.length + " " + tr("封邮件到提醒时间了"), agenda: 'reminders' })
     } else if (plans.activity) {
       setNotice(plans.activity)
       plans.clear()
@@ -903,7 +944,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
         busy ||
         arriving ||
         menu ||
-        document.querySelector('dialog[open]') ||
+        document.querySelector('dialog[open], .pop-select:not([inert])') ||
         e.defaultPrevented
       )
         return
@@ -986,18 +1027,18 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
     return <>
       {box.remote && <RailGroup disclosure={groups.folders} ref={popup ? undefined : folderGroup}
         count={box.folders?.length ?? 0} current={isCustom(view)}
-        manage={<Icon label="管理文件夹" icon={FolderCog} onClick={openFolders} />}>
+        manage={<Icon label={tr("管理文件夹")} icon={FolderCog} onClick={openFolders} />}>
         {box.folders?.map(f => (
           <button type="button" key={f.id} data-folder={f.id} aria-pressed={view === f.id}
             className={item(f.id)} onClick={() => folder(f.id)}>
             <FolderIcon /><span dir="auto">{f.name}</span>
-            {!!count(f.id) && <small className={popup ? 'tally' : 'total'}>{count(f.id)}</small>}
+            {!!count(f.id) && <small className={popup ? 'tally' : 'total'} title={tallyDescription(f.id)}>{tallyText(f.id)}</small>}
           </button>
         ))}
       </RailGroup>}
       <RailGroup disclosure={groups.tags} ref={popup ? undefined : tagGroup}
         count={box.tags.length} current={view.startsWith('tag:')}
-        manage={<Icon label="管理标签" icon={Plus} onClick={openTags} />}>
+        manage={<Icon label={tr("管理标签")} icon={Plus} onClick={openTags} />}>
         {box.tags.map(t => {
           const category: View = `tag:${t.id}`
           return (
@@ -1031,7 +1072,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
       data-density={prefs.density}
       data-background={prefs.background}
       data-rain={prefs.rain && !spread}
-      aria-label={'Aeris 邮箱 · ' + box.label}
+      aria-label={tr("Aeris 邮箱 ·") + " " + box.label}
       style={
         {
           ...motionStyle,
@@ -1096,7 +1137,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
         <path />
         <path className="tinywave" style={{ fill: 'none', strokeLinecap: 'round' }} opacity="0" />
       </svg>
-      <nav className="dock base" aria-label="邮箱操作" inert={busy || single}>
+      <nav className="dock base" aria-label={tr("邮箱操作")} inert={busy || single}>
         <div className="signature" aria-label="Aeris">
           <img src="/aeris.svg" alt="" width="36" height="36" />
           <span className="expanded">Aeris</span>
@@ -1104,8 +1145,8 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
         <button
           type="button"
           className="ico compose"
-          data-tip="写邮件"
-          aria-label="写邮件"
+          data-tip={tr("写邮件")}
+          aria-label={tr("写邮件")}
           aria-pressed={writing?.mode === 'new'}
           onClick={() => {
             if (writing?.mode === 'new')
@@ -1114,7 +1155,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           }}
         >
           <SquarePen />
-          <span className="expanded">写邮件</span>
+          <span className="expanded">{tr("写邮件")}</span>
         </button>
         <div className="nav-tags" ref={rail}>
           {folderKeys.map((v) => {
@@ -1125,6 +1166,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
                 type="button"
                 key={v}
                 aria-label={names[v]}
+                aria-description={tallyDescription(v)}
                 data-tip={names[v]}
                 className={'ico nav-item nav-' + v + (view === v ? ' active' : '')}
                 aria-pressed={view === v}
@@ -1134,7 +1176,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
                 <span className="expanded">{names[v]}</span>
                 {tally > 0 && (
                   <span className="expanded total" key={tally}>
-                    {tally}
+                    {tallyText(v)}
                   </span>
                 )}
               </button>
@@ -1150,20 +1192,16 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           </div>
         </div>
         <div className="utilities">
-          <Icon
-            className="theme"
-            label={night ? '切换浅色' : '切换深色'}
-            icon={night ? Sun : Moon}
-            onClick={() => edit({ ...box, prefs: { ...prefs, theme: night ? 'light' : 'dark' } })}
-          />
-          <Icon label="通讯录" icon={BookUser} className="contacts-button" aria-haspopup="dialog"
+          <InterfaceTools compact night={night}
+            onTheme={theme => edit({ ...box, prefs: { ...prefs, theme } })} />
+          <Icon label={tr("通讯录")} icon={BookUser} className="contacts-button" aria-haspopup="dialog"
             onClick={() => { setMenu(undefined); setBook({}) }} />
-          <Icon label="设置" icon={Settings2} className="preferences" data-alert={securityAlert ? 'unread' : undefined} onClick={() => setSettings(true)} />
+          <Icon label={tr("设置")} icon={Settings2} className="preferences" data-alert={securityAlert ? 'unread' : undefined} onClick={() => setSettings(true)} />
         </div>
         <button
           className="account ico"
-          data-tip={'切换账户 · ' + box.label}
-          aria-label={'切换账户 · ' + box.label}
+          data-tip={tr("切换账户 ·") + " " + box.label}
+          aria-label={tr("切换账户 ·") + " " + box.label}
           aria-expanded={menu?.type === 'accounts'}
           onClick={(e) => toggle('accounts', e.currentTarget)}
         >
@@ -1175,24 +1213,25 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           <ChevronsUpDown className="expanded" />
         </button>
       </nav>
-      <section className="pile base" aria-label="邮件列表" data-batch={batch.active || undefined} inert={single || (busy && !batch.running)}>
+      <section className="pile base" aria-label={tr("邮件列表")} data-batch={batch.active || undefined} inert={single || (busy && !batch.running)}>
         <div className="heading">
           <h2>
             {query.trim() ? (
-              view === 'drafts' ? <span className="results-title">搜索结果</span> :
+              view === 'drafts' ? <span className="results-title">{tr("搜索结果")}</span> :
                 <button className="current-folder" aria-expanded={menu?.type === 'scope'}
-                  aria-label={'搜索范围 · ' + scopeLabel} onClick={e => toggle('scope', e.currentTarget)}>
+                  aria-label={tr("搜索范围 ·") + " " + scopeLabel} onClick={e => toggle('scope', e.currentTarget)}>
                   <span key={searchScope}>{scopeLabel}</span><ChevronDown />
                 </button>
             ) : (
               <button
                 className="current-folder"
                 aria-expanded={menu?.type === 'folders'}
-                aria-label={'文件夹与标签 · ' + viewTitle}
+                aria-label={tr("文件夹与标签 ·") + " " + viewTitle}
+                aria-description={tallyDescription(view)}
                 onClick={(e) => toggle('folders', e.currentTarget)}
               >
                 <span key={id + view}>{viewTitle}</span>
-                {count(view) > 0 && <small key={count(view)}>{count(view)}</small>}
+                {count(view) > 0 && <small key={count(view)}>{tallyText(view)}</small>}
                 <ChevronDown />
               </button>
             )}
@@ -1200,7 +1239,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           <div className="actions">
             <button
               type="button"
-              className={'ico mail-connection' + (web.syncing ? ' is-syncing' : '')}
+              className={'ico mail-connection' + (refreshing ? ' is-syncing' : '')}
               aria-label={syncLabel}
               data-tip={syncLabel}
               onClick={refresh}
@@ -1208,13 +1247,13 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
               aria-haspopup={offline ? 'dialog' : undefined}
             >
               <ConnectionIcon key={syncLabel} aria-hidden />
-              {offline && <span>重新连接</span>}
+              {offline && <span>{tr("重新连接")}</span>}
             </button>
           </div>
           {view !== 'drafts' && <BatchToggle batch={batch} />}
           <div className="actions">
             {view !== 'drafts' && (
-              <div className="scope" role="group" aria-label="筛选邮件" data-scope={selectedScope}>
+              <div className="scope" role="group" aria-label={tr("筛选邮件")} data-scope={selectedScope}>
                 {scopeKeys.map((key) => (
                   <button key={key} aria-pressed={selectedScope === key} onClick={() => filter(key)}>
                     {scopes[key]}
@@ -1225,8 +1264,8 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
             <button
               type="button"
               className="ico search-icon"
-              aria-label="搜索邮件"
-              data-tip="搜索邮件"
+              aria-label={tr("搜索邮件")}
+              data-tip={tr("搜索邮件")}
               onClick={find}
             >
               <Search />
@@ -1235,7 +1274,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
               <Icon
                 icon={withFiles ? Paperclip : ListFilter}
                 className="filter-icon"
-                label={'筛选邮件 · ' + scopes[selectedScope]}
+                label={tr("筛选邮件 ·") + " " + scopes[selectedScope]}
                 aria-pressed={unread || withFiles}
                 aria-expanded={menu?.type === 'filter'}
                 onClick={(e) => toggle('filter', e.currentTarget)}
@@ -1255,12 +1294,12 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
             suggestion={suggestion}
             placeholder={
               view === 'drafts' || searchScope !== 'all'
-                ? '搜索' + (view === 'drafts' ? viewTitle : scopeLabel)
+                ? tr('搜索{scope}', { scope: view === 'drafts' ? names.drafts : scopeLabel })
                 : unread
-                  ? '搜索未读邮件'
+                  ? tr("搜索未读邮件")
                   : withFiles
-                    ? '搜索带附件的邮件'
-                    : offline ? '搜索已同步邮件' : '搜索邮件'
+                    ? tr("搜索带附件的邮件")
+                    : offline ? tr("搜索已同步邮件") : tr("搜索邮件")
             }
             change={changeSearch}
             clear={clearSearch}
@@ -1301,16 +1340,18 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           {!rows.length && (
             <div className="empty" key={emptyText}>
               <div className="empty-glass" aria-hidden>
-                {box.remote && !box.messages.length && view !== 'drafts' && (preparing || web.syncing)
+                {box.remote && !box.messages.length && view !== 'drafts' && (preparing || refreshing)
                   ? <RefreshCw className="mail-pulse" size={23} strokeWidth={1.5} />
                   : <EmptyIcon size={26} strokeWidth={1.5} />}
               </div>
               <span role="status">{emptyText}</span>
-              {web.search.active && (web.search.busy || web.search.more || (web.search.error && !web.search.invalid)) ? (
+              {view === 'drafts' && web.drafts.loading ? null : view === 'drafts' && web.drafts.error ? (
+                <button className="empty-action" onClick={web.drafts.reload}>{tr("重新同步")}</button>
+              ) : web.search.active && (web.search.busy || web.search.more || (web.search.error && !web.search.invalid)) ? (
                 <SearchMore search={web.search} reconnect={() => connect(box)} empty />
-              ) : box.remote && view !== 'drafts' && (pendingFolder || !box.messages.length) && (preparing || offline || web.error || web.syncing) ? (
+              ) : box.remote && view !== 'drafts' && (pendingFolder || !box.messages.length) && (preparing || offline || web.error || refreshing) ? (
                 !preparing && !web.syncing && <button className="empty-action" onClick={refresh}>
-                  {offline ? '重新连接' : '重试'}
+                  {offline ? tr("重新连接") : tr("重试")}
                 </button>
               ) : outsideScope ? (
                 <button
@@ -1320,36 +1361,35 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
                     navigate({ unread: false, withFiles: false, searching: true })
                   }}
                 >
-                  查看全部 {outsideScope} 封匹配邮件
+                  {tr("查看全部")} {outsideScope} {tr("封匹配邮件")}
                 </button>
-              ) : !web.search.active && box.remote && view !== 'drafts' && box.hasMore && (box.syncLimit ?? 0) < maxLimit ? (
-                <button className="empty-action" disabled={web.syncing} onClick={() => offline ? connect(box) : void web.sync(true)}>
-                  {offline ? '重新连接' : web.syncing ? '同步中…' : '载入更早的邮件'}
-                </button>
+              ) : historyButton ? (
+                historyButton
               ) : query.trim() ? (
                 <button className="empty-action" onClick={clearSearch}>
-                  清空搜索
+                  {tr("清空搜索")}
                 </button>
               ) : unread || withFiles ? (
                 <button
                   className="empty-action"
                   onClick={() => navigate({ unread: false, withFiles: false })}
                 >
-                  查看全部邮件
+                  {tr("查看全部邮件")}
                 </button>
               ) : view === 'drafts' || view === 'sent' || view === 'inbox' ? (
                 <button className="empty-action" onClick={() => startDraft('new')}>
-                  写邮件
+                  {tr("写邮件")}
                 </button>
               ) : (
                 <button className="empty-action" onClick={() => folder('inbox')}>
-                  返回收件箱
+                  {tr("返回收件箱")}
                 </button>
               )}
             </div>
           )}
           {rows.map((item, i) => (
             <MailRow
+              locale={language()}
               {...batch.row(item)}
               key={id + '/' + item.id}
               item={item}
@@ -1357,6 +1397,8 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
               tag={'tags' in item ? box.tags.find((t) => item.tags.includes(t.id)) : undefined}
               email={box.email}
               current={current === item.id}
+              readingDraft={web.drafts.opening === item.id}
+              readOnlyDraft={'mode' in item && item.envelopeOnly && web.drafts.readOnly}
               query={query}
               index={i}
               suggested={suggestion === i && searching}
@@ -1365,20 +1407,16 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
             />
           ))}
           {!!rows.length && <SearchMore search={web.search} reconnect={() => connect(box)} />}
-          {!web.search.active && box.remote && view !== 'drafts' && !!rows.length && box.hasMore && (
-            <div className="mail-load">
-              {(box.syncLimit ?? 0) < maxLimit ?
-                <button className="liquid-control" disabled={web.syncing} onClick={() => offline ? connect(box) : void web.sync(true)}>
-                  {offline ? '重新连接' : web.syncing ? '同步中…' : '载入更早的邮件'}
-                </button> : <span>每个文件夹显示最近 {maxLimit} 封邮件</span>}
-            </div>
-          )}
+          {!!rows.length && view === 'drafts' && web.drafts.error && <div className="mail-load">
+            <button className="liquid-control" onClick={web.drafts.reload}>{tr("重新同步原邮箱草稿")}</button>
+          </div>}
+          {!!rows.length && historyButton && <div className="mail-load">{historyButton}</div>}
         </div>
       </section>
       <section
         ref={pane}
         className="front base"
-        aria-label={writing ? '邮件编辑' : '邮件正文'}
+        aria-label={writing ? tr("邮件编辑") : tr("邮件正文")}
         aria-hidden={!spread}
         inert={!spread || moving}
       >
@@ -1390,13 +1428,13 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
               account={box}
               status={
                 failed
-                  ? '更改未保存'
+                  ? 'unsaved'
                   : store.state === 'saving' || busy
-                    ? '正在保存…'
-                    : box.drafts.some((d) => d.id === writing.id)
-                      ? '草稿已保存'
-                      : ''
+                    ? 'saving'
+                    : web.drafts.status(writing)
               }
+              linked={web.drafts.linked(writing)}
+              retry={web.drafts.retry(writing)}
               onBack={back}
               onChange={changeDraft}
               onDiscard={() => discardDraft(writing)}
@@ -1411,8 +1449,8 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
               box={box}
               message={message}
               loading={web.reading === message.id}
-              loadError={offline ? '重新连接邮箱后即可读取这封邮件。' : web.readError}
-              retryLabel={offline ? '重新连接' : undefined}
+              loadError={offline ? tr("重新连接邮箱后即可读取这封邮件。") : web.readError}
+              retryLabel={offline ? tr("重新连接") : undefined}
               onRetry={() => offline ? connect(box) : void web.read(message)}
               back={back}
               step={step}
@@ -1448,13 +1486,13 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
             })
           ) : panel.type === 'accounts' ? (
             <>
-              <h3>邮箱账户</h3>
-              <button onClick={() => connect()}><MailPlus /><span>连接新邮箱</span></button>
+              <h3>{tr("邮箱账户")}</h3>
+              <button onClick={() => connect()}><MailPlus /><span>{tr("连接新邮箱")}</span></button>
               {box.remote && (
                 <button onClick={() => { setMenu(undefined); refresh() }}>
                   {offline ? <CloudOff /> : <RefreshCw />}
-                  <span>{syncLabel}<small>{web.error || (offline ? '正在查看本机缓存' :
-                    box.lastSync ? '上次同步 ' + new Date(box.lastSync).toLocaleTimeString('zh-CN') : '正在准备邮箱')}</small></span>
+                  <span>{syncLabel}<small>{web.error || (offline ? tr("正在查看本机缓存") :
+                    box.lastSync ? tr("上次同步") + " " + new Date(box.lastSync).toLocaleTimeString(language()) : tr("正在准备邮箱"))}</small></span>
                 </button>
               )}
               {boxes.map((b) => (
@@ -1471,10 +1509,10 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           ) : panel.type === 'move' || panel.type === 'scope' ? (
             <>
               {panel.type === 'move'
-                ? <button onClick={() => setMenu({ type: 'more', anchor: panel.anchor })}><ChevronLeft /><span>返回更多操作</span></button>
-                : <><h3>搜索范围</h3>
+                ? <button onClick={() => setMenu({ type: 'more', anchor: panel.anchor })}><ChevronLeft /><span>{tr("返回更多操作")}</span></button>
+                : <><h3>{tr("搜索范围")}</h3>
                   <button aria-pressed={searchScope === 'all'} onClick={() => chooseScope('all')}>
-                    <Search /><span>全部邮件<small>不含垃圾邮件和回收站</small></span>{searchScope === 'all' && <Check />}
+                    <Search /><span>{tr("全部邮件")}<small>{tr("不含垃圾邮件和回收站")}</small></span>{searchScope === 'all' && <Check />}
                   </button></>}
               {directories.map(dir => {
                 const move = panel.type === 'move'
@@ -1488,7 +1526,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
                   {!move && searchScope === dir && <Check />}
                 </button>
               })}
-              {panel.type === 'move' && <button onClick={openFolders}><FolderCog /><span>管理文件夹</span></button>}
+              {panel.type === 'move' && <button onClick={openFolders}><FolderCog /><span>{tr("管理文件夹")}</span></button>}
             </>
           ) : panel.type === 'folders' ? (
             <>
@@ -1498,7 +1536,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
                   <button key={v} aria-pressed={view === v} onClick={() => folder(v)}>
                     <Glyph />
                     <span>{names[v]}</span>
-                    {count(v) > 0 && <b className="tally">{count(v)}</b>}
+                    {count(v) > 0 && <b className="tally" title={tallyDescription(v)}>{tallyText(v)}</b>}
                   </button>
                 )
               })}
@@ -1517,16 +1555,16 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
                   }}
                 >
                   <Mail />
-                  标为未读
+                  {tr("标为未读")}
                 </button>
-                <button onClick={() => remind(message)}><BellRing /><span>{alarm ? '调整提醒' : '稍后提醒'}</span></button>
+                <button onClick={() => remind(message)}><BellRing /><span>{alarm ? tr("调整提醒") : tr("稍后提醒")}</span></button>
                 {box.remote && !message.localSent && (
                   <button onClick={() => { setMenu(undefined); setLetterTool('source') }}>
-                    <FileCode2 /><span>查看原始邮件</span>
+                    <FileCode2 /><span>{tr("查看原始邮件")}</span>
                   </button>
                 )}
                 <button disabled={message.loaded === false} onClick={() => { setMenu(undefined); setLetterTool('print') }}>
-                  <Printer /><span>打印邮件</span>
+                  <Printer /><span>{tr("打印邮件")}</span>
                 </button>
                 {emailAddress.test(message.email) && message.email.toLowerCase() !== box.email.toLowerCase() && (
                   <button onClick={() => {
@@ -1534,23 +1572,23 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
                     setBook({ initial: { name: message.from, email: message.email } })
                   }}>
                     <BookUser /><span>{box.contacts?.some(c => c.email.toLowerCase() === message.email.toLowerCase())
-                      ? '编辑联系人' : '添加到通讯录'}</span>
+                      ? tr("编辑联系人") : tr("添加到通讯录")}</span>
                   </button>
                 )}
                 {box.remote && !message.localSent && <>
                   <button onClick={() => setMenu({ type: 'move', anchor: panel.anchor })}>
-                    <FolderInput /><span>移至文件夹</span>
+                    <FolderInput /><span>{tr("移至文件夹")}</span>
                   </button>
                   {message.folder !== 'sent' && (message.folder === 'junk'
-                    ? <button onClick={() => moveRow(message, restoreFolder(box, message))}><Inbox /><span>不是垃圾邮件</span></button>
-                    : <button onClick={() => moveRow(message, 'junk')}><ShieldAlert /><span>移至垃圾邮件</span></button>)}
+                    ? <button onClick={() => moveRow(message, restoreFolder(box, message))}><Inbox /><span>{tr("不是垃圾邮件")}</span></button>
+                    : <button onClick={() => moveRow(message, 'junk')}><ShieldAlert /><span>{tr("移至垃圾邮件")}</span></button>)}
                 </>}
               </>
             )
           )}
           {panel.type === 'more' && (
             <>
-              {box.tags.length > 0 && <h3>添加标签</h3>}
+              {box.tags.length > 0 && <h3>{tr("添加标签")}</h3>}
               {box.tags.map((t) => (
                 <button
                   key={t.id}
@@ -1564,7 +1602,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
               ))}
               <button onClick={openTags}>
                 <Tags />
-                管理标签
+                {tr("管理标签")}
               </button>
             </>
           )}
@@ -1573,17 +1611,17 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
       {purging && (
         <PanelConfirmation
           className="purge-confirm"
-          title={removingDraft ? '丢弃这封草稿？' : '永久删除这封邮件？'}
-          action={removingDraft ? '确认丢弃' : '永久删除'}
+          title={removingDraft ? tr("丢弃这封草稿？") : tr("永久删除这封邮件？")}
+          action={removingDraft ? tr("确认丢弃") : tr("永久删除")}
           onDismiss={() => setPurging(undefined)}
           onConfirm={confirmPurge}
         >
           <bdi className="purge-subject">
-            {purging.subject.trim() || (removingDraft && (purging.to.trim() || purging.cc?.trim() || purging.bcc?.trim() || purging.files[0]?.name)) || '（无主题）'}
+            {purging.subject.trim() || (removingDraft && (purging.to.trim() || purging.cc?.trim() || purging.bcc?.trim() || purging.files[0]?.name)) || tr("（无主题）")}
           </bdi>
           {removingDraft
-            ? '草稿和附件将一并删除，无法恢复。'
-            : <>这封邮件及其附件将从 <bdi>{box.email}</bdi> 的回收站中永久删除。此操作无法撤销。</>}
+            ? web.drafts.linked(purging) ? tr("这封草稿及附件也将从原邮箱删除，无法恢复。") : tr("草稿和附件将一并删除，无法恢复。")
+            : <>{tr("这封邮件及其附件将从")} <bdi>{box.email}</bdi> {tr("的回收站中永久删除。此操作无法撤销。")}</>}
         </PanelConfirmation>
       )}
       {book && <AddressBook key={id} box={box} selecting={!!writing} initial={book.initial}
@@ -1597,7 +1635,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           }
           const included = [writing.to, writing.cc, writing.bcc].some(group =>
             group?.split(divider).some(value => value.trim().toLowerCase() === email.toLowerCase()))
-          if (included) return setNotice({ text: '此联系人已在收件人中' })
+          if (included) return setNotice({ text: tr("此联系人已在收件人中") })
           changeDraft({ ...writing, to: [writing.to.trim(), email].filter(Boolean).join(', '), date: Date.now() })
         }}
       />}
@@ -1622,7 +1660,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           managed={!!runtime.login}
           beforeChange={async () => {
             try { await store.settle() }
-            catch { throw new Error('请先确认更改已保存，再继续操作。') }
+            catch { throw new Error(tr("请先确认更改已保存，再继续操作。")) }
           }}
           onRename={name => {
             const active = store.get(id) ?? box
@@ -1633,12 +1671,12 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
             setSettings(false)
             setSessions(old => { const next = { ...old }; delete next[id]; return next })
             setSendError(undefined)
-            setNotice({ text: '已移除 ' + box.email + ' 的 Aeris 资料' })
+            setNotice({ text: tr("已移除") + " " + box.email + " " + tr("的 Aeris 资料") })
             void store.remove(id)
           }}
           onRelogin={reason => {
             sessionEvents?.postMessage({ account: id })
-            if (store.protectDrafts()) onRelogin([], '此页面暂存了未保存的草稿，请用原邮箱和密码重新登录。')
+            if (store.protectDrafts()) onRelogin([], tr("此页面暂存了未保存的草稿，请用原邮箱和密码重新登录。"))
             else void store.remove(id).then(() => onRelogin(boxes.filter(b => b.id !== id), reason))
           }}
           night={night}
@@ -1662,7 +1700,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           onDisconnect={runtime.hosted ? async () => {
             await web.remove()
             setSettings(false)
-            setNotice({ text: '已退出 ' + box.email })
+            setNotice({ text: tr("已退出") + " " + box.email })
             setSessions(old => { const next = { ...old }; delete next[id]; return next })
             setSendError(undefined)
             sessionEvents?.postMessage({ account: id })
@@ -1678,7 +1716,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           onRemove={async () => {
             await web.remove()
             setSettings(false)
-            setNotice({ text: '已移除本机账户' })
+            setNotice({ text: tr("已移除本机账户") })
             setSessions(old => { const next = { ...old }; delete next[id]; return next })
             setSendError(undefined)
           }}
@@ -1690,7 +1728,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
           enter={next => {
             void store.install(next)
             setConnection(undefined)
-            setNotice({ text: '邮箱已连接' })
+            setNotice({ text: tr("邮箱已连接") })
           }} />
       ) : (
         <Connect
@@ -1719,8 +1757,8 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
       {failed ? (
         <div ref={toastRef} role="alert" className="notice liquid-surface">
           <CircleAlert size={16} aria-hidden />
-          <span>{runtime.hosted ? store.error || '无法保存更改，请检查网络' : '未保存，请检查本地空间'}</span>
-          <button onClick={store.retry}>重试</button>
+          <span>{runtime.hosted ? store.error || tr("无法保存更改，请检查网络") : tr("未保存，请检查本地空间")}</span>
+          <button onClick={store.retry}>{tr("重试")}</button>
         </div>
       ) : (
         toast && (
@@ -1742,14 +1780,14 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
             {toast.agenda && <button type="button" onClick={() => {
               setNotice(undefined)
               openAgenda(toast.agenda)
-            }}>查看</button>}
+            }}>{tr("查看")}</button>}
             {toast.job && <button type="button" disabled={handling} onClick={() => void handleJob(toast.job!)}>
-              {handling ? '正在撤销' : '撤销发送'}
+              {handling ? tr("正在撤销") : tr("撤销发送")}
             </button>}
             {toast.security && <button type="button" onClick={() => {
               setNotice(undefined)
               setSettings('security')
-            }}>查看</button>}
+            }}>{tr("查看")}</button>}
             {toast.incoming && !writing && !batch.active && (
               <button disabled={busy} onClick={() => {
                 const item = toast.incoming?.length === 1
@@ -1758,7 +1796,7 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
                 navigate({ ...start, view: 'inbox', searchScope: undefined, selected: item?.id })
                 if (item?.loaded === false && !offline) void web.read(item)
                 else if (item?.unread && !offline) void web.flag(item, 'unread', false)
-              }}>查看</button>
+              }}>{tr("查看")}</button>
             )}
             {toast.resumeId && (
               <button
@@ -1767,12 +1805,12 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
                   if (draft) navigate({ writing: draft })
                 }}
               >
-                继续写
+                {tr("继续写")}
               </button>
             )}
             {toast.undo && (
               <button title="⌘ / Ctrl + Z" onClick={undo}>
-                撤销
+                {tr("撤销")}
               </button>
             )}
           </div>

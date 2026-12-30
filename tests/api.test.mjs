@@ -399,6 +399,25 @@ test('invalid message operations and malformed drafts are rejected before the ma
   assert.deepEqual(boxes[0].mutate.mock.calls[0].arguments, [id, { starred: true }])
 })
 
+test('历史分页仅接受与目录匹配的、有界的 UID 游标，历史和首屏不能混用', async t => {
+  const { call, login, boxes } = await fixture(t)
+  const cookie = await login()
+  const focus = 'custom-' + 'b'.repeat(24)
+  const cursor = { inbox: 'inbox:44:71', [focus]: focus + ':45:72' }
+  const tooMany = Object.fromEntries(Array.from({ length: 14 }, (_, i) => {
+    const key = 'custom-' + String(i).padStart(24, '0')
+    return [key, key + ':45:72']
+  }))
+  for (const before of [null, [], {}, 'inbox:1:2', { inbox: 2 }, { inbox: 'sent:44:71' },
+    { inbox: 'inbox:0:71' }, { inbox: 'inbox:1:*' }, { inbox: 'inbox:1:4294967296' },
+    { INBOX: 'INBOX:44:71' }, { constructor: 'constructor:44:71' }, tooMany])
+    assert.equal((await call('sync', { limit: 50, before }, cookie)).status, 400)
+  assert.equal((await call('sync', { limit: 50, before: cursor, focus }, cookie)).status, 400)
+  assert.equal(boxes[0].sync.mock.callCount(), 0)
+  assert.equal((await call('sync', { limit: 50, before: cursor }, cookie)).status, 200)
+  assert.deepEqual(boxes[0].sync.mock.calls[0].arguments, [50, undefined, cursor])
+})
+
 test('permanent deletion requires one explicit trash UID in the authenticated account', async (t) => {
   const { call, login, boxes } = await fixture(t)
   const cookie = await login()
@@ -497,4 +516,72 @@ test('re-authenticating the same account keeps delivery receipts within its sess
   assert.deepEqual((await call('send', { draft }, cookie)).data, delivery)
   assert.equal(boxes[0].close.mock.callCount(), 1)
   assert.equal(boxes[1].send.mock.callCount(), 0)
+})
+
+test('原邮箱草稿接口沿用会话与账号边界，未配置时返回仅本地模式', async t => {
+  const { call, login, boxes } = await fixture(t)
+  const cookie = await login()
+  const box = boxes[0]
+  const remoteId = 'd:' + 'a'.repeat(24) + ':123:45'
+  const scope = '1'.repeat(24)
+  assert.deepEqual((await call('drafts/list', {}, cookie)).data, { supported: false, drafts: [] })
+  assert.equal((await call('drafts/delete', { remoteId }, cookie)).data.code, 'DRAFT_UNSUPPORTED')
+  const row = { remoteId, date: 1790000000000, to: '', subject: '新草稿', hasFiles: false }
+  const payload = { id: 'draft-1', date: row.date, to: '', subject: row.subject, body: '正文', files: [] }
+  Object.assign(box, {
+    listDrafts: async () => ({ supported: true, scope, drafts: [row] }),
+    saveDraft: t.mock.fn(async () => ({ remoteId, scope })),
+    readDraft: t.mock.fn(async () => ({ draft: { ...row, ...payload } })),
+    checkDraft: t.mock.fn(async () => ({ current: true })),
+    deleteDraft: t.mock.fn(async () => ({ deleted: true })),
+  })
+  assert.equal((await call('drafts/read', { remoteId })).status, 401)
+  assert.equal((await call('drafts/delete', { remoteId, account: other }, cookie)).status, 401)
+  assert.equal((await call('drafts/save', { draft: payload, email: 'other@example.test' }, cookie)).status, 401)
+  for (const op of ['read', 'check', 'delete', 'save']) {
+    for (const id of ['inbox:1:1', remoteId + ':1', remoteId + '000000000', '', null]) {
+      assert.equal((await call('drafts/' + op, { draft: payload, remoteId: id }, cookie)).status, 400)
+    }
+  }
+  for (const patch of [
+    { to: ['bob@example.test'] }, { cc: 'unfinished@' }, { bcc: 'foo@a.test\r\nTo: hidden@b.test' },
+    { to: 'foo@a.test', bcc: 'FOO@a.test' }, { id: 'oops\r\nCc: bad' }, { date: -1 },
+    { subject: 'bad\r\nTo: bob@example.test' }, { files: [{ ...draft.files[0], base64: '%%%%' }] },
+  ]) {
+    assert.equal((await call('drafts/save', { draft: { ...payload, ...patch } }, cookie)).status, 400)
+  }
+  for (const key of ['saveDraft', 'deleteDraft', 'readDraft', 'checkDraft']) assert.equal(box[key].mock.callCount(), 0)
+  assert.deepEqual((await call('drafts/save', { draft: payload }, cookie)).data, { remoteId, scope })
+  assert.equal(box.saveDraft.mock.calls[0].arguments[0].to, '')
+  const large = { ...payload, cc: 'abc@example.test', bcc: 'hidden@example.test',
+    files: [{ ...draft.files[0], base64: Buffer.alloc(8192).toString('base64') }] }
+  assert.deepEqual((await call('drafts/save', { draft: large, remoteId }, cookie)).data, { remoteId, scope })
+  const [stored, previous] = box.saveDraft.mock.calls[1].arguments
+  assert.equal(previous, remoteId)
+  assert.equal(stored.bcc, large.bcc)
+  assert.deepEqual(stored.files, large.files)
+  assert.deepEqual((await call('drafts/list', {}, cookie)).data, { supported: true, scope, drafts: [row] })
+  assert.equal((await call('drafts/read', { remoteId }, cookie)).data.draft.body, payload.body)
+  assert.deepEqual((await call('drafts/check', { remoteId }, cookie)).data, { current: true })
+  assert.deepEqual((await call('drafts/delete', { remoteId }, cookie)).data, { deleted: true })
+  for (const key of ['readDraft', 'checkDraft', 'deleteDraft']) assert.deepEqual(box[key].mock.calls[0].arguments, [remoteId])
+  assert.equal(box.send.mock.callCount(), 0)
+})
+
+test('不同会话不能并发替换同一邮箱的草稿，失败后释放写入锁', async t => {
+  const { call, login, boxes } = await fixture(t)
+  const [first, second] = [await login(), await login()]
+  const remoteId = 'd:' + 'b'.repeat(24) + ':8:90'
+  const started = Promise.withResolvers()
+  const pending = Promise.withResolvers()
+  for (const box of boxes) box.listDrafts = async () => ({ supported: true, drafts: [] })
+  boxes[0].deleteDraft = async () => { started.resolve(); return pending.promise }
+  boxes[1].deleteDraft = t.mock.fn(async () => ({ deleted: true }))
+  const removing = call('drafts/delete', { remoteId }, first)
+  await started.promise
+  assert.equal((await call('drafts/delete', { remoteId }, second)).data.code, 'DRAFT_BUSY')
+  assert.equal(boxes[1].deleteDraft.mock.callCount(), 0)
+  pending.reject(new Error('fixture-private-message'))
+  assert.equal((await removing).status, 502)
+  assert.equal((await call('drafts/delete', { remoteId }, second)).status, 200)
 })

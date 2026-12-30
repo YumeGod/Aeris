@@ -23,3 +23,13 @@ export function groupedRecipients({ to, cc = [], bcc = [] }) {
   }
   if (seen.size) return groups
 }
+
+// The draft editor keeps addresses as text. Blank headers are fine in an
+// unsent message, but never silently discard a partially typed recipient.
+export function draftRecipients({ to, cc = '', bcc = '' }) {
+  if (![to, cc, bcc].every(s => typeof s === 'string' && s.length <= 50000 && !/[\x00-\x1f\x7f]/.test(s))) return
+  const split = s => s.split(/[,，;；]/).map(a => a.trim()).filter(Boolean)
+  const groups = { to: split(to), cc: split(cc), bcc: split(bcc) }
+  if (!groups.to.length && !groups.cc.length && !groups.bcc.length) return { to: [] }
+  return groupedRecipients(groups)
+}

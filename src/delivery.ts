@@ -1,9 +1,10 @@
+import { t as tr } from './i18n.ts'
 import type { Draft, Message } from './model.ts'
 import { emailAddress, divider } from './recipients.ts'
 
 export const recipientFields = ['to', 'cc', 'bcc'] as const
 export type RecipientField = typeof recipientFields[number]
-export const recipientLabels = { to: '收件人', cc: '抄送', bcc: '密送' }
+export const recipientLabels = { get to() { return tr("收件人") }, get cc() { return tr("抄送") }, get bcc() { return tr("密送") } }
 type Addresses = Pick<Draft, RecipientField>
 type Groups = Record<RecipientField, string[]>
 interface Problem {
@@ -29,10 +30,10 @@ function collect(draft: Addresses) {
       const key = address.toLowerCase()
       const prior = seen.get(key)
       let message: string | undefined
-      if (!emailAddress.test(address)) message = '请检查' + recipientLabels[field] + '地址，多个地址用逗号隔开。'
+      if (!emailAddress.test(address)) message = tr('请检查{field}地址，多个地址用逗号隔开。', { field: recipientLabels[field] })
       else if (field === 'bcc' && prior && prior !== 'bcc')
-        message = '这个密送地址也在' + recipientLabels[prior] + '中。为保护隐私，请只保留一处。'
-      else if (!prior && seen.size >= 100) message = '收件人、抄送和密送合计最多 100 人。'
+        message = tr('这个密送地址也在{field}中。为保护隐私，请只保留一处。', { field: recipientLabels[prior] })
+      else if (!prior && seen.size >= 100) message = tr("收件人、抄送和密送合计最多 100 人。")
       if (message && !error) error = { field, message, start, end: start + address.length }
       if (!prior) {
         groups[field].push(address)
@@ -40,7 +41,7 @@ function collect(draft: Addresses) {
       }
     }
   }
-  if (!seen.size) error = { field: 'to', message: '请至少填写一位收件人、抄送人或密送人。', start: 0, end: draft.to.length }
+  if (!seen.size) error = { field: 'to', message: tr("请至少填写一位收件人、抄送人或密送人。"), start: 0, end: draft.to.length }
   return { groups, error }
 }
 

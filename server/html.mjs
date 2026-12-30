@@ -38,7 +38,7 @@ function webUrl(input, image = false) {
 
 // The editor only sends an optional, constrained alternative to the text body.
 // Never let a supplied URL cause a network or filesystem read during delivery.
-export function outgoingHtml(input, files = []) {
+export function outgoingHtml(input, files = [], importedCids) {
   if (typeof input !== 'string' || !input || input.length > 1_000_000) return {}
   const inline = new Set()
   const html = sanitizeHtml(input, {
@@ -53,11 +53,17 @@ export function outgoingHtml(input, files = []) {
         return { tagName, attribs: href && /^https?:\/\//.test(href) ? { href } : {} }
       },
       img(tagName, attrs) {
-        const match = /^cid:aeris-(0|[1-9]\d?)@inline$/.exec(attrs.src || '')
+        let src = attrs.src || ''
+        if (importedCids && /^cid:/i.test(src)) {
+          let id = src.slice(4)
+          try { id = decodeURIComponent(id) } catch { /* literal Content-ID */ }
+          src = 'cid:aeris-' + importedCids.get(id) + '@inline'
+        }
+        const match = /^cid:aeris-(0|[1-9]\d?)@inline$/.exec(src)
         const index = match ? Number(match[1]) : -1
         if (!/^image\/(?:png|jpeg|gif|webp)$/i.test(files[index]?.type)) return { tagName, attribs: {} }
         inline.add(index)
-        return { tagName, attribs: { src: attrs.src, alt: (attrs.alt || '').slice(0, 500) } }
+        return { tagName, attribs: { src, alt: (attrs.alt || '').slice(0, 500) } }
       },
     },
     exclusiveFilter: frame => frame.tag === 'img' && !frame.attribs.src,

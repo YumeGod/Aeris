@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 // The sidebar and compact menu subscribe to the same per-account state.
 export function railDisclosure(account: string, group: 'folders' | 'tags') {
   const key = 'aeris-rail:' + account + ':' + group
@@ -12,7 +13,7 @@ export function railDisclosure(account: string, group: 'folders' | 'tags') {
   }
 
   return {
-    title: group === 'folders' ? '文件夹' : '标签',
+    get title() { return group === 'folders' ? tr('文件夹') : tr('标签') },
     read: () => open,
     subscribe(listener: () => void) {
       listeners.add(listener)

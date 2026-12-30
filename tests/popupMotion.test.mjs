@@ -49,6 +49,15 @@ test('菜单与箭头共用惯性，离场前先减速，在减速途中重开�
   assert.equal(menu.animation.frames.at(-1).opacity, 1)
 })
 
+test('语言图标按钮打开菜单时保留方向，只有展开箭头参与旋转', t => {
+  const { surface, arrow: languageIcon, trigger } = fixture(t)
+  trigger.querySelector = selector => selector === '.lucide-chevron-down' ? null : languageIcon
+  const menu = surface()
+  movePopup(menu, true, 'menu', undefined, trigger)
+  assert.ok(menu.animation)
+  assert.equal(languageIcon.animation, undefined)
+})
+
 test('同一联系人列表内容更新不重放，新通知不继承旧通知的透明度与速度', t => {
   const { surface } = fixture(t)
   for (const kind of ['contacts', 'hint', 'notice']) {

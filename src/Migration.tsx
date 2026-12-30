@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { ArrowUpRight, LoaderCircle } from 'lucide-react'
 import { FactorInput } from './FactorPanel'
@@ -50,7 +51,7 @@ export function Migration({ account, factor, disabled, beforeChange, onBusy, onR
     onBusy(true)
     try {
       await beforeChange()
-      if (hasProtectedDrafts()) throw new Error('请先恢复尚未保存的草稿，再切换登录方式。')
+      if (hasProtectedDrafts()) throw new Error(tr("请先恢复尚未保存的草稿，再切换登录方式。"))
       const { url } = await request<{ url: string }>(account, 'account/migrate', {
         provider,
         currentPassword: data.get('currentPassword'),
@@ -60,7 +61,7 @@ export function Migration({ account, factor, disabled, beforeChange, onBusy, onR
       const allowed = preview
         ? target.origin === location.origin && target.pathname === '/api/mail/oauth/' + provider + '/callback'
         : target.origin === origins[provider]
-      if (!allowed) throw new Error('无法打开授权页，请检查站点配置。')
+      if (!allowed) throw new Error(tr("无法打开授权页，请检查站点配置。"))
       form.reset()
       enter('')
       window.location.assign(target.href)
@@ -68,7 +69,7 @@ export function Migration({ account, factor, disabled, beforeChange, onBusy, onR
       busy(false)
       onBusy(false)
       if (error instanceof MailError && error.code === 'DISCONNECTED') return onRelogin(error.message)
-      setProblem(error instanceof Error ? error.message : '暂时无法切换登录方式。')
+      setProblem(error instanceof Error ? error.message : tr("暂时无法切换登录方式。"))
     }
   }
 
@@ -77,7 +78,7 @@ export function Migration({ account, factor, disabled, beforeChange, onBusy, onR
     <form
       method="post"
       className="pref-auth-form pref-migration"
-      aria-label="切换登录方式"
+      aria-label={tr("切换登录方式")}
       onSubmit={submit}
       onInput={() => setProblem('')}
     >
@@ -85,7 +86,7 @@ export function Migration({ account, factor, disabled, beforeChange, onBusy, onR
         <div
           className="pref-choices"
           role="radiogroup"
-          aria-label="选择授权服务"
+          aria-label={tr("选择授权服务")}
           style={{ '--pref-count': providers.length, '--pref-index': providers.indexOf(provider) } as CSSProperties}
         >
           <i className="pref-selection" aria-hidden />
@@ -108,17 +109,16 @@ export function Migration({ account, factor, disabled, beforeChange, onBusy, onR
         </div>
       )}
       <p>
-        请在 {labels[provider]} 授权同一邮箱 <bdi>{account.email}</bdi>。成功后会替换原连接、退出其他设备，保留
-        Aeris 密码和全部站内资料。
+        {tr("请在")} {labels[provider]} {tr("授权同一邮箱")} <bdi>{account.email}</bdi>{tr("。成功后会替换原连接、退出其他设备，保留 Aeris 密码和全部站内资料。")}
       </p>
       <input name="username" type="hidden" autoComplete="username" value={account.email} />
       <div className="credential">
-        <label htmlFor={id}>Aeris 密码</label>
+        <label htmlFor={id}>{tr("Aeris 密码")}</label>
         <input
           id={id}
           name="currentPassword"
           type={shown ? 'text' : 'password'}
-          placeholder="输入当前密码"
+          placeholder={tr("输入当前密码")}
           spellCheck={false}
           autoCapitalize="none"
           autoCorrect="off"
@@ -127,7 +127,7 @@ export function Migration({ account, factor, disabled, beforeChange, onBusy, onR
           disabled={locked}
           maxLength={1024}
         />
-        <PasswordEye visible={shown} label="当前密码" onToggle={() => show(!shown)} disabled={locked} />
+        <PasswordEye visible={shown} label={tr("当前密码")} onToggle={() => show(!shown)} disabled={locked} />
       </div>
       {factor && <FactorInput value={code} onChange={enter} disabled={locked} />}
       {problem && (
@@ -137,11 +137,11 @@ export function Migration({ account, factor, disabled, beforeChange, onBusy, onR
       )}
       <div className="aeris-panel-actions">
         <button type="button" onClick={onCancel} disabled={locked}>
-          取消
+          {tr("取消")}
         </button>
         <button type="submit" className="panel-primary" disabled={locked}>
           {pending ? <LoaderCircle className="login-busy" aria-hidden /> : <ArrowUpRight aria-hidden />}
-          前往 {labels[provider]}
+          {tr("前往")} {labels[provider]}
         </button>
       </div>
     </form>

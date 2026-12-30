@@ -645,8 +645,15 @@
   .mail .hint {
     display: none;
   }
-  .mail .notice {
-    bottom: calc(max(env(safe-area-inset-bottom), 2.7dvh, 14px) + 70px);
+  .mail .notice.liquid-surface {
+    --notice-bottom: calc(max(env(safe-area-inset-bottom), 2.7dvh, 14px) + 70px);
+    bottom: var(--notice-bottom);
+    translate: -50% clamp(calc(100% + var(--notice-bottom) + 8px - 100dvh),
+      calc(var(--notice-bottom) - var(--dock-menu-clearance, 0px)), 0px);
+    transition:
+      translate var(--quick) var(--ease-out),
+      --shine-x var(--smooth) var(--ease-out),
+      --shine-y var(--glide) var(--ease-out);
   }
 }
 @media (prefers-reduced-motion: reduce) {

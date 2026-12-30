@@ -235,7 +235,7 @@
     width: 22px;
     height: 21px;
     border-radius: 7px;
-    font: 500 12px/1 system-ui;
+    font: 550 12px/1 var(--ui-font);
     color: var(--sub);
     background: var(--control-fill);
     box-shadow:

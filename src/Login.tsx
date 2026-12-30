@@ -1,16 +1,22 @@
+import { t as tr } from './i18n.ts'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, Check, LoaderCircle, LockKeyhole, Mail, X } from 'lucide-react'
 import { PasswordEye } from './PasswordEye'
+import { InterfaceTools } from './LanguageSwitch'
+import { Lookup, ReviewStatus, reviewLabel, useReview } from './Review'
+import { canRegister, reviewCode, type Application, type Receipt } from './registration'
 import { FactorChallenge } from './FactorChallenge'
 import { Recovery } from './Recovery'
 import { Connect } from './Connect'
 import { Icon } from './Controls'
+import { Hint } from './Hint'
 import { GlassSelect } from './GlassSelect'
 import { loginAddress, loginSuffixes } from './mailSuffix'
 import { useSuffixMotion } from './useSuffixMotion'
 import { dismissDialog, useDialog } from './dialog'
 import { motionStyle } from './motion'
 import { useNight } from './useNight'
+import { loginTheme, rememberLoginTheme } from './loginTheme'
 import { FactorRequired, finishOAuth, hasProtectedDrafts, signIn, runtime, type Enrollment } from './persistence'
 import { MailError, request } from './remote'
 import { defaultPreferences, type Mailbox, type Provider } from './model'
@@ -51,7 +57,10 @@ type Options = {
   onStart?: () => void
 }
 
-function Registration({ enrollment, close, submit, changeStep }: {
+type RegistrationView = 'form' | 'invite' | 'lookup' | 'status' | 'finish' | 'forget'
+function Registration({ enrollment, close, submit, changeStep, tracker, progress }: {
+  tracker: ReturnType<typeof useReview>
+  progress: boolean
   changeStep: ChangeStep
   enrollment?: Enrollment
   close: () => void
@@ -62,37 +71,68 @@ function Registration({ enrollment, close, submit, changeStep }: {
   const [complete, setComplete] = useState(false)
   const login = runtime.login!
   const review = !enrollment && login.approvalRequired
-  const [approved, setApproved] = useState(false)
-  const applying = review && !approved
-  const [submitted, setSubmitted] = useState(false)
-  const back = () => { if (!busy) close() }
+  const [view, setView] = useState<RegistrationView>(progress ? tracker.receipt ? 'status' : 'lookup' : 'form')
+  const applying = review && view === 'form'
+  // Keep the password step stable while a background refresh or successful
+  // sign-in updates the receipt. Validate the live grant again on submit.
+  const [identity, setIdentity] = useState<Application>()
+  const approved = view === 'finish' ? identity : undefined
+  const move = (next: RegistrationView, reverse = false) => changeStep(reverse ? 'return' : 'expand', () => {
+    setProblem('')
+    setView(next)
+  })
+  const back = () => {
+    if (busy) return
+    if (!complete && (view === 'forget' || approved)) move('status', true)
+    else close()
+  }
+  if (view === 'lookup') return <Lookup review={tracker} changeStep={changeStep} show={() => setView('status')}
+    previous={!!tracker.receipt || !progress} back={() => tracker.receipt ? move('status', true) : progress ? back() : move('form', true)} />
+  if (view === 'status') return <ReviewStatus review={tracker} back={back}
+    finish={() => { setIdentity(tracker.result); move('finish') }}
+    lookup={() => move('lookup')} forget={() => move('forget')} />
+  if (view === 'forget') return <>
+    <StepHeader title={tr('忘记申请进度？')} back={back} previous busy={false}>
+      {tracker.result && ['pending', 'approved'].includes(tracker.result.status)
+        ? tr('仅清除此标签页中的记录，申请仍然有效。请先保存查询码。')
+        : tracker.result?.email}
+    </StepHeader>
+    <button type="button" className="flow-submit liquid-control primary" data-track="submit"
+      onClick={() => { tracker.remember(); close() }}>{tr('确认忘记')}</button>
+    <div className="account-links"><button type="button" onClick={back}>{tr('保留进度')}</button></div>
+  </>
   async function register(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (busy) return
-    if (complete || submitted) return back()
+    if (complete) return back()
     const form = new FormData(e.currentTarget)
-    const email = String(form.get('username')).trim() + '@' + login.domain
-    const name = String(form.get('name') || '').trim()
+    const email = approved?.email ?? String(form.get('username')).trim() + '@' + login.domain
+    const name = approved?.name ?? String(form.get('name') || '').trim()
     if (applying) {
       setBusy(true)
       try {
-        const result = await request<{ submitted:boolean }>(null, 'account/apply', { email, name })
-        if (!result?.submitted) throw Error('未能确认申请状态，请稍后再试。')
-        changeStep('return', () => setSubmitted(true))
+        const result = await request<Receipt & { submitted: boolean }>(null, 'account/apply', { email, name })
+        if (!result?.submitted || !result.code || !reviewCode(result.code) || !Number.isSafeInteger(result.expiresAt))
+          throw Error(tr('未能确认申请状态，请稍后再试。'))
+        tracker.remember(result, { email, name, createdAt: Date.now(), expiresAt: result.expiresAt, status: 'pending' })
+        move('status', true)
       } catch (err) {
         setProblem((err as Error).message)
       } finally { setBusy(false) }
       return
     }
+    if (approved && (!canRegister(tracker.result) || tracker.result?.email !== email || !tracker.receipt))
+      return setProblem(tr('注册资格已变更，请返回核对申请进度。'))
     const password = String(form.get('password'))
-    if (Array.from(password).length < 12 || !password.trim()) return setProblem('请设置至少 12 个字符的密码。')
-    if (password !== form.get('confirm')) return setProblem('两次输入的密码不一致。')
+    if (Array.from(password).length < 12 || !password.trim()) return setProblem(tr("请设置至少 12 个字符的密码。"))
+    if (password !== form.get('confirm')) return setProblem(tr("两次输入的密码不一致。"))
     setBusy(true)
     setProblem('')
     try {
       await submit({ password, ...(!enrollment && {
-        email, name, inviteCode: String(form.get('inviteCode') || ''),
+        email, name, inviteCode: approved ? tracker.receipt!.code : String(form.get('inviteCode') || ''),
       }) })
+      if (approved || tracker.result?.email === email) tracker.remember()
     } catch (err) {
       if (err instanceof MailError && ['CREATED','REGISTER_UNKNOWN','OAUTH','ACCOUNT_EXISTS'].includes(err.code))
         setComplete(true)
@@ -100,48 +140,50 @@ function Registration({ enrollment, close, submit, changeStep }: {
       setBusy(false)
     }
   }
-  const title = enrollment ? '设置 Aeris 密码' : submitted ? '申请已提交' : applying ? '申请邮箱' : '创建邮箱'
+  const title = enrollment ? tr("设置 Aeris 密码") : approved ? tr('完成注册') : applying ? tr("申请邮箱") : tr("创建邮箱")
   return (
     <form aria-label={title} onSubmit={register} method="post" onChange={() => { if (!complete) setProblem('') }}>
-      <StepHeader title={title} back={back} busy={busy}>{enrollment?.email}</StepHeader>
+      <StepHeader title={title} back={back} previous={!!approved && !complete} busy={busy}>
+        {enrollment?.email ?? approved?.email}
+      </StepHeader>
       <div className="connect-body connect-second">
-        {submitted ? <p role="status">请联系站长领取审核通过后的专属邀请码，再回来完成注册。</p> : !enrollment && <>
-          <label>邮箱账号
+        {!approved && !enrollment && <>
+          <label>{tr("邮箱账号")}
             <span className="register-address" data-track="first">
               <input name="username" defaultValue={preview?.newUser} autoComplete="username" required spellCheck={false} maxLength={64}
-                autoCapitalize="none" placeholder="用户名" readOnly={busy} pattern="[a-zA-Z0-9._\-]+"/>
+                autoCapitalize="none" placeholder={tr("用户名")} readOnly={busy} pattern="[a-zA-Z0-9._\-]+"/>
               <bdi>@{login.domain}</bdi>
             </span>
           </label>
-          <label>显示名称<input data-track="second" name="name" autoComplete="name" placeholder="选填" maxLength={80} readOnly={busy}/></label>
-          {!applying && login.inviteRequired && <label>邀请码<input name="inviteCode" defaultValue={login.generatedInvite ? '' : preview?.invite} required type="password"
-            placeholder="管理员提供的邀请码" autoComplete="off" maxLength={256} readOnly={busy}/></label>}
+          <label>{tr("显示名称")}<input data-track="second" name="name" autoComplete="name" placeholder={tr("选填")} maxLength={80} readOnly={busy}/></label>
+          {!applying && login.inviteRequired && <label>{tr("邀请码")}<input name="inviteCode" defaultValue={login.generatedInvite ? '' : preview?.invite} required type="password"
+            placeholder={tr("管理员提供的邀请码")} autoComplete="off" maxLength={256} readOnly={busy}/></label>}
         </>}
-        {!applying && <><label>{enrollment ? 'Aeris 登录密码' : '邮箱密码'}
-          <input name="password" type="password" data-track={enrollment ? 'first' : undefined} defaultValue={preview?.password} autoComplete="new-password" placeholder="至少 12 个字符"
+        {!applying && <><label>{enrollment ? tr("Aeris 登录密码") : tr("邮箱密码")}
+          <input name="password" type="password" data-track={enrollment || approved ? 'first' : undefined} defaultValue={preview?.password} autoComplete="new-password" placeholder={tr("至少 12 个字符")}
             required maxLength={256} readOnly={busy}/>
         </label>
-        <label>确认密码<input name="confirm" type="password" data-track={enrollment ? 'second' : undefined} defaultValue={preview?.password} autoComplete="new-password" required
-          placeholder="再次输入密码" maxLength={256} readOnly={busy}/></label></>}
-        {applying && !submitted ? <p>站长审核通过后会提供专属邀请码，届时再设置邮箱密码。</p>
-          : !submitted && preview ? <p>本地模拟 · 已填入测试资料，请勿使用真实密码。</p>
-          : enrollment && <p>授权信息将加密保存。下次可以用邮箱地址和此密码直接登录。</p>}
+        <label>{tr("确认密码")}<input name="confirm" type="password" data-track={enrollment || approved ? 'second' : undefined} defaultValue={preview?.password} autoComplete="new-password" required
+          placeholder={tr("再次输入密码")} maxLength={256} readOnly={busy}/></label></>}
+        {applying ? <p>{tr('提交后请保存查询码，审核通过后可直接设置密码。重复提交时请使用首次申请的查询码。')}</p>
+          : preview ? <p>{tr("本地模拟 · 已填入测试资料，请勿使用真实密码。")}</p>
+          : enrollment && <p>{tr("授权信息将加密保存。下次可以用邮箱地址和此密码直接登录。")}</p>}
       </div>
       <StepFeedback inline message={problem}/>
       <StepAction busy={busy}>
-        {complete || submitted ? '返回登录' : applying ? '提交申请' : enrollment ? '设置并登录' : '创建并登录'}
+        {complete ? tr("返回登录") : applying ? tr("提交申请") : enrollment ? tr("设置并登录") : tr("创建并登录")}
       </StepAction>
-      {review && !complete && !submitted && <div className="account-links">
-        <button type="button" disabled={busy} onClick={() => changeStep(approved ? 'return' : 'expand', () => {
-          setProblem('')
-          setApproved(!approved)
-        })}>{approved ? '还没有邀请码，先申请' : '已有邀请码，完成注册'}</button>
+      {review && !complete && !approved && <div className="account-links review-links">
+        <button type="button" disabled={busy} onClick={() => move('lookup')}>{tr('查询申请进度')}</button>
+        <button type="button" disabled={busy} onClick={() => move(applying ? 'invite' : 'form', !applying)}>
+          {applying ? tr('已有邀请码') : tr('申请邮箱')}
+        </button>
       </div>}
     </form>
   )
 }
 
-type Screen = 'recover' | 'create' | 'connect' | 'repair' | 'password'
+type Screen = 'recover' | 'progress' | 'create' | 'connect' | 'repair' | 'password'
 function LoginForm({ boxes, enter, beforeLeave, disabled, initialFactor, enrollment, clearEnrollment, onStart,
   pending, setPending, header, footer, verifying = false, embedded = false }: Options & {
   pending: LoginAction
@@ -184,8 +226,11 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, initialFactor, enrollm
     return () => cancelAnimationFrame(frame)
   }, [initialFactor])
   const page = factor ? 'factor' : enrollment ? 'authorize' : sheet ?? 'login'
+  const tracker = useReview(login.domain ?? '', !locked && !verifying && ['login', 'create', 'progress'].includes(page))
+  const progress = !!tracker.receipt || login.applicationLookup
   const open = (next: Screen) => {
     setVisible(false)
+    if (next === 'progress' && tracker.receipt) void tracker.refresh()
     changeStep('expand', () => {
       if (next !== 'repair') clear()
       setSheet(next)
@@ -215,14 +260,14 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, initialFactor, enrollm
     setPending(provider)
     try {
       await beforeLeave?.()
-      if (hasProtectedDrafts()) throw new Error('跳转授权会丢失尚未恢复的草稿。请先在本页用原邮箱和密码登录。')
+      if (hasProtectedDrafts()) throw new Error(tr("跳转授权会丢失尚未恢复的草稿。请先在本页用原邮箱和密码登录。"))
       const { url } = await request<{ url: string }>(null, 'oauth/start', { provider })
       const valid = provider === 'google' ? 'https://accounts.google.com' : 'https://login.microsoftonline.com'
       const target = new URL(url)
       const allowed = preview
         ? target.origin === location.origin && target.pathname === '/api/mail/oauth/' + provider + '/callback'
         : target.origin === valid
-      if (!allowed) throw new Error('无法打开授权页，请检查登录配置。')
+      if (!allowed) throw new Error(tr("无法打开授权页，请检查登录配置。"))
       window.location.assign(url)
     } catch (err) {
       setProblem((err as Error).message)
@@ -252,61 +297,68 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, initialFactor, enrollm
     }
   }
   const passwordForm = (
-    <form className="account-form" method="post" onSubmit={submit} onChange={clear} aria-label="账号登录">
+    <form className="account-form" method="post" onSubmit={submit} onChange={clear} aria-label={tr("账号登录")}>
       <div className="login-choice credential account-address" data-track="first"
         onClick={e => { if (!(e.target as Element).closest('button')) username.current?.focus() }}>
         <Mail aria-hidden/>
-        <input ref={username} name="username" aria-label="邮箱账号" aria-describedby={suffix && !explicit ? suffixId : undefined}
-          placeholder={suffix ? '邮箱账号' : '邮箱地址'} type={suffix ? 'text' : 'email'}
+        <input ref={username} name="username" aria-label={tr("邮箱账号")} aria-describedby={suffix && !explicit ? suffixId : undefined}
+          placeholder={suffix ? tr("邮箱账号") : tr("邮箱地址")} type={suffix ? 'text' : 'email'}
           autoCapitalize="none" autoComplete="username" spellCheck={false} inputMode="email" dir="ltr" required
           maxLength={254} value={email} onChange={e => setEmail(e.currentTarget.value)} readOnly={locked}/>
         {suffix && <span ref={suffixMotion.ref} className="login-suffix" id={suffixId} inert={explicit} aria-hidden={explicit}>
           {suffixes.length === 1 ? <bdi title={'@' + suffix}>@{suffix}</bdi> :
-            <GlassSelect label="邮箱后缀" value={suffix} options={suffixes} inline disabled={locked || explicit}
+            <GlassSelect label={tr("邮箱后缀")} value={suffix} options={suffixes} inline disabled={locked || explicit}
               onChange={value => { suffixMotion.capture(value); setSuffix(value); clear(); username.current?.focus({ preventScroll: true }) }}/>}
         </span>}
       </div>
       <label className="login-choice credential" data-track="second">
         <LockKeyhole aria-hidden/>
-        <input name="password" aria-label="登录密码" defaultValue={recovered ? undefined : preview?.password} ref={secret} placeholder={ownMailbox ? '登录密码' : 'Aeris 登录密码'} required
+        <input name="password" aria-label={tr("登录密码")} defaultValue={recovered ? undefined : preview?.password} ref={secret} placeholder={ownMailbox ? tr("登录密码") : tr("Aeris 登录密码")} required
           type={visible ? 'text' : 'password'} autoComplete="current-password" maxLength={1024} readOnly={locked}/>
-        <PasswordEye label="密码" visible={visible} disabled={locked} onToggle={() => setVisible(!visible)} />
+        <PasswordEye label={tr("密码")} visible={visible} disabled={locked} onToggle={() => setVisible(!visible)} />
       </label>
       <button type="submit" className="login-choice login-go liquid-control primary" data-track="submit" disabled={locked}
-        aria-label="登录" aria-busy={pending === 'password'}>
-        {disabled ? <Check/> : pending === 'password' ? <LoaderCircle className="login-busy"/> : <><span>登录</span><ArrowRight/></>}
+        aria-label={tr("登录")} aria-busy={pending === 'password'}>
+        {disabled ? <Check/> : pending === 'password' ? <LoaderCircle className="login-busy"/> : <><span>{tr("登录")}</span><ArrowRight/></>}
       </button>
     </form>
   )
-  const forgot = <button disabled={locked} onClick={() => open('recover')}>忘记密码</button>
+  const forgot = <button disabled={locked} onClick={() => open('recover')}>{tr("忘记密码")}</button>
   const complete = <div className="flow-feedback" inert={!recovered}>
-    <div><p className="recovery-complete" role={recovered ? 'status' : undefined}>密码已重设，请使用新密码登录。</p></div>
+    <div><p className="recovery-complete" role={recovered ? 'status' : undefined}>{tr("密码已重设，请使用新密码登录。")}</p></div>
   </div>
   const credentials = <>
     {!oauthOnly && passwordForm}
     {!oauthOnly && complete}
     <StepFeedback message={page === 'login' ? problem : ''} repair={repair ? () => open('repair') : undefined}/>
-    {providers.length > 0 && <div className={oauthOnly ? 'account-form oauth-actions' : 'login-providers'} role="group" aria-label="快捷登录">
+    {providers.length > 0 && <div className={oauthOnly ? 'account-form oauth-actions' : 'login-providers'} role="group" aria-label={tr("快捷登录")}>
       {providers.map((provider, index) => (
         <button key={provider} type="button" data-provider={provider}
           className={oauthOnly ? 'login-choice login-go liquid-control primary' : 'login-provider liquid-control'}
           data-track={oauthOnly ? index === 0 ? 'first' : 'second' : undefined}
-          aria-label={'使用 ' + labels[provider] + ' 登录'} aria-busy={pending === provider}
+          aria-label={tr('使用 {provider} 登录', { provider: labels[provider] })} aria-busy={pending === provider}
           disabled={locked} onClick={() => void begin(provider)}>
           {pending === provider ? <LoaderCircle className="login-busy" aria-hidden/> : <ProviderIcon provider={provider}/>}
-          <span aria-hidden>{oauthOnly ? '使用 ' + labels[provider] + ' 登录' : labels[provider]}</span>
+          <span aria-hidden>{oauthOnly ? tr('使用 {provider} 登录', { provider: labels[provider] }) : labels[provider]}</span>
         </button>
       ))}
     </div>}
     <div className="account-links">
-      {oauthOnly && <button disabled={locked} onClick={() => open('password')}>使用 Aeris 密码登录</button>}
-      {login.registration && <button disabled={locked} onClick={() => open('create')}>创建邮箱</button>}
+      {oauthOnly && <button disabled={locked} onClick={() => open('password')}>{tr("使用 Aeris 密码登录")}</button>}
+      {login.registration && !(login.approvalRequired && tracker.receipt) &&
+        <button disabled={locked} onClick={() => open('create')}>{login.approvalRequired ? tr('申请邮箱') : tr("创建邮箱")}</button>}
+      {progress && login.approvalRequired && <button disabled={locked} className="review-notice"
+        data-ready={canRegister(tracker.result)} onClick={() => open('progress')} aria-live="polite">
+        {tracker.result?.status === 'pending' ? tr('申请进度') : reviewLabel(tracker.result)}
+      </button>}
       {manual && <button disabled={locked} onClick={() => open('connect')}>
-        {login.domain || providers.length ? '其他邮箱' : '添加已有邮箱'}
+        {login.domain || providers.length ? tr("其他邮箱") : tr("添加已有邮箱")}
       </button>}
       {!oauthOnly && forgot}
     </div>
-    {preview && <p className="preview-note">本地模拟 · 仅使用测试资料，邮件不会投递</p>}
+    {progress && !login.approvalRequired && <button className="login-cancel" disabled={locked}
+      onClick={() => open('progress')} aria-live="polite">{reviewLabel(tracker.result)}</button>}
+    {preview && <p className="preview-note">{tr("本地模拟 · 仅使用测试资料，邮件不会投递")}</p>}
   </>
   return (
     <section className={embedded ? 'login-inner' : 'login-center'} data-page={page} ref={center}>
@@ -316,7 +368,7 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, initialFactor, enrollm
           {header}
           <div className={embedded ? 'add-account-form' : 'login-stage'}>
             <div className="login-fields" inert={verifying}>{credentials}</div>
-            {verifying && <div className="login-verifying" role="status" aria-label={disabled ? '登录成功' : '正在验证邮箱'}>
+            {verifying && <div className="login-verifying" role="status" aria-label={disabled ? tr("登录成功") : tr("正在验证邮箱")}>
               {disabled ? <Check/> : <LoaderCircle className="login-busy"/>}
             </div>}
           </div>
@@ -331,12 +383,12 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, initialFactor, enrollm
               if (secret.current) secret.current.value = ''
               setSheet(oauthOnly ? 'password' : undefined)
             })}/> : page === 'password' ? <>
-            <StepHeader title="密码登录" back={dismiss} busy={locked}>使用绑定邮箱时设置的 Aeris 密码</StepHeader>
+            <StepHeader title={tr("密码登录")} back={dismiss} busy={locked}>{tr("使用绑定邮箱时设置的 Aeris 密码")}</StepHeader>
             {passwordForm}
             {complete}
             <StepFeedback message={problem}/>
             <div className="account-links">{forgot}</div>
-            {preview && <p className="preview-note">本地模拟 · 请勿使用真实密码</p>}
+            {preview && <p className="preview-note">{tr("本地模拟 · 请勿使用真实密码")}</p>}
           </> : page === 'connect' || page === 'repair' ? (
             <Connect changeStep={changeStep} onClose={dismiss} onVerified={enter} repairEmail={page === 'repair' ? address : undefined}
               onConnect={async (config, password) => {
@@ -344,7 +396,7 @@ function LoginForm({ boxes, enter, beforeLeave, disabled, initialFactor, enrollm
                 enter(await signIn(page === 'repair' ? 'update' : 'link', {config, password}, boxes))
               }}/>
           ) : (
-            <Registration enrollment={enrollment} close={dismiss} changeStep={changeStep} submit={async data => {
+            <Registration tracker={tracker} progress={page === 'progress'} enrollment={enrollment} close={dismiss} changeStep={changeStep} submit={async data => {
               await beforeLeave?.()
               try {
                 enter(await signIn(enrollment ? 'authorize' : 'create', { ...data, ticket: enrollment?.enroll }, boxes))
@@ -369,11 +421,11 @@ export function AddAccount(props: Options & { onClose: () => void }) {
     if (back) return back.click()
     if (!pending) dismissDialog(panel.current, props.onClose)
   }
-  return <dialog className="liquid-surface aeris-panel login-add" ref={panel} aria-label="添加邮箱"
+  return <dialog className="liquid-surface aeris-panel login-add" ref={panel} aria-label={tr("添加邮箱")}
     onCancel={e => { e.preventDefault(); close() }} onClick={e => { if (e.target === panel.current) close() }}>
     <LoginForm {...props} embedded pending={pending} setPending={setPending}
       header={<header className="aeris-panel-head">
-        <h2>添加邮箱</h2><Icon label="关闭登录窗口" icon={X} disabled={!!pending} onClick={close}/>
+        <h2>{tr("添加邮箱")}</h2><Icon label={tr("关闭登录窗口")} icon={X} disabled={!!pending} onClick={close}/>
       </header>}
       enter={box => dismissDialog(panel.current, () => props.enter(box))}/>
   </dialog>
@@ -386,13 +438,15 @@ type WelcomeProps = {
   enter: (box: Mailbox) => void; done?: () => void; cancel: () => void
 }
 
-function LoginFrame({ opening = false, waiting = false, done, rain, title, children }: {
+export function LoginFrame({ opening = false, waiting = false, done, rain, title, children, signIn = false }: {
+  signIn?: boolean
   opening?: boolean; waiting?: boolean; done?: () => void; rain: ReactNode; title: string; children: ReactNode
 }) {
   const root = useRef<HTMLElement>(null)
   const shell = useRef<HTMLDivElement>(null)
   const optics = useRef<ReturnType<typeof createLoginOptics> | null>(null)
-  const night = useNight()
+  const [mode, setMode] = useState(() => loginTheme().theme)
+  const night = useNight(mode)
   useReflections(root)
   const { opaque } = usePopupOptics(root)
   useLayoutEffect(() => {
@@ -454,11 +508,16 @@ function LoginFrame({ opening = false, waiting = false, done, rain, title, child
       <canvas aria-hidden className="login-canvas"/>
       <div aria-hidden className="rain">{rain}</div>
       <div className="login-scroll" inert={opening || waiting} aria-busy={waiting || undefined}>
+        <InterfaceTools night={night} onTheme={next => {
+          setMode(next)
+          rememberLoginTheme(next, signIn)
+        }} />
         <div className="login-frame">
           <div ref={shell} className="login-shell liquid-surface" aria-hidden />
           {children}
         </div>
       </div>
+      {!opening && <Hint />}
     </main>
   )
 }
@@ -466,17 +525,17 @@ function LoginFrame({ opening = false, waiting = false, done, rain, title, child
 export function StartupError({ retry, rain }: { retry: () => Promise<void>; rain: ReactNode }) {
   const [pending, setPending] = useState(false)
   return (
-    <LoginFrame title="打开 Aeris" rain={rain}>
+    <LoginFrame title={tr("打开 Aeris")} rain={rain}>
       <section className="login-center">
         <div className="login-emblem" aria-hidden><img src="/aeris.svg" width={60} height={60} alt=""/></div>
         <h1>Aeris</h1>
-        <p role="alert" className="login-subtitle">无法打开邮箱，请检查网络、服务和浏览器存储。</p>
+        <p role="alert" className="login-subtitle">{tr("无法打开邮箱，请检查网络、服务和浏览器存储。")}</p>
         <div className="account-form">
           <button className="login-go liquid-control primary" disabled={pending} onClick={async () => {
             setPending(true)
             try { await retry() } finally { setPending(false) }
           }}>
-            {pending ? <><LoaderCircle className="login-busy" />正在重试…</> : '重试'}
+            {pending ? <><LoaderCircle className="login-busy" />{tr("正在重试…")}</> : tr("重试")}
           </button>
         </div>
       </section>
@@ -511,17 +570,17 @@ export function Welcome({ boxes, prepare, reason, ticket, rain, opening, enter, 
     })
   }, [ticket])
   return (
-    <LoginFrame title="登录 Aeris" rain={rain} opening={opening && !!done} waiting={opening && !done} done={done}>
+    <LoginFrame signIn title={tr("登录 Aeris")} rain={rain} opening={opening && !!done} waiting={opening && !done} done={done}>
       <LoginForm boxes={boxes} enter={enter} disabled={opening} initialFactor={factor} enrollment={enrollment}
         pending={pending} setPending={setPending} verifying={verifying}
         clearEnrollment={() => { setEnrollment(undefined); setFactor(undefined); setVerifying(false) }} onStart={() => setError('')}
         header={<>
           <h1>Aeris</h1>
-          <p className="login-subtitle">{opening ? '登录成功' : verifying ? '正在验证邮箱…' : siteDomain || '登录你的邮箱'}</p>
+          <p className="login-subtitle">{opening ? tr("登录成功") : verifying ? tr("正在验证邮箱…") : siteDomain || tr("登录你的邮箱")}</p>
         </>}
         footer={<>
           <StepFeedback message={error}/>
-          {canGoBack.current && !verifying && <button className="login-cancel" disabled={opening || !!pending} onClick={cancel}>返回邮箱</button>}
+          {canGoBack.current && !verifying && <button className="login-cancel" disabled={opening || !!pending} onClick={cancel}>{tr("返回邮箱")}</button>}
         </>}/>
     </LoginFrame>
   )

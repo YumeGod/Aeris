@@ -15,6 +15,7 @@ export interface ConnectionConfig extends MailProfile {
 }
 export type CustomFolderId = `custom-${string}`
 export type Folder = 'inbox' | 'sent' | 'archive' | 'trash' | 'junk' | CustomFolderId
+export type ByFolder<T> = Partial<Record<Folder, T>>
 export interface MailFolder {
   id: CustomFolderId
   name: string
@@ -45,6 +46,7 @@ export interface Reminder {
   at: number
 }
 export interface Preferences {
+  syncDrafts?: boolean
   undoSeconds?: number
   templates?: LetterTemplate[]
   reminders?: Reminder[]
@@ -129,6 +131,10 @@ export interface Message {
   files: File[]
 }
 export interface Draft {
+  imap?: { state: 'queued' | 'synced' | 'conflict' | 'uncertain'; remoteId?: string; scope?: string }
+  // List-only IMAP envelopes are never written to the vault.
+  envelopeOnly?: boolean
+  hasFiles?: boolean
   html?: string
   inReplyTo?: string
   id: string
@@ -152,6 +158,10 @@ export interface Mailbox {
   contacts?: Contact[]
   folders?: MailFolder[]
   skippedFolders?: string[]
+  // UID windows and counts live with the mail cache, never in the account profile.
+  history?: ByFolder<string>
+  windows?: ByFolder<{ generation: string; ranges: [first: number, last: number][] }>
+  unreadCounts?: ByFolder<number>
   remote?: MailProfile
   lastSync?: number
   hasMore?: boolean

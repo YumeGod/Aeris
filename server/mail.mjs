@@ -1,11 +1,13 @@
 import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
+import { draftOperations } from './drafts.mjs'
 import {
   MailError, composeMime, describeParts, maxBytes, preview, readLargePreview, readMime, summary,
 } from './mime.mjs'
 import { searchCriteria, searchPage, searchScope } from './search.mjs'
+import { countOf, folderUnread, historyUids, readStatus } from './history.mjs'
 import {
-  customFolder, folderIndex, manageFolders, syncFolders, systemFolders, validFolder,
+  customFolder, folderIndex, gmailArchiveFilter, manageFolders, syncFolders, systemFolders, validFolder,
 } from './folders.mjs'
 
 export { validFolder }
@@ -27,6 +29,15 @@ export function validMessageId(id) {
   const [folder, validity, uid, extra] = id.split(':')
   return extra === undefined && validFolder(folder) && validNumber(validity) && validNumber(uid)
 }
+
+export function validHistory(before) {
+  if (!before || typeof before !== 'object' || Array.isArray(before)) return false
+  const keys = Object.keys(before)
+  return keys.length > 0 && keys.length <= 13 &&
+    keys.every(folder => validMessageId(before[folder]) && before[folder].split(':')[0] === folder)
+}
+
+const staleHistory = () => Object.assign(new MailError('HISTORY_STALE', '文件夹已变动，请重新同步后查看。'), { status: 409 })
 
 function parseId(id) {
   if (!validMessageId(id)) throw stale()
@@ -65,8 +76,12 @@ async function openMessage(client, paths, key, writing, query = details) {
   const box = await client.mailboxOpen(path, { readOnly: !writing })
   if (!box || String(box.uidValidity) !== key.validity) throw stale()
   if (writing && box.readOnly) throw new MailError('READ_ONLY', '这个邮件夹是只读的。')
-  const meta = await client.fetchOne(key.uid, writing ? { uid: true, flags: true } : query, byUid)
+  const fields = writing ? { uid: true, flags: true, ...(query.labels && { labels: true }) } : query
+  const gmail = key.folder === 'archive' && client.capabilities.has('X-GM-EXT-1')
+  const meta = await client.fetchOne(key.uid, gmail ? { ...fields, labels: true } : fields, byUid)
   if (meta?.uid !== key.uid || meta.flags?.has('\\Deleted')) throw stale()
+  if (gmail && (!(meta.labels instanceof Set) || meta.flags?.has('\\Draft') ||
+    [...meta.labels].some(label => /^\\(?:drafts?|inbox|sent|spam|trash)$/i.test(label)))) throw stale()
   return meta
 }
 
@@ -82,7 +97,7 @@ async function rawMessage(client, key, size) {
   return row.source
 }
 
-async function loadFolder(client, path, folder, owner, limit, optional) {
+async function loadFolder(client, path, folder, owner, limit, { optional, before, status, filter }) {
   let box
   try {
     box = await client.mailboxOpen(path, { readOnly: true })
@@ -93,18 +108,50 @@ async function loadFolder(client, path, folder, owner, limit, optional) {
     throw err
   }
   if (!box || !validNumber(box.uidValidity)) throw stale()
-  const cursor = validNumber(box.uidNext) ? String(box.uidValidity) + ':' + box.uidNext : undefined
-  if (!box.exists) return { messages: [], hasMore: false, cursor }
-  const start = Math.max(1, box.exists - limit + 1)
-  const rows = await client.fetchAll(`${start}:${box.exists}`, details)
-  return { messages: await summaries(client, box, folder, owner, rows), hasMore: start > 1, cursor }
+  const generation = String(box.uidValidity)
+  if (before && before.validity !== generation) throw staleHistory()
+  const cursor = validNumber(box.uidNext) ? generation + ':' + box.uidNext : undefined
+  if (box.exists === 0) return { messages: [], generation, unread: 0, cursor }
+  if (!validNumber(box.exists)) throw stale()
+
+  let expected = box.exists
+  let rows, more, oldest
+  if (!before && !filter) {
+    // Ordinary refreshes fetch just the tail, regardless of browsing depth.
+    const start = Math.max(1, box.exists - limit + 1)
+    rows = await client.fetchAll(`${start}:${box.exists}`, details)
+    more = start > 1
+  }
+  if (!rows || (more && !rows.some(visibleRow))) {
+    // A tail of entirely deleted rows, a Gmail virtual folder or a request
+    // for earlier mail needs a UID search before loading the page.
+    const page = await historyUids(client, box.exists, limit, before?.uid, filter)
+    expected = page.uids.length
+    oldest = page.uids.at(-1)
+    more = page.hasMore
+    rows = page.uids.length ? await client.fetchAll(page.uids, details, byUid) : []
+    const requested = new Set(page.uids)
+    rows = rows.filter(row => requested.has(row.uid))
+  }
+  const messages = await summaries(client, box, folder, owner, rows)
+  // When a concurrent expunge hides this whole page, keep advancing by
+  // the previously confirmed SEARCH result, never by a sequence number.
+  if (messages.length) oldest = Math.min(...rows.filter(visibleRow).map(row => row.uid))
+  const next = more && oldest > 1 ? messageId(folder, generation, oldest) : undefined
+  const complete = !before && !more && rows.length === expected &&
+    rows.every(row => row.flags instanceof Set && (row.flags.has('\\Deleted') || visibleRow(row)))
+  const unread = complete ? messages.filter(m => m.unread).length :
+    await folderUnread(client, path, status, generation, filter)
+  return { messages, next, generation, unread, cursor }
 }
+
+const visibleRow = row => row.envelope && validNumber(row.uid) && !row.flags?.has('\\Deleted')
 
 async function summaries(client, box, folder, owner, rows, cancelled) {
   const messages = new Map()
   const groups = new Map()
   for (const row of rows) {
-    if (!row.envelope || !validNumber(row.uid) || row.flags?.has('\\Deleted')) continue
+    if (!visibleRow(row)) continue
     const id = messageId(folder, box.uidValidity, row.uid)
     const message = summary(row, folder, id, owner)
     messages.set(row.uid, message)
@@ -173,6 +220,29 @@ async function purgeTrash(client, paths, key, owner) {
   throw new MailError('DELETE_UNKNOWN', '无法确认永久删除结果，请先同步邮箱并核对回收站。')
 }
 
+// In Gmail the same message has different UIDs under different labels.
+// Resolve the new key by X-GM-MSGID, never by the non-unique Message-ID header.
+async function changeGmailLabel(client, paths, key, target, meta) {
+  const adding = key.folder === 'archive'
+  const labels = adding ? [target === 'inbox' ? '\\Inbox' : paths[target]]
+    : key.folder === 'trash' ? ['\\Trash'] : key.folder === 'junk' ? ['\\Spam']
+    : customFolder(key.folder) ? [paths[key.folder], '\\Inbox'] : ['\\Inbox']
+  const method = adding ? 'messageFlagsAdd' : 'messageFlagsRemove'
+  if (!await client[method](key.uid, labels, { uid: true, useLabels: true }))
+    throw new MailError('MOVE', '无法确认 Gmail 标签变动，请同步邮箱后核对。')
+  // A failed lookup must never cause another STORE. A null key schedules a refresh.
+  if (meta.emailId) {
+    try {
+      const box = await client.mailboxOpen(paths[target], { readOnly: true })
+      const ids = await client.search({ emailId: meta.emailId, deleted: false,
+        ...(target === 'archive' && gmailArchiveFilter) }, { uid: true, strict: true })
+      if (ids?.length === 1 && validNumber(ids[0]) && validNumber(box?.uidValidity))
+        return { id: messageId(target, box.uidValidity, ids[0]) }
+    } catch { /* refresh using the normal IMAP sync */ }
+  }
+  return { id: null }
+}
+
 async function change(client, index, key, patch, owner) {
   const { paths, entries } = index
   if (Object.hasOwn(patch, 'purge')) {
@@ -183,9 +253,18 @@ async function change(client, index, key, patch, owner) {
     throw stale()
   if (entries.get(key.folder)?.readOnly || entries.get(patch.folder)?.readOnly)
     throw new MailError('READ_ONLY', '这个邮件夹是只读的。')
-  await openMessage(client, paths, key, true)
   const moving = patch.folder !== undefined && patch.folder !== key.folder
-  if (moving) {
+  const labelMove = moving && index.gmailArchive && (patch.folder === 'archive' ||
+    (key.folder === 'archive' && (patch.folder === 'inbox' || customFolder(patch.folder))))
+  const meta = await openMessage(client, paths, key, true, { labels: labelMove })
+  if (moving && patch.folder === 'archive' && client.capabilities.has('X-GM-EXT-1')) {
+    if (!paths.archive) throw new MailError('FOLDER', '请先在 Gmail 的 IMAP 设置中显示「所有邮件」。')
+    if (index.gmailArchive && (key.folder === 'sent' || meta.flags?.has('\\Draft') ||
+      !(meta.labels instanceof Set) || [...meta.labels].some(label => /^\\(?:drafts?|sent)$/i.test(label) ||
+        (key.folder !== 'trash' && /^\\trash$/i.test(label)) || (key.folder !== 'junk' && /^\\spam$/i.test(label)))))
+      throw new MailError('MOVE_UNSUPPORTED', '无法确认这封邮件可归档，请在 Gmail 中检查草稿和已发送标签。')
+  }
+  if (moving && !labelMove) {
     // ImapFlow emulates MOVE using COPY + STORE + EXPUNGE. Without UIDPLUS
     // that last command could expunge unrelated mail marked by another client.
     if (!client.capabilities.has('MOVE') && !canExpungeUid(client)) {
@@ -198,6 +277,7 @@ async function change(client, index, key, patch, owner) {
     if (!await client[update](key.uid, [flag], byUid)) throw new MailError('FLAGS', '邮件状态未能保存，请重新同步。')
   }
   if (!moving) return { id: key.id }
+  if (labelMove) return changeGmailLabel(client, paths, key, patch.folder, meta)
   const path = await destination(client, paths, patch.folder)
   if (path === paths[key.folder]) throw stale()
   const result = await client.messageMove(key.uid, path, byUid)
@@ -347,6 +427,7 @@ export async function connectMailbox(config) {
   }
 
   return {
+    ...draftOperations(config, withConnection, canExpungeUid),
     setName(name) { config.name = name },
     async quota() {
       // Ask for the storage root that applies to INBOX. Do not list folders,
@@ -375,31 +456,58 @@ export async function connectMailbox(config) {
         return { inboxCursor: String(status.uidValidity) + ':' + status.uidNext }
       }, true)
     },
-    async sync(limit, focus) {
+    async sync(limit, focus, before) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new MailError('LIMIT', '同步数量无效。')
+      if (before !== undefined && (focus !== undefined || !validHistory(before))) throw staleHistory()
       directory = undefined
-      return run(async (client, index) => {
+      return withConnection(async client => {
+        const statuses = new Map()
+        const index = await folderIndex(client, email, before ? undefined : statuses)
+        directory = index
+        if (before && Object.keys(before).some(folder => !index.paths[folder])) throw staleHistory()
         const { chosen, skipped } = syncFolders(index, focus)
         const messages = []
-        let hasMore = false, inboxCursor
+        const history = {}, generations = {}, unreadCounts = {}
+        function rememberStatus(folder, status) {
+          if (validNumber(status?.uidValidity)) generations[folder] = String(status.uidValidity)
+          const unread = countOf(status)
+          if (unread !== undefined) unreadCounts[folder] = unread
+        }
+        let inboxCursor, statusBudget = 16
         for (const [folder, path] of Object.entries(index.paths)) {
-          if (customFolder(folder) && !chosen.has(folder)) continue
-          const result = await loadFolder(client, path, folder, email, limit, customFolder(folder) && folder !== focus)
-          if (!result) {
-            skipped.push(folder)
+          if (before && !Object.hasOwn(before, folder)) continue
+          const status = statuses.get(path)
+          if (!before && customFolder(folder) && !chosen.has(folder)) {
+            // Keep large label lists cheap on servers without LIST-STATUS.
+            // Focusing any missing folder will read its count on demand.
+            rememberStatus(folder, status ?? (statusBudget-- > 0 ? await readStatus(client, path) : undefined))
             continue
           }
-          if (folder === 'inbox') inboxCursor = result.cursor
+          const result = await loadFolder(client, path, folder, email, limit, {
+            optional: !before && customFolder(folder) && folder !== focus,
+            before: before && parseId(before[folder]), status,
+            filter: index.gmailArchive && folder === 'archive' ? gmailArchiveFilter : undefined,
+          })
+          if (!result) {
+            skipped.push(folder)
+            rememberStatus(folder, status)
+            continue
+          }
+          if (!before && folder === 'inbox') inboxCursor = result.cursor
+          generations[folder] = result.generation
+          if (result.next) history[folder] = result.next
+          if (result.unread !== undefined) unreadCounts[folder] = result.unread
           messages.push(...result.messages)
-          hasMore ||= result.hasMore
         }
-        return { messages: messages.sort((a, b) => b.date - a.date), hasMore,
-          ...(inboxCursor && { inboxCursor }), ...(index.folders.length && { folders: index.folders }), ...(skipped.length && { skippedFolders: skipped }) }
+        return { messages: messages.sort((a, b) => b.date - a.date), hasMore: Object.keys(history).length > 0,
+          history, generations, unreadCounts, ...(inboxCursor && { inboxCursor }),
+          ...(!before && index.folders.length && { folders: index.folders }),
+          ...(!before && skipped.length && { skippedFolders: skipped }) }
       }, true)
     },
     async search(query, trash, cursor, cancelled, filter) {
       if (cancelled?.()) return { messages: [] }
-      return run(async (client, { paths, entries }) => {
+      return run(async (client, { paths, entries, gmailArchive }) => {
         const scope = searchScope(query, trash, cursor, filter, [...entries.keys()])
         const next = scope.next
         const messages = []
@@ -411,7 +519,9 @@ export async function connectMailbox(config) {
           if (!box || !validNumber(box.uidValidity)) throw stale()
           if (!box.exists) continue
           let limited = false
-          const matches = await client.search(searchCriteria(scope.terms, cursor?.[folder]), {
+          const criteria = searchCriteria(scope.terms, cursor?.[folder])
+          if (gmailArchive && folder === 'archive') Object.assign(criteria, gmailArchiveFilter)
+          const matches = await client.search(criteria, {
             uid: true, strict: true, onMessageLimit: () => { limited = true },
           })
           if (cancelled?.()) break

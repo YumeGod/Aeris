@@ -1,3 +1,5 @@
+import { t as tr } from '../i18n.ts'
+import { InterfaceTools, useLanguage } from '../LanguageSwitch'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   ArrowLeft,
@@ -8,11 +10,9 @@ import {
   KeyRound,
   LoaderCircle,
   LogOut,
-  Moon,
   RefreshCw,
   ShieldCheck,
   ShieldUser,
-  Sun,
   Ticket,
   Users,
   X,
@@ -72,14 +72,16 @@ const style = {
   '--wave-strength': 30,
 } as CSSProperties
 const sessions = typeof BroadcastChannel === 'function' ? new BroadcastChannel('aeris-admin') : null
-const expired = '管理会话已结束，请重新登录。'
+const getExpired = () => tr("管理会话已结束，请重新登录。")
 
 function SignIn({
   session,
   retry,
   enter,
   reason,
+  tools,
 }: {
+  tools: React.ReactNode
   session?: Session
   retry: () => void
   enter: (session: Session) => void
@@ -107,7 +109,7 @@ function SignIn({
       const next = await adminCall('login', body)
       if (next.challenge) step(next.challenge)
       else if (next.authenticated) enter(next)
-      else throw Error('未能确认站长身份，请重试。')
+      else throw Error(tr("未能确认站长身份，请重试。"))
     } catch (err) {
       const failure = err as Error & { code?: string }
       if (failure.code === 'CHALLENGE_EXPIRED') step('')
@@ -118,11 +120,12 @@ function SignIn({
   }
   return (
     <div className="adm-entry" data-adm-scroll="">
+      {tools}
       <section className="adm-auth" data-adm-panel="">
         <div className="adm-mark" data-adm-lens="emblem">
           <img alt="" src="/aeris.svg" />
         </div>
-        <h1 key={challenge ? 'factor' : 'login'}>{challenge ? '站长双重验证' : 'Aeris 站点管理'}</h1>
+        <h1 key={challenge ? 'factor' : 'login'}>{challenge ? tr("站长双重验证") : tr("Aeris 站点管理")}</h1>
         {session?.enabled ? (
           <form key={challenge ? 'proof' : 'key'} method="post" onSubmit={login} onChange={() => setProblem('')}>
             {challenge ? (
@@ -131,8 +134,8 @@ function SignIn({
               <div className="adm-search" data-adm-lens="field">
                 <KeyRound size={17} />
                 <input
-                  aria-label="管理密钥"
-                  placeholder="管理密钥"
+                  aria-label={tr("管理密钥")}
+                  placeholder={tr("管理密钥")}
                   name="key"
                   required
                   autoComplete="current-password"
@@ -142,18 +145,18 @@ function SignIn({
                   readOnly={busy}
                   defaultValue={preview?.adminKey}
                 />
-                <PasswordEye label="管理密钥" visible={show} onToggle={() => toggle(!show)} disabled={busy} />
+                <PasswordEye label={tr("管理密钥")} visible={show} onToggle={() => toggle(!show)} disabled={busy} />
               </div>
             )}
             <button type="submit" data-adm-lens="action" disabled={busy} className="adm-primary">
               {busy ? (
                 <>
                   <LoaderCircle className="login-busy" size={17} />
-                  验证中
+                  {tr("验证中")}
                 </>
               ) : (
                 <>
-                  {challenge ? '验证并进入' : '进入后台'}
+                  {challenge ? tr("验证并进入") : tr("进入后台")}
                   <ArrowRight size={17} />
                 </>
               )}
@@ -161,18 +164,18 @@ function SignIn({
             {problem || (!challenge && reason) ? (
               <p role="alert">{problem || reason}</p>
             ) : challenge ? (
-              <p>请在 3 分钟内完成验证</p>
+              <p>{tr("请在 3 分钟内完成验证")}</p>
             ) : (
-              <p>{preview ? '本地模拟 · 已填入临时管理密钥' : '请使用部署时设置的独立管理密钥'}</p>
+              <p>{preview ? tr("本地模拟 · 已填入临时管理密钥") : tr("请使用部署时设置的独立管理密钥")}</p>
             )}
           </form>
         ) : session ? (
-          <p>管理后台尚未启用，请联系站点部署者。</p>
+          <p>{tr("管理后台尚未启用，请联系站点部署者。")}</p>
         ) : reason ? (
           <>
             <p role="alert">{reason}</p>
             <button className="adm-primary" data-adm-lens="action" onClick={retry}>
-              重试
+              {tr("重试")}
             </button>
           </>
         ) : (
@@ -181,12 +184,12 @@ function SignIn({
         {challenge ? (
           <button type="button" className="adm-back" onClick={() => step('')} disabled={busy}>
             <ArrowLeft size={15} />
-            返回管理密钥
+            {tr("返回管理密钥")}
           </button>
         ) : (
           <a href="/">
             <ArrowLeft size={15} />
-            返回邮箱
+            {tr("返回邮箱")}
           </a>
         )}
       </section>
@@ -221,7 +224,7 @@ function AdminSecurity({ close, refresh }: { close: () => void; refresh: () => v
   return (
     <dialog
       ref={ref}
-      aria-label="站长双重验证"
+      aria-label={tr("站长双重验证")}
       className="aeris-panel liquid-surface adm-security"
       onCancel={(e) => {
         e.preventDefault()
@@ -233,9 +236,9 @@ function AdminSecurity({ close, refresh }: { close: () => void; refresh: () => v
     >
       <header className="aeris-panel-head">
         <div>
-          <h2>站长双重验证</h2>
+          <h2>{tr("站长双重验证")}</h2>
         </div>
-        {!protect && <Icon icon={X} label="关闭" onClick={dismiss} disabled={busy} />}
+        {!protect && <Icon icon={X} label={tr("关闭")} onClick={dismiss} disabled={busy} />}
       </header>
       {status ? (
         <FactorPanel
@@ -257,7 +260,7 @@ function AdminSecurity({ close, refresh }: { close: () => void; refresh: () => v
   )
 }
 
-function Workspace({ leave, theme }: { leave: () => void; theme: React.ReactNode }) {
+function Workspace({ leave, tools }: { leave: () => void; tools: React.ReactNode }) {
   const [{ section, filter }, setRoute] = useState(current)
   const [revision, update] = useState(0)
   const [action, ask] = useState<Action>()
@@ -298,7 +301,7 @@ function Workspace({ leave, theme }: { leave: () => void; theme: React.ReactNode
       sessions?.postMessage('logout')
       leave()
     } catch {
-      notify('退出未确认，请重试')
+      notify(tr("退出未确认，请重试"))
       setBusy(false)
     }
   }
@@ -306,11 +309,11 @@ function Workspace({ leave, theme }: { leave: () => void; theme: React.ReactNode
     <>
       <div className="adm-work">
         <aside data-adm-panel="">
-          <a href="/" className="adm-brand" aria-label="返回 Aeris 邮箱" data-tip="返回邮箱">
+          <a href="/" className="adm-brand" aria-label={tr("返回 Aeris 邮箱")} data-tip={tr("返回邮箱")}>
             <img src="/aeris.svg" alt="" />
             <strong>Aeris</strong>
           </a>
-          <nav data-adm-flow="vertical" aria-label="管理导航">
+          <nav data-adm-flow="vertical" aria-label={tr("管理导航")}>
             {links.map(({ value, label }) => {
               const Glyph = glyphs[value]
               return (
@@ -322,50 +325,40 @@ function Workspace({ leave, theme }: { leave: () => void; theme: React.ReactNode
             })}
           </nav>
           <footer data-adm-flow="horizontal">
-            <button
-              type="button"
-              className="adm-security-trigger"
-              aria-label="站长双重验证"
-              data-tip="站长双重验证"
-              aria-haspopup="dialog"
-              onClick={() => setSecurity(true)}
-              disabled={busy}
-            >
-              <ShieldUser size={17} />
-              <span>站长安全</span>
-            </button>
-            {theme}
-            <Icon label="退出管理后台" icon={LogOut} onClick={logout} disabled={busy} />
+            <Icon label={tr("站长双重验证")} icon={ShieldUser} aria-haspopup="dialog"
+              onClick={() => setSecurity(true)} disabled={busy} />
+            {tools}
+            <Icon className="sign-out" label={tr("退出管理后台")} icon={LogOut} onClick={logout} disabled={busy} />
           </footer>
         </aside>
         <section className="adm-sheet" data-adm-panel="" aria-label={title}>
           <header className="adm-header">
             <h1 key={group}>{title}</h1>
             <div className="adm-mobile adm-tools">
-              <GlassSelect label="管理导航" options={links} value={group} onChange={selectGroup} />
+              <GlassSelect label={tr("管理导航")} options={links} value={group} onChange={selectGroup} />
             </div>
             {group === 'users' && mailboxes && (
               <Tabs
-                label="管理对象"
+                label={tr("管理对象")}
                 value={section === 'mailboxes' ? 'mailboxes' : 'users'}
-                options={{ users: '本站用户', mailboxes: '域名邮箱' }}
+                options={{ users: tr("本站用户"), mailboxes: tr("域名邮箱") }}
                 set={(v) => go(v)}
               />
             )}
             {group === 'system' && (
               <Tabs
-                label="系统与配置"
+                label={tr("系统与配置")}
                 value={section === 'config' ? 'config' : 'system'}
-                options={{ system: '运行状态', config: '登录配置' }}
+                options={{ system: tr("运行状态"), config: tr("登录配置") }}
                 set={(v) => go(v)}
               />
             )}
             <div id="adm-health" />
-            {preview && <small>本地模拟</small>}
+            {preview && <small>{tr("本地模拟")}</small>}
             <Icon
               data-adm-lens=""
               icon={RefreshCw}
-              label="刷新数据"
+              label={tr("刷新数据")}
               className={revision ? 'adm-refresh' : ''}
               key={revision}
               onClick={refresh}
@@ -398,6 +391,7 @@ function initialTheme(): Theme {
 }
 
 export function Admin() {
+  useLanguage()
   const root = useRef<HTMLElement>(null)
   const [mode, setMode] = useState(initialTheme)
   const night = useNight(mode)
@@ -430,7 +424,7 @@ export function Admin() {
     let timer = 0
     function lock() {
       setSession({ enabled: true, authenticated: false })
-      setReason(expired)
+      setReason(getExpired())
     }
     function schedule() {
       clearTimeout(timer)
@@ -461,14 +455,11 @@ export function Admin() {
       clearTimeout(timer)
     }
   }, [session])
-  function toggleTheme() {
-    const next = night ? 'light' : 'dark'
+  function toggleTheme(next: Theme) {
     setMode(next)
     try { sessionStorage.setItem(adminThemeKey, next) } catch { /* Keep the in-memory choice. */ }
   }
-  const theme = (
-    <Icon label={night ? '切换浅色' : '切换深色'} icon={night ? Sun : Moon} onClick={toggleTheme} />
-  )
+  const tools = <InterfaceTools compact={!!session?.authenticated} night={night} onTheme={toggleTheme} />
   return (
     <main
       className="mail adm"
@@ -478,22 +469,19 @@ export function Admin() {
       data-finish="liquid"
       data-layers="on"
       style={style}
-      aria-label="Aeris 站点管理"
+      aria-label={tr("Aeris 站点管理")}
     >
       <canvas className="adm-canvas" aria-hidden />
       {session?.authenticated ? (
         <Workspace
-          theme={theme}
+          tools={tools}
           leave={() => {
             setReason('')
             setSession({ enabled: true, authenticated: false })
           }}
         />
       ) : (
-        <>
-          <SignIn session={session} retry={() => retry((v) => v + 1)} enter={setSession} reason={reason} />
-          <div className="adm-theme">{theme}</div>
-        </>
+        <SignIn session={session} retry={() => retry((v) => v + 1)} enter={setSession} reason={reason} tools={tools} />
       )}
       <Hint />
     </main>

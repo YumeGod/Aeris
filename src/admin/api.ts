@@ -1,7 +1,9 @@
+import { t as tr, language, serverText } from '../i18n.ts'
+import type { Application } from '../registration'
 import { useEffect, useState } from 'react'
 import type { FactorOperation, FactorResult, FactorStatus } from '../FactorPanel'
 
-export const sources = { domain: '自有域名', google: 'Google', microsoft: 'Microsoft', imap: '其他邮箱' }
+export const sources = { get domain() { return tr("自有域名") }, google: 'Google', microsoft: 'Microsoft', get imap() { return tr("其他邮箱") } }
 export type Source = keyof typeof sources
 export type Mode = 'configured' | 'invite' | 'review' | 'closed'
 export type User = {
@@ -55,6 +57,7 @@ export type Registration = {
   configuredInvite: boolean
   invites: Invite[]
   applications: { id: string; email: string; name: string; createdAt: number }[]
+  reviews: (Application & { id: string; inviteId?: string })[]
 }
 export type Session = { enabled: boolean; authenticated: boolean; challenge?: string }
 export type Data = {
@@ -104,7 +107,7 @@ export type Data = {
   }
 }
 export type Section = keyof Data
-export const userStates = { all: '全部', recent: '近 7 天活跃', online: '在线', suspended: '已停用' }
+export const userStates = { get all() { return tr("全部") }, get recent() { return tr("近 7 天活跃") }, get online() { return tr("在线") }, get suspended() { return tr("已停用") } }
 export type UserFilter = keyof typeof userStates
 export type Operation =
   | 'user-state'
@@ -144,11 +147,11 @@ export async function adminCall<
     })
     result = await response.json()
   } catch {
-    throw new Error('未收到服务器响应，请刷新核对状态后再试。')
+    throw new Error(tr("未收到服务器响应，请刷新核对状态后再试。"))
   }
   if (!response.ok) {
     if (response.status === 401 && op !== 'login') window.dispatchEvent(new Event('admin-expired'))
-    throw Object.assign(new Error(result.error || '操作未完成，请稍后重试。'), { code: result.code })
+    throw Object.assign(new Error(serverText(result.error) || tr("操作未完成，请稍后重试。")), { code: result.code })
   }
   return result
 }
@@ -186,7 +189,7 @@ export function size(bytes: number) {
 export const fileSize = (bytes: number) => size(bytes).join(' ')
 export const dateTime = (time?: number | null) =>
   time
-    ? new Date(time).toLocaleString('zh-CN', {
+    ? new Date(time).toLocaleString(language(), {
         year: 'numeric',
         month: '2-digit',
         day: '2-digit',
@@ -194,9 +197,9 @@ export const dateTime = (time?: number | null) =>
         minute: '2-digit',
         hour12: false,
       })
-    : '暂无记录'
+    : tr("暂无记录")
 export const clock = (time: number) =>
-  new Date(time).toLocaleTimeString('zh-CN', {
+  new Date(time).toLocaleTimeString(language(), {
     hour12: false,
     hour: '2-digit',
     minute: '2-digit',

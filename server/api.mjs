@@ -1,10 +1,11 @@
-import { address, domain, groupedRecipients } from './delivery.mjs'
+import { address, domain, draftRecipients, groupedRecipients } from './delivery.mjs'
+import { validDraftId, validDraftVersion } from './drafts.mjs'
 import { customFolder, validFolder } from './folders.mjs'
 import { randomBytes, createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import ipaddr from 'ipaddr.js'
 import { outgoingHtml, prepareHtml } from './html.mjs'
-import { connectMailbox, validMessageId } from './mail.mjs'
+import { connectMailbox, validHistory, validMessageId } from './mail.mjs'
 import { createOAuth } from './oauth.mjs'
 import { createAccounts, loginOptions } from './accounts.mjs'
 import { manualIdentity, writeVault } from './hosted.mjs'
@@ -52,14 +53,15 @@ async function endpoints({ email, name, imapHost, smtpHost, imapPort, smtpPort }
     imapServername: imapHost, smtpServername: smtpHost }
 }
 
-function validatedDraft(draft) {
-  const { subject, body, html, inReplyTo, requestId, files } = draft ?? {}
-  const groups = groupedRecipients(draft ?? {})
+function validatedDraft(draft, saving = false) {
+  const { subject, body, html, inReplyTo, requestId, files, id, date, to, cc, bcc } = draft ?? {}
+  const groups = saving ? draftRecipients(draft ?? {}) : groupedRecipients(draft ?? {})
   assert(groups, '请检查收件地址，密送请单独填写，合计最多 100 人。')
   assert(typeof subject === 'string' && (!subject || field(subject, 998)), '主题不能包含换行或超过 998 字符。')
   assert(typeof body === 'string' && Buffer.byteLength(body) <= 2 * 1024 ** 2, '正文超过 2 MB。')
   assert(html === undefined || typeof html === 'string' && html.length <= 1_000_000, '富文本过长，请缩短后重试。')
-  assert(field(requestId, 150) && /^[a-z0-9:-]+$/i.test(requestId))
+  if (saving) assert(validDraftVersion({ id, date }))
+  else assert(field(requestId, 150) && /^[a-z0-9:-]+$/i.test(requestId))
   assert(inReplyTo === undefined || field(inReplyTo, 998) && /^<[^<>\s]+>$/.test(inReplyTo))
   assert(Array.isArray(files) && files.length <= 100, '每封邮件最多可添加 100 个附件。')
   let bytes = 0
@@ -75,6 +77,7 @@ function validatedDraft(draft) {
     assert(bytes <= 20 * 1024 ** 2, '附件总大小不能超过 20 MB。')
     return { name, base64, type: /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream' }
   })
+  if (saving) return { id, date, to, cc, bcc, subject, body, html, inReplyTo, files: attachments }
   return { ...groups, subject, body, ...(html && { html }), requestId, inReplyTo, files: attachments }
 }
 
@@ -158,6 +161,7 @@ async function deliver(entry, data, vault, account) {
 const factorActions = ['begin','confirm','disable','rotate'].map(action => 'account/factor-' + action)
 const privateActions = ['account/migrate','account/password', 'account/recovery-key', 'account/remove']
 const outboxActions = new Set(['outbox/list', 'outbox/queue', 'outbox/cancel', 'outbox/dismiss'])
+const draftActions = new Set(['drafts/list', 'drafts/read', 'drafts/check', 'drafts/save', 'drafts/delete'])
 const accountActions = [...privateActions, ...factorActions, 'account/vacation', 'account/alerts', 'account/recover', 'account/devices', 'account/revoke', 'account/rename']
 const loginActions = {
   'account/create': '注册域名邮箱', 'account/link': '绑定邮箱',
@@ -188,6 +192,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
   })
   const sessions = new Map()
   const sending = new Map()
+  const draftWrites = new Set()
   function liveUsers() {
     const users = new Map()
     for (const session of sessions.values()) {
@@ -349,6 +354,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
         if (op === 'oauth/finish' || privateActions.includes(op)) allowRequest(op + '/' + ip, rates.login)
         if (['account/create','account/apply','account/link','account/authorize'].includes(op))
           allowRequest('create/' + ip, rates.registration)
+        if (op === 'account/application') allowRequest('application/' + ip, 30)
       }
       const callback = /^oauth\/(google|microsoft)\/callback(?:\?|$)/.exec(op)
       if (req.method === 'GET' && callback) {
@@ -359,7 +365,9 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       }
       if (!validRequest) throw error('请求来源不正确。', 403)
       if (managed && op === 'connect') throw error('请使用账号密码登录或绑定已有邮箱。', 403)
-      assert((outbox && outboxActions.has(op)) || (security && op === 'account/cancel') || (registration && op === 'account/apply') || (managed && (accountOp || accountActions.includes(op))) || ['connect', 'status', 'disconnect', 'sync', 'inbox-status', 'quota', 'folders', 'read', 'source', 'search', 'mutate', 'send', 'oauth/start', 'oauth/finish', 'bootstrap', 'vault/read', 'vault/save', 'logout'].includes(op))
+      assert(draftActions.has(op) || (outbox && outboxActions.has(op)) || (security && op === 'account/cancel') ||
+        (registration && ['account/apply', 'account/application'].includes(op)) ||
+        (managed && (accountOp || accountActions.includes(op))) || ['connect', 'status', 'disconnect', 'sync', 'inbox-status', 'quota', 'folders', 'read', 'source', 'search', 'mutate', 'send', 'oauth/start', 'oauth/finish', 'bootstrap', 'vault/read', 'vault/save', 'logout'].includes(op))
       prune()
       const prefix = secure ? '__Host-aeris=' : 'aeris_' + port + '='
       const flowPrefix = secure ? '__Host-aeris-flow=' : 'aeris_flow_' + port + '='
@@ -376,7 +384,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       const proofCookie = cookie(factorCookie)
       const clearChallenge = () => res.appendHeader('Set-Cookie', factorCookie + attributes + '; Max-Age=0')
       let session = sessions.get(cookie(prefix))
-      if (['send','vault/save','vault/read','read','source','outbox/queue','outbox/cancel'].includes(op)) {
+      if (['send','vault/save','vault/read','read','source','outbox/queue','outbox/cancel','drafts/save','drafts/read'].includes(op)) {
         if (!session?.boxes.size) throw expired()
         // Parsing a large message can temporarily require several times its
         // wire size. Keep slow mail servers from accumulating queued uploads.
@@ -386,7 +394,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
           largeRequests++
         }
       }
-      const data = await parse(req, op === 'send' || op === 'outbox/queue' ? 34 * 1024 ** 2 : op === 'vault/save' ? 36 * 1024 ** 2 : 8192)
+      const data = await parse(req, op === 'send' || op === 'outbox/queue' || op === 'drafts/save' ? 34 * 1024 ** 2 : op === 'vault/save' ? 36 * 1024 ** 2 : 8192)
       if (session && sessions.get(cookie(prefix)) !== session) throw expired()
       assert(data && typeof data === 'object' && !Array.isArray(data))
       let id = data.account
@@ -398,6 +406,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
         providers: hosted?.providers ?? ['google', 'microsoft'], domains: hosted?.allow ?? null,
       })
       if (op === 'account/apply') return reply(res, 200, await registration.apply(data))
+      if (op === 'account/application') return reply(res, 200, registration.application(data))
       if (op === 'account/cancel') {
         security.abandon(data.challenge, proofCookie, session)
         clearChallenge()
@@ -616,6 +625,7 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       if (op === 'source') allowRequest('source/' + id, 24)
       if (op === 'account/vacation') allowRequest('vacation/' + id, 15)
       if (op === 'quota') allowRequest('quota/' + id, 20)
+      if (hosted && draftActions.has(op)) allowRequest('drafts/' + id, 90)
       const task = entry.queue.then(async () => {
         if (entry.closing) throw expired()
         function ensureActive() {
@@ -623,6 +633,23 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
             throw expired()
         }
         if (op === 'quota') return entry.mail.quota ? entry.mail.quota() : { unavailable:true }
+        if (draftActions.has(op)) {
+          ensureActive()
+          const { mail } = entry
+          if (op === 'drafts/list') return mail.listDrafts ? mail.listDrafts() : { supported: false, drafts: [] }
+          assert(op === 'drafts/save' && data.remoteId === undefined || validDraftId(data.remoteId))
+          if (!mail.listDrafts) throw error('原邮箱不支持草稿同步。', 409, 'DRAFT_UNSUPPORTED')
+          if (op === 'drafts/read') return mail.readDraft(data.remoteId)
+          if (op === 'drafts/check') return mail.checkDraft(data.remoteId)
+          // entry.queue serializes one connection. Do not let two sessions
+          // both begin an APPEND + UID EXPUNGE on the same revision.
+          if (draftWrites.has(id)) throw error('另一台设备正在同步草稿，请稍后再试。', 409, 'DRAFT_BUSY')
+          draftWrites.add(id)
+          try {
+            if (op === 'drafts/delete') return await mail.deleteDraft(data.remoteId)
+            return await mail.saveDraft(validatedDraft(data.draft, true), data.remoteId)
+          } finally { draftWrites.delete(id) }
+        }
         if (op === 'account/vacation') {
           ensureActive()
           if (!entry.profile?.passwordMode) throw error('自动回复仅适用于自有域名邮箱。', 403)
@@ -734,6 +761,10 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
         if (op === 'sync') {
           assert(Number.isInteger(data.limit) && data.limit >= 1 && data.limit <= 500)
           assert(data.focus === undefined || customFolder(data.focus))
+          if (data.before !== undefined) {
+            assert(data.focus === undefined && validHistory(data.before))
+            return entry.mail.sync(data.limit, undefined, data.before)
+          }
           return data.focus ? entry.mail.sync(data.limit, data.focus) : entry.mail.sync(data.limit)
         }
         if (op === 'folders') {

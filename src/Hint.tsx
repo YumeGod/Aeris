@@ -49,9 +49,13 @@ export function Hint() {
             (el.matches('.mail-connection') && el.querySelector('span')?.offsetWidth)
           )
             return
-          const rail = !!el.closest('.dock')
+          // The utility strip rotates into a row in the wide inbox. Keep
+          // its hints above the row, clear of the neighbouring controls.
+          const strip = el.closest('.utilities')?.getBoundingClientRect()
+          const horizontal = strip && strip.width > strip.height
+          const rail = !horizontal && !!el.closest('.dock')
           const x = rail ? a.right + 14 : a.left + a.width / 2
-          const y = rail ? a.top + a.height / 2 - 16 : a.bottom > innerHeight - 60 ? a.top - 39 : a.bottom + 7
+          const y = rail ? a.top + a.height / 2 - 16 : horizontal || a.bottom > innerHeight - 60 ? a.top - 39 : a.bottom + 7
           const label = el.dataset.tip
           if (!label) return
           const inset = el.matches('.row-file') ? 126 : 75

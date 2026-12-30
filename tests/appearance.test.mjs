@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { writeVault } from '../server/hosted.mjs'
 import { glassMaterial } from '../src/appearance.ts'
+import { applyLoginTheme, loginTheme, rememberLoginTheme } from '../src/loginTheme.ts'
 import { defaultPreferences, restorePreferences } from '../src/model.ts'
 import { remoteAccount } from '../src/remote.ts'
 
@@ -9,6 +10,32 @@ const legacy = {
   theme: 'dark', fontSize: 17, density: 'compact', rain: false, background: 'mist',
   transparency: 100, blur: 0,
 }
+
+test('登录页初始跟随系统，手动选择只应用到本次登录的邮箱', async t => {
+  const memory = new Map()
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'sessionStorage', original)
+    else delete globalThis.sessionStorage
+  })
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    getItem: key => memory.get(key) ?? null,
+    setItem: (key, value) => memory.set(key, value),
+  } })
+  const accounts = [{ id: 'one', prefs: defaultPreferences }, { id: 'two', prefs: legacy }]
+  assert.equal(loginTheme().theme, 'system')
+  assert.equal(applyLoginTheme(accounts, loginTheme().choice), accounts)
+  rememberLoginTheme('dark', true)
+  const afterRedirect = await import('../src/loginTheme.ts?redirect')
+  const initial = applyLoginTheme(accounts, afterRedirect.loginTheme().choice)
+  assert.equal(initial[0].prefs.theme, 'dark')
+  assert.equal(accounts[0].prefs.theme, 'system')
+  assert.equal(initial[1], accounts[1])
+  assert.equal(applyLoginTheme(initial, 'dark'), initial)
+  rememberLoginTheme('dark')
+  assert.equal(loginTheme().theme, 'dark')
+  assert.equal(applyLoginTheme(accounts, loginTheme().choice), accounts)
+})
 
 test('新邮箱默认使用 dusk，重新登录保留已保存的 glow 背景', () => {
   const profile = {

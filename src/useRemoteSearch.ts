@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { scopeFor, type Session } from './mail'
 import type { Mailbox } from './model'
@@ -53,7 +54,7 @@ export function useRemoteSearch(store: ReturnType<typeof useMailbox>, session: S
       if (e instanceof MailError && e.code === 'DISCONNECTED') return disconnected()
       const invalid = e instanceof MailError && e.code === 'SEARCH_QUERY'
       setResults({ ...pending, busy: false, invalid, error: invalid ? e.message :
-        pending.cursor ? '未能载入更多结果' : '服务器搜索暂不可用，仅显示已同步的结果' })
+        pending.cursor ? tr("未能载入更多结果") : tr("服务器搜索暂不可用，仅显示已同步的结果") })
     } finally {
       if (job.current === controller) job.current = null
     }
@@ -81,7 +82,7 @@ export function useRemoteSearch(store: ReturnType<typeof useMailbox>, session: S
 
   return {
     active, ids: current?.ids, busy: active && !offline && (current?.busy ?? true), more: !!current?.cursor,
-    error: active && offline ? '邮箱已断开，仅搜索已同步的邮件' : current?.error,
+    error: active && offline ? tr("邮箱已断开，仅搜索已同步的邮件") : current?.error,
     invalid: current?.invalid, offline, loadMore: () => void load(current),
   }
 }

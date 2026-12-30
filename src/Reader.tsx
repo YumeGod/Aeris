@@ -1,3 +1,4 @@
+import { t as tr, language, serverText } from './i18n.ts'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   Archive,
@@ -27,7 +28,7 @@ import type { Mailbox, Message, Folder } from './model'
 import './addresses.css'
 import './remoteMail.css'
 
-const fullDate = new Intl.DateTimeFormat('zh-CN', {
+const fullDate = () => new Intl.DateTimeFormat(language(), {
   year: 'numeric',
   month: 'long',
   day: 'numeric',
@@ -67,20 +68,20 @@ function MessageDetails({
   const request = useRef(0)
   const manual = useRef<HTMLInputElement>(null)
   const hint = useId()
-  const fields: Detail[] = [{ label: '发件人', value: sender, kind: 'address' }]
+  const fields: Detail[] = [{ label: tr("发件人"), value: sender, kind: 'address' }]
   recipients.forEach((value, index) =>
-    fields.push({ label: '收件人', value, kind: 'address', repeated: index > 0 }),
+    fields.push({ label: tr("收件人"), value, kind: 'address', repeated: index > 0 }),
   )
   copies.forEach((value, index) =>
-    fields.push({ label: '抄送', value, kind: 'address', repeated: index > 0 }),
+    fields.push({ label: tr("抄送"), value, kind: 'address', repeated: index > 0 }),
   )
   blind.forEach((value, index) =>
-    fields.push({ label: '密送', value, kind: 'address', repeated: index > 0 }),
+    fields.push({ label: tr("密送"), value, kind: 'address', repeated: index > 0 }),
   )
-  if (replyTo && replyTo !== sender) fields.push({ label: '回复至', value: replyTo, kind: 'address' })
+  if (replyTo && replyTo !== sender) fields.push({ label: tr("回复至"), value: replyTo, kind: 'address' })
   fields.push(
-    { label: '主题', value: subject, kind: 'subject' },
-    { label: '时间', value: fullDate.format(date), kind: 'time' },
+    { label: tr("主题"), value: subject, kind: 'subject' },
+    { label: tr("时间"), value: fullDate().format(date), kind: 'time' },
   )
   // The full body can supply more recipients while a clipboard request is pending.
   const active = feedback && fields[feedback.index]?.value === feedback.value ? feedback : null
@@ -132,7 +133,7 @@ function MessageDetails({
     <div className="routing-inner">
       <dl className="routing">
         {fields.map(({ label, value, kind, repeated }, index) => {
-          const name = kind === 'address' ? label + '地址' : label
+          const name = kind === 'address' ? tr('{label}地址', { label }) : label
           const direction = kind === 'subject' ? 'auto' : 'ltr'
           const state = active?.index === index ? active.state : undefined
           const copied = state === 'copied'
@@ -144,13 +145,13 @@ function MessageDetails({
                 </span>
                 {copied && (
                   <span className="routing-ack" aria-hidden>
-                    已复制
+                    {tr("已复制")}
                   </span>
                 )}
               </dt>
               <dd>
                 {!value ? (
-                  <span className="remote-no-address">{kind === 'subject' ? '（无主题）' : '未提供地址'}</span>
+                  <span className="remote-no-address">{kind === 'subject' ? tr("（无主题）") : tr("未提供地址")}</span>
                 ) : state === 'manual' ? (
                   <>
                     <input
@@ -166,13 +167,13 @@ function MessageDetails({
                         if (!e.currentTarget.closest('dl')?.contains(e.relatedTarget)) setFeedback(null)
                       }}
                     />
-                    <small id={hint}>已选中{name}，请手动复制。</small>
+                    <small id={hint}>{tr("已选中")}{name}{tr("，请手动复制。")}</small>
                   </>
                 ) : (
                   <button
                     type="button"
                     className="routing-value"
-                    aria-label={'复制' + name + ' ' + value}
+                    aria-label={tr('复制{label} {value}', { label: name, value })}
                     onPointerEnter={(e) => illuminate(e.currentTarget)}
                     onFocus={(e) => illuminate(e.currentTarget)}
                     onClick={(e) => {
@@ -200,7 +201,7 @@ function MessageDetails({
         })}
       </dl>
       <span className="routing-status" role="status">
-        {active?.state === 'copied' && '已复制' + fields[active.index].label}
+        {active?.state === 'copied' && tr('已复制{label}', { label: fields[active.index].label })}
       </span>
     </div>
   )
@@ -213,12 +214,12 @@ interface BodyState {
   retryLabel?: string
 }
 
-function PendingBody({ loading, loadError, onRetry, retryLabel = '重新加载' }: BodyState) {
+function PendingBody({ loading, loadError, onRetry, retryLabel = tr("重新加载") }: BodyState) {
   if (loadError && !loading) {
     return (
       <div className="remote-fetch remote-fetch-failed">
         <div role="alert">
-          <strong>正文加载失败</strong>
+          <strong>{tr("正文加载失败")}</strong>
           <p>{loadError}</p>
         </div>
         {onRetry && (
@@ -232,7 +233,7 @@ function PendingBody({ loading, loadError, onRetry, retryLabel = '重新加载' 
   }
   return (
     <div className="remote-fetch remote-fetching" role="status">
-      <span className="sr-mail">正在加载邮件正文…</span>
+      <span className="sr-mail">{tr("正在加载邮件正文…")}</span>
       <i aria-hidden />
       <i aria-hidden />
       <i aria-hidden />
@@ -242,7 +243,7 @@ function PendingBody({ loading, loadError, onRetry, retryLabel = '重新加载' 
 
 function Letter({ msg, box, onMailto, ...state }: { msg: Message; box: Mailbox; onMailto: (address: string) => void } & BodyState) {
   const own = msg.email.toLowerCase() === box.email.toLowerCase()
-  const name = msg.from || msg.email || '未知发件人'
+  const name = msg.from || msg.email || tr("未知发件人")
   const [expanded, setExpanded] = useState(false)
   const detailsId = useId()
   const toggle = useRef<HTMLButtonElement>(null)
@@ -257,9 +258,9 @@ function Letter({ msg, box, onMailto, ...state }: { msg: Message; box: Mailbox; 
   const blind = own && msg.folder === 'sent' ? addresses(msg.bcc) : []
   const mine = (address: string) => address.toLowerCase() === box.email.toLowerCase()
   const copied = !own && !recipients.some(mine) && copies.some(mine)
-  const recipient = copied ? '抄送给我'
-    : !own && (recipients.some(mine) || (!recipients.length && !copies.length)) ? '发给我'
-    : recipients.length ? '发给 ' + recipients[0] : blind.length ? '密送 ' + blind.length + ' 人' : '查看邮件详情'
+  const recipient = copied ? tr("抄送给我")
+    : !own && (recipients.some(mine) || (!recipients.length && !copies.length)) ? tr("发给我")
+    : recipients.length ? tr("发给") + " " + recipients[0] : blind.length ? tr("密送") + " " + blind.length + " " + tr("人") : tr("查看邮件详情")
   function detailsKey(e: KeyboardEvent<HTMLElement>) {
     if (!expanded || e.defaultPrevented || e.nativeEvent.isComposing) return
     if (e.key === 'Escape') {
@@ -297,13 +298,13 @@ function Letter({ msg, box, onMailto, ...state }: { msg: Message; box: Mailbox; 
             e.currentTarget.focus({ preventScroll: true })
             setExpanded(!expanded)
           }}
-          data-tip={expanded ? '收起邮件详情' : '查看邮件详情'}
+          data-tip={expanded ? tr("收起邮件详情") : tr("查看邮件详情")}
         >
-          <b title={name}>{own ? '我' : name}</b>
+          <b title={name}>{own ? tr("我") : name}</b>
           <small>
             <span>{recipient}</span>
-            {!copied && recipients.length > 1 && <span>等 {recipients.length} 人</span>}
-            {!copied && copies.length > 0 && <span>· 抄送 {copies.length} 人</span>}
+            {!copied && recipients.length > 1 && <span>{tr("等")} {recipients.length} {tr("人")}</span>}
+            {!copied && copies.length > 0 && <span>{tr("· 抄送")} {copies.length} {tr("人")}</span>}
             <ChevronDown size={12} aria-hidden />
           </small>
         </button>
@@ -320,7 +321,7 @@ function Letter({ msg, box, onMailto, ...state }: { msg: Message; box: Mailbox; 
             ))}
           </div>
         )}
-        <time dateTime={new Date(msg.date).toISOString()} title={new Date(msg.date).toLocaleString('zh-CN')}>
+        <time dateTime={new Date(msg.date).toISOString()} title={new Date(msg.date).toLocaleString(language())}>
           {timeLabel(msg.date, true)}
         </time>
       </div>
@@ -329,7 +330,7 @@ function Letter({ msg, box, onMailto, ...state }: { msg: Message; box: Mailbox; 
         id={detailsId}
         className="envelope-wrap"
         role="group"
-        aria-label="邮件详情"
+        aria-label={tr("邮件详情")}
         aria-hidden={!expanded}
         inert={!expanded}
         onKeyDown={detailsKey}
@@ -406,39 +407,39 @@ export function Reader({
     item.id !== m.id && item.folder === 'sent' && item.loaded !== false).at(-1)
   const all = replyAllRecipients(m, box.email)
   const name = own ? m.to || m.cc || '' : m.from || m.email
-  const replyLabel = (resume ? '继续回复 ' : '回复 ') + name
+  const replyLabel = (resume ? tr("继续回复") + " " : tr("回复") + " ") + name
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = scrollToReply ? body.current.scrollHeight : 0
   }, [m.id, scrollToReply])
   return (
     <>
       <div className="header">
-        <Icon label="返回列表" className="back liquid-control" icon={ChevronLeft} onClick={back} />
+        <Icon label={tr("返回列表")} className="back liquid-control" icon={ChevronLeft} onClick={back} />
         <div className="tools">
           {deleted ? (
             <>
-              <Icon label="恢复邮件" icon={Undo2} onClick={() => move(restoreFolder(box, m))} />
-              <Icon label="永久删除" className="trash-action" icon={Trash2} onClick={onDeleteForever} />
+              <Icon label={tr("恢复邮件")} icon={Undo2} onClick={() => move(restoreFolder(box, m))} />
+              <Icon label={tr("永久删除")} className="trash-action" icon={Trash2} onClick={onDeleteForever} />
             </>
           ) : (
             <>
               <Icon
-                label={m.starred ? '取消星标' : '加星标'}
+                label={m.starred ? tr("取消星标") : tr("加星标")}
                 className={m.starred ? 'golden' : ''}
                 icon={Star}
                 onClick={star}
                 aria-pressed={m.starred}
               />
-              {junk ? <Icon label="不是垃圾邮件" icon={Inbox} onClick={() => move(restoreFolder(box, m))} /> : (archived || !own) && (
+              {junk ? <Icon label={tr("不是垃圾邮件")} icon={Inbox} onClick={() => move(restoreFolder(box, m))} /> : (archived || !own) && (
                 <Icon
-                  label={archived ? '取消归档' : '归档邮件'}
+                  label={archived ? tr("取消归档") : tr("归档邮件")}
                   icon={archived ? ArchiveRestore : Archive}
                   onClick={() => move(archived ? 'inbox' : 'archive')}
                 />
               )}
-              <Icon label="移至回收站" className="trash-action" icon={Trash2} onClick={() => move('trash')} />
+              <Icon label={tr("移至回收站")} className="trash-action" icon={Trash2} onClick={() => move('trash')} />
               <Icon
-                label="更多操作"
+                label={tr("更多操作")}
                 aria-expanded={moreOpen}
                 icon={Ellipsis}
                 onClick={(e) => more(e.currentTarget)}
@@ -447,10 +448,10 @@ export function Reader({
           )}
         </div>
       </div>
-      <article className="reading" ref={body} tabIndex={0} aria-label="阅读邮件">
+      <article className="reading" ref={body} tabIndex={0} aria-label={tr("阅读邮件")}>
         <div className="paper-body" key={m.id}>
           <h1 className="remote-subject" title={m.subject}>
-            {m.subject || '（无主题）'}
+            {m.subject || tr("（无主题）")}
           </h1>
           {thread.length > 1 && (
             <Conversation key={box.id + m.id} msg={m} messages={thread} box={box} onMailto={onMailto} />
@@ -465,8 +466,8 @@ export function Reader({
             retryLabel={retryLabel}
           />
           {lastReply && (
-            <section className="thread" aria-label="我的回复">
-              <h3>我的回复</h3>
+            <section className="thread" aria-label={tr("我的回复")}>
+              <h3>{tr("我的回复")}</h3>
               <Letter key={lastReply.id} msg={lastReply} box={box} onMailto={onMailto} />
             </section>
           )}
@@ -489,8 +490,8 @@ export function Reader({
           {all.cc && <>
             <span className="divider" aria-hidden />
             <button type="button" className="forward-action" disabled={pending}
-              aria-label="全部回复" data-tip="全部回复" onClick={replyAll}>
-              <ReplyAll /><span>全部回复</span>
+              aria-label={tr("全部回复")} data-tip={tr("全部回复")} onClick={replyAll}>
+              <ReplyAll /><span>{tr("全部回复")}</span>
             </button>
           </>}
           <span className="divider" aria-hidden />
@@ -498,12 +499,12 @@ export function Reader({
             type="button"
             className="forward-action"
             disabled={pending || !!m.partial}
-            aria-label={m.partial ? '仅预览正文，请在原邮箱转发' : '转发'}
-            data-tip={m.partial || '转发'}
+            aria-label={m.partial ? tr("仅预览正文，请在原邮箱转发") : tr("转发")}
+            data-tip={serverText(m.partial || '') || tr("转发")}
             onClick={forwarding}
           >
             <Forward />
-            <span>转发</span>
+            <span>{tr("转发")}</span>
           </button>
         </div>
         <div className="move liquid-control">
@@ -511,14 +512,14 @@ export function Reader({
             className="prev"
             icon={ChevronUp}
             disabled={!hasPrev}
-            label="上一封"
+            label={tr("上一封")}
             onClick={() => step(-1)}
           />
           <Icon
             className="next"
             icon={ChevronDown}
             disabled={!hasNext}
-            label="下一封"
+            label={tr("下一封")}
             onClick={() => step(1)}
           />
         </div>

@@ -41,6 +41,7 @@ export function createGlass(mail, opaque = false) {
     composing = null,
     selection = null
   const hover = hoverLens(mail)
+  const utilities = menuLens(q('.utilities'), 'utilities')
   const budget = frameBudget()
   const rowContact = surfaceContact(), fieldContact = surfaceContact()
   let scopeStrip, scopeLens, routingGroup, routingLens, messageLenses
@@ -270,6 +271,11 @@ export function createGlass(mail, opaque = false) {
         'detailLight',
         'folderBox',
         'headerBox',
+        'syncBox',
+        'batchBox',
+        'findBox',
+        'filterBox',
+        'toolAlpha',
         'emptyIcon',
         'listAction',
         'rowActions',
@@ -298,7 +304,8 @@ export function createGlass(mail, opaque = false) {
         'tailGain',
       ])
         uniforms[k] = gl.getUniformLocation(program, k)
-      return { uniforms, drops: bindDrops(gl, program), messages: bindDrops(gl, program, true) }
+      return { uniforms, drops: bindDrops(gl, program), messages: bindDrops(gl, program, 'mail'),
+        utilities: bindDrops(gl, program, 'rail') }
     }
     checkGlass(gl, program)
     checkGlass(gl, present)
@@ -363,6 +370,7 @@ export function createGlass(mail, opaque = false) {
     selectRow: q('.focus'),
   }
   const list = q('.list'), heading = q('.heading'), composeButton = q('.dock .compose')
+  const syncButton = heading.querySelector('.mail-connection'), findButton = heading.querySelector('.search-icon')
   let lastRowBox = null, lastTransform, springRow, expandedRow, modal
   const chosenButton = () => parts.rail.querySelector('.nav-tags > .nav-item.active, .tag-section:not([inert]) .nav-item.active')
   function simpleGlass(stage) {
@@ -839,7 +847,10 @@ export function createGlass(mail, opaque = false) {
     // Keep its backing glass until the reader has finished fading in.
     const reader = bounds(parts.front),
       rear = bounds(parts.stack)
-    const single = width <= 685 && open
+    // On phones the list and dock fade together. Let the actual CSS
+    // transition drive their lenses, including when Back reverses it.
+    const inboxAlpha = width <= 685 ? Number(getComputedStyle(parts.stack).opacity) : 1
+    const single = width <= 685 && open && inboxAlpha === 0
     const overlap =
       width > 685 &&
       (open || panelOpacity > 0.035) &&
@@ -927,7 +938,9 @@ export function createGlass(mail, opaque = false) {
       }
       const drops = scopeLens?.step(rect, dt, !live, !!blocked)
       refreshed.drops(drops, visible ? Number(getComputedStyle(visible.parentElement).opacity) : 0)
-      if (drops?.moving) until = Math.max(until, t + 1)
+      const utilityDrops = utilities.step(rect, dt, !live, blocked || single)
+      refreshed.utilities(single ? undefined : utilityDrops)
+      if (drops?.moving || utilityDrops?.moving) until = Math.max(until, t + 1)
       const routing = editor ? parts.front.querySelector('.am-format-drawer:not([inert]) .am-format')
         : (open || panelOpacity)
           ? parts.front.querySelector('.reading .envelope-wrap[aria-hidden=false] .routing') : null
@@ -953,7 +966,7 @@ export function createGlass(mail, opaque = false) {
       // Scope light probes to this small subtree, never to every message.
       const footer = !single && list.lastElementChild?.matches('.empty,.mail-load') ? list.lastElementChild : null
       const action = footer?.querySelector('button')
-      const hot = single || blocked || batching ? null : heading.querySelector(':is(.mail-connection,.batch-button,.filter-icon,.search-icon,.cancel-search,.scope-picker,.erase):enabled:is(:hover,:focus-visible,[aria-expanded=true])')
+      const hot = single || blocked || batching ? null : heading.querySelector(':is(.cancel-search,.scope-picker,.erase):enabled:is(:hover,:focus-visible,[aria-expanded=true])')
       if (hot !== headerButton && hot) {
         headerButton = hot
         headerFocus = 0
@@ -964,6 +977,10 @@ export function createGlass(mail, opaque = false) {
       const detail = {
         folderBox: folderFocus ? folder : null,
         headerBox: headerButton,
+        syncBox: single ? null : syncButton,
+        batchBox: single ? null : heading.querySelector('.batch-toggle'),
+        findBox: single ? null : findButton,
+        filterBox: single ? null : heading.querySelector('.filter-icon'),
         emptyIcon: footer?.querySelector('.empty-glass'),
         listAction: action,
         searchBox: searchAlpha > 0.001 ? field : null,
@@ -971,6 +988,9 @@ export function createGlass(mail, opaque = false) {
         sendBox: editor && parts.front.querySelector('.am-actions .am-send'),
         insertBox: editor && tools,
       }
+      // Search and selection animate the two action groups independently.
+      gl.uniform4f(U.toolAlpha, alpha(detail.syncBox?.parentElement), alpha(detail.batchBox),
+        alpha(detail.findBox?.parentElement), inboxAlpha)
       // The hover lens is behind the words and foreground actions. During a
       // layout transition the sheet, rather than the pointer, owns the row.
       const paused = !live || single || mail.hasAttribute('data-arranging') ||
@@ -1297,6 +1317,7 @@ export function createGlass(mail, opaque = false) {
       if (!animated()) return
       if (!e.isPrimary || e.target.closest('dialog, .popover, .am-contacts, .notice')) return stopHover()
       if (e.pointerType !== 'touch') hover.track(e)
+      utilities.input(false, e)
       scopeLens?.input(false, e)
       routingLens?.input(false, e)
       writingLens?.input(e.pointerType !== 'touch')
@@ -1323,13 +1344,22 @@ export function createGlass(mail, opaque = false) {
     }
   }, { signal })
   const refocus = (e) => {
-    if (e.target.closest('.heading,.front,.row')) update(620)
+    if (e.type === 'focusin' && e.target.closest('.pop-select')) stopHover()
+    if (e.target.closest('.heading,.front,.row,.utilities')) update(620)
   }
   mail.addEventListener('focusin', refocus, { signal })
   mail.addEventListener('focusout', refocus, { signal })
+  const stillHover = (e) => {
+    if (!animated() && e.target.closest('.utilities')) {
+      utilities.input(false, e)
+      update(0)
+    }
+  }
+  mail.addEventListener('pointerover', stillHover, { signal })
+  mail.addEventListener('pointerout', stillHover, { signal })
   mail.addEventListener('pointercancel', stopHover, { signal })
   mail.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') stopHover() }, { signal })
-  mail.addEventListener('keydown', () => { scopeLens?.input(true); routingLens?.input(true); stopHover() }, { signal })
+  mail.addEventListener('keydown', () => { utilities.input(true); scopeLens?.input(true); routingLens?.input(true); stopHover() }, { signal })
   mail.addEventListener(
     'pointerdown',
     (e) => {
@@ -1338,6 +1368,7 @@ export function createGlass(mail, opaque = false) {
         hover.reset()
       }
       if (!animated() || !e.isPrimary || e.button !== 0 || e.target.closest('dialog, .popover, .am-contacts, .notice')) return
+      utilities.input(false, e)
       scopeLens?.input(false, e)
       routingLens?.input(false, e)
       writingLens?.input(e.pointerType !== 'touch')
@@ -1353,7 +1384,7 @@ export function createGlass(mail, opaque = false) {
   mail.addEventListener(
     'scroll',
     (e) => {
-      if (e.target.matches('.nav-tags')) update(520)
+      if (e.target.matches('.nav-tags,.dock')) update(520)
       else if (e.target.matches('.list,.reading,.am-scroll')) update(rowLens ? 430 : 90)
     },
     { signal, capture: true },

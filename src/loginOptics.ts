@@ -10,7 +10,7 @@ import { bindDrops, menuLens } from './menuLens.ts'
 import { resizingDrops, suffixDrops } from './suffixMotion.ts'
 import fragment from './login.frag?raw'
 
-// Include the emblem, server fields, port selector and both navigation controls.
+// Includes the two corner tools even on the largest server form.
 const capacity = 12
 const flowDuration = 750
 type Lens = { w: number; h: number; curve: number; focus: number }
@@ -189,6 +189,7 @@ function build(gl: WebGLRenderingContext, program: WebGLProgram, sky: HTMLImageE
       pointer: uniform('pointer'), slip: uniform('slip'), presence: uniform('presence'),
       tilt: uniform('tilt'), waveCenter: uniform('waveCenter'), travel: uniform('travel'), impact: uniform('impact'),
       shell: uniform('shell'), pane: uniform('pane'), flow: uniform('flow'), bounds: uniform('bounds'),
+      toolBounds: uniform('toolBounds'),
       wing: uniform('wing'), wingPane: uniform('wingPane'), sides: uniform('sides[0]'), dropSides: uniform('dropSides'),
       lenses: uniform('lenses[0]'), profiles: uniform('profiles[0]'), count: uniform('count'),
     }
@@ -241,6 +242,7 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
   let transit: { source: Map<string, Lens>; start?: number } | undefined
   let scene: ReturnType<typeof build> | undefined
   let shell: HTMLElement | null
+  let tools: HTMLElement | null
   let viewport: Element | null
   let controls: HTMLElement[]
   let frame = 0, last = 0, animated = false
@@ -268,6 +270,7 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
     observer.observe(host)
     workspace?.layout(observer)
     shell = workspace ? null : host.querySelector<HTMLElement>('.login-shell')
+    tools = shell && host.querySelector<HTMLElement>('.login-tools')
     viewport = overlay ? host.querySelector('.aeris-connect .connect-body, .pref-scroll') : null
     controls = workspace ? [] : [...host.querySelectorAll<HTMLElement>(formControls)].filter(owns)
     if (shell) controls.unshift(shell)
@@ -411,7 +414,10 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
         opacity = fade(node)
         radius = curve
       } else {
-        const amount = Math.min(1, fade(node) / (fade(shell?.parentElement ?? null) || 1))
+        // The two tools travel with the scroll viewport, independently of
+        // the card's entrance and expansion into the inbox.
+        const cornerTool = tools?.contains(node)
+        const amount = cornerTool ? fade(node) : Math.min(1, fade(node) / (fade(shell?.parentElement ?? null) || 1))
         if (animated && !reduced.matches && node.classList.contains('account-address')) {
           const label = node.querySelector<HTMLElement>('.login-suffix')
           if (label) {
@@ -449,12 +455,13 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
           limits[count * 2 + 1] = clipBottom - stage.top
         }
         boxes.set([x, y, lens.w, lens.h], 4 * count)
-        const entering = transit && !from && amount < 1 && role !== controlRole.emblem
+        const entering = transit && !cornerTool && !from && amount < 1 && role !== controlRole.emblem
         // Attenuate only the final sample of controls embedded in a dialog.
         const fieldGain = .16 + .42 * lens.focus * (1 - (glide?.alpha ?? 0))
-        const gain = strip ? .66 : overlay ? (role === controlRole.field ? fieldGain : .52) : 1
+        const gain = cornerTool ? .72 : strip ? .66 : overlay ? (role === controlRole.field ? fieldGain : .52) : 1
         profiles.set([lens.curve, amount * gain, entering ? -role : role, lens.focus], 4 * count)
         count++
+        if (cornerTool) continue
         left = Math.min(left, x - lens.w)
         right = Math.max(right, x + lens.w)
         top = Math.min(top, y - lens.h)
@@ -496,13 +503,19 @@ export function createLoginOptics(host: HTMLElement, layer?: HTMLCanvasElement, 
     gl.uniform1f(u.impact, wave.impact)
     gl.uniform2f(u.pane, radius, opacity)
     gl.uniform4f(u.bounds, left - 16, top - 16, right + 16, bottom + 16)
+    // Keep the empty sky between the toolbar and card out of the lens loop.
+    if (tools) {
+      const r = tools.getBoundingClientRect()
+      gl.uniform4f(u.toolBounds, r.left - stage.left - 16, r.top - stage.top - 16,
+        r.right - stage.left + 16, r.bottom - stage.top + 16)
+    }
     gl.uniform1i(u.count, count)
     gl.uniform4fv(u.lenses, boxes)
     gl.uniform4fv(u.profiles, profiles)
     if (overlay || workspace) gl.uniform2fv(u.limits, limits)
     const moving = light && (!light.tracking || light.presence < .998 || Math.hypot(light.slipX, light.slipY) > .003)
     const opening = host.hasAttribute('data-opening') && host.dataset.opening !== 'false'
-    if (animated && !folding && !pulses.length && !opening) animated = (shell?.parentElement ?? host).getAnimations({ subtree: true }).some(a =>
+    if (animated && !folding && !pulses.length && !opening) animated = (tools?.parentElement ?? shell?.parentElement ?? host).getAnimations({ subtree: true }).some(a =>
       (a.pending || a.playState === 'running') && Number(a.effect?.getComputedTiming().endTime) < 60_000 &&
       owns((a.effect as KeyframeEffect | null)?.target ?? null))
     const drifting = Math.abs(gazeX-targetX) + Math.abs(gazeY-targetY) > .001

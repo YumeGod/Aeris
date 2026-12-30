@@ -10,8 +10,7 @@ uniform vec4 rowFlow,lastFlow,fieldFlow;
 uniform vec2 rowPhase,lastPhase,fieldPhase;
 uniform vec2 listViewport;
 uniform vec4 folderBox,headerBox,emptyIcon,listAction,rowActions;
-uniform vec4 syncBox,batchBox,findBox,filterBox;
-uniform vec4 toolAlpha; // sync, batch, search/filter, whole inbox
+uniform float inboxAlpha;
 uniform vec4 shortcutBox;
 uniform float shortcutAlpha;
 uniform vec4 actionLight; // folder, empty/load action, shortcut group, header tool
@@ -714,31 +713,6 @@ vec3 listGlass(vec2 p,vec3 under,float clip){
  if(isPair())clip*=max(rowSeam(p),smoothstep(-1.,9.,sdf(p,selectRow,23.).z));
  return mix(under,pair,clip);
 }
-// Neighbouring tap targets can touch. Shade only the closest surface so
-// the small buttons keep a clear gap instead of stacking bright rims.
-void nearbyTool(vec2 p,vec4 box,float alpha,inout vec4 nearest,inout float gain,inout float distanceToEdge){
- if(alpha<.002||box.z<1.)return;
- vec2 d=abs(p-box.xy)-box.zw;
- float edge=max(d.x,d.y);
- if(edge<distanceToEdge){
-   nearest=box;
-   gain=alpha;
-   distanceToEdge=edge;
- }
-}
-vec3 headingTools(vec2 p,vec3 under){
- vec4 box=vec4(0.);
- float gain=0.,edge=11.;
- nearbyTool(p,syncBox,toolAlpha.x,box,gain,edge);
- nearbyTool(p,batchBox,toolAlpha.y,box,gain,edge);
- nearbyTool(p,findBox,toolAlpha.z,box,gain,edge);
- nearbyTool(p,filterBox,toolAlpha.z,box,gain,edge);
- if(gain<.002)return under;
- float radius=min(19.,min(box.z,box.w));
- // Offline mode can add a reconnect caption to the sync button.
- box.zw=vec2(box.z>box.w+4.?box.z:radius,radius);
- return buttonLens(p,under,box,radius,.72,.72*gain);
-}
 void main(){
  vec2 p=uv*size;
  vec3 c;
@@ -767,7 +741,6 @@ void main(){
        c=controlDrops(p,c,vec4(0.),vec2(0.),coating);
      }
      c=buttonLens(p,c,searchBox,21.,fieldLevel(searchLight.y),searchLight.x);
-     c=headingTools(p,c);
      if(actionLight.x>.001){
        vec4 title=folderBox;
        title.z+=9.;
@@ -782,7 +755,7 @@ void main(){
        c=buttonLens(p,c,rowActions,18.,.64,(.73-.52*shortcutAlpha)*actionLight.z*clip);
        if(shortcutAlpha>.001)c=buttonLens(p,c,shortcutBox,19.,.65,shortcutAlpha*clip);
      }
-     c=mix(behindInbox,c,toolAlpha.w);
+     c=mix(behindInbox,c,inboxAlpha);
    }
    if(layer==3&&panelAlpha>0.)c=mix(c,crystal(p,c,front,36.,1.18,10.5,.185,2.),panelAlpha*(1.-rowSeam(p)));
    if(layer==4){

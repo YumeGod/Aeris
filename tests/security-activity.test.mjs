@@ -18,32 +18,55 @@ test('邮箱容量只来自当前登录的真实连接，切换邮箱或注销�
   assert.equal(quota.mock.callCount(), 2)
 })
 
-test('同一浏览器重登不重复提醒，首次使用另一浏览器只记录概括信息，设备标记没有登录权限', async t => {
-  const { post, login } = await fixture(t)
+test('本机重登和新浏览器登录只更新设备与历史记录，不发放跟踪标记或产生提醒', async t => {
+  const { post, login, identityData } = await fixture(t)
   const first = await login()
-  assert.match(first.cookies[1], /HttpOnly/i)
-  const alerts = async session => (await post('account/alerts', first.user, session)).body.alerts
-  const browser = [first.session, first.marker].join('; ')
-  assert.deepEqual(await alerts(browser), [])
-  await post('account/alerts', first.user, first.marker, 401)
-  await post('logout', {}, browser)
-  const known = await login(email, first.marker)
-  assert.deepEqual(await alerts(known.session), [])
+  const legacy = first.session.replace('aeris_', 'aeris_browser_')
+  await post('account/alerts', first.user, legacy, 401)
+  await post('logout', {}, first.session)
+  const known = await login(email, legacy)
   const fresh = await login()
-  const records = await alerts(known.session)
-  assert.equal(records.length, 1)
-  const [alert] = records
-  assert.equal(alert.kind, 'device')
-  assert.match(alert.label, /Chrome.*macOS/)
-  assert.equal(alert.read, false)
-  assert.ok(Number.isSafeInteger(alert.at))
-  assert.ok(!JSON.stringify(records).includes(fresh.marker.split('=')[1]))
+  for (const { cookies } of [first, known, fresh]) {
+    assert.equal(cookies.length, 1)
+    assert.match(cookies[0], /^aeris_\d+=.+; HttpOnly/)
+  }
+  for (const { session, user } of [known, fresh]) {
+    assert.deepEqual((await post('account/alerts', user, session)).body.alerts, [])
+    const access = (await post('account/devices', user, session)).body
+    assert.deepEqual(access.alerts, [])
+    assert.deepEqual(access.devices.map(device => device.current), [true, false])
+    assert.equal(access.history.length, 3)
+    assert.ok(access.history.every(row => /Chrome.*macOS/.test(row.label) && Number.isSafeInteger(row.createdAt)))
+  }
+  const identity = identityData('domain/' + email)
+  assert.equal(identity.browsers, undefined)
+  assert.deepEqual(identity.alerts ?? [], [])
+})
+
+test('升级后隐藏旧登录提醒，新安全事件不挤掉尚未读过的异常记录', async t => {
+  const { post, login, identityData } = await fixture(t)
+  const key = 'domain/' + email
+  const legacy = { kind: 'device', id: 'a'.repeat(24), at: Date.now(), read: false }
+  const preserved = Array.from({ length: 11 }, (_, i) => ({
+    kind: 'backup', id: String(i).padStart(24, '0'), at: Date.now() - i, read: i > 0,
+  }))
+  identityData(key, { alerts: [legacy, ...preserved], browsers: [{ tag: 'legacy' }] })
+  const { user, session } = await login()
+  assert.equal(identityData(key).browsers, undefined)
+  for (const op of ['account/devices', 'account/alerts'])
+    assert.deepEqual((await post(op, user, session)).body.alerts, preserved)
+  for (let i = 0; i < 3; i++) await post('account/login', { email, password: 'private-wrong' }, '', 401)
+  const [failure, ...rest] = identityData(key).alerts
+  assert.equal(failure.kind, 'failures')
+  assert.deepEqual(rest, preserved)
+  const seen = [failure.id, legacy.id]
   const other = await login('other@example.test')
-  await post('account/alerts', { ...first.user, seen: [alert.id] }, other.session, 401)
-  await post('account/alerts', { ...first.user, seen: ['broken'] }, known.session, 400)
-  assert.deepEqual(await alerts(fresh.session), records)
-  await post('account/alerts', { ...first.user, seen: [alert.id] }, known.session)
-  assert.deepEqual(await alerts(fresh.session), [{ ...alert, read: true }])
+  await post('account/alerts', { ...user, seen }, other.session, 401)
+  await post('account/alerts', { ...user, seen: ['broken'] }, session, 400)
+  await post('account/alerts', { ...user, seen }, session)
+  const fresh = await login()
+  assert.deepEqual((await post('account/alerts', user, fresh.session)).body.alerts,
+    [{ ...failure, read: true }, ...preserved])
 })
 
 test('连续三次登录失败只提醒一次，标记其中一条已读不影响其他提醒', async t => {
@@ -60,8 +83,12 @@ test('连续三次登录失败只提醒一次，标记其中一条已读不影�
   assert.equal(failure.kind, 'failures')
   assert.equal(failure.read, false)
   await login()
+  await wrong()
+  await wrong()
   await post('account/alerts', { ...user, seen: [failure.id] }, session)
-  assert.deepEqual((await alerts()).map(row => [row.kind, row.read]), [['device', false], ['failures', true]])
+  assert.deepEqual(await alerts(), [{ ...failure, read: true }])
+  await wrong()
+  assert.deepEqual((await alerts()).map(row => [row.kind, row.read]), [['failures', false], ['failures', true]])
 })
 
 test('按分钟限流只接受正整数配置，支持单项覆盖且保留其余默认限制', () => {

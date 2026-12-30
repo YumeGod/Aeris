@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { createFactors } from './factors.mjs'
 
 const random = () => randomBytes(32).toString('hex')
@@ -109,10 +109,9 @@ export function createSecurity({ managed, audit, limit, invalidate, revokeOthers
     }
   }
   function notify(email, kind, label) {
-    const { alerts = [] } = managed.identity(email)
     const at = Date.now()
     const alert = { id: random().slice(0, 24), kind, label, at, read: false }
-    managed.identity(email, { alerts: [alert, ...alerts].slice(0, 12) })
+    managed.identity(email, { alerts: [alert, ...alerts(email)].slice(0, 12) })
   }
   function failed(email) {
     if (!email || !managed.identity(email).history?.length) return
@@ -123,30 +122,17 @@ export function createSecurity({ managed, audit, limit, invalidate, revokeOthers
     failures.set(email, item)
   }
   function alerts(email, seen) {
-    const rows = managed.identity(email).alerts ?? []
+    // Older installations recorded routine sign-ins here. Exclude them on
+    // both reads and writes, before applying the twelve-event retention cap.
+    const rows = (managed.identity(email).alerts ?? []).filter(row => row.kind !== 'device')
     if (!Array.isArray(seen) || !seen.length) return rows
     const updated = rows.map((row) => (seen.includes(row.id) ? { ...row, read: true } : row))
     managed.identity(email, { alerts: updated })
     return updated
   }
-  // Recognize a browser across sessions, not a precise location or an IP.
-  // The random marker carries no login authority and is never an MFA bypass.
-  function signedIn(email, label, marker, remember, migrated) {
+  function signedIn(email, label, migrated) {
     failures.delete(email)
-    const token = /^[a-f0-9]{64}$/.test(marker ?? '') ? marker : random()
-    const tag = createHash('sha256')
-      .update(email + '/' + token)
-      .digest('hex')
-    const now = Date.now()
-    const { browsers = [], history = [] } = managed.identity(email)
-    const recent = browsers.filter((row) => now - row.at < 90 * 86400_000)
-    if (history.length && !recent.some((row) => row.tag === tag && row.label === label))
-      notify(email, 'device', label)
     if (migrated) notify(email, 'migration', label)
-    managed.identity(email, {
-      browsers: [{ tag, at: now, label }, ...recent.filter((row) => row.tag !== tag)].slice(0, 12),
-    })
-    remember(token)
   }
   async function change(action, entry, data, ensureActive, session, ip) {
     const { email } = entry

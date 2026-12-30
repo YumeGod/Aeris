@@ -310,7 +310,7 @@ export function useListLayout(
     }
     move(head.querySelector('h2')!, before.title.x - after.title.x - dx, before.title.y - after.title.y - dy)
     const delay = curve.duration * (spread ? 280 : 95) / motion.fold
-    for (const el of head.querySelectorAll('.actions,.search-lane,.batch-toggle')) reveal(el, delay)
+    for (const el of head.querySelectorAll('.inbox-tools,.scope,.search-lane')) reveal(el, delay)
     for (const [row, end] of after.rows) {
       const start = before.rows.get(row)
       if (!end.visible && !start?.visible) continue

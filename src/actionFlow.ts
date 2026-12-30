@@ -1,7 +1,7 @@
 import { menuLens } from './menuLens.ts'
 
 type Drop = Exclude<ReturnType<ReturnType<typeof menuLens>['step']>, void>
-const strips = '.front .tools, .front .bottom .quick, .front .bottom .move'
+const strips = '.inbox-tools, .front .tools, .front .bottom .quick, .front .bottom .move'
 
 // The fallback uses the same spring and fading remnant as the optical pass.
 // Only the leading edge gets a rim, even while both silhouettes overlap.
@@ -56,5 +56,10 @@ export function actionFlow() {
     else paint(host, drop)
     return drop
   }
-  return { input, step, reset, leave() { inside = false } }
+  return {
+    input, step, reset,
+    get inbox() { return !!host?.classList.contains('inbox-tools') },
+    get active() { return inside },
+    leave() { inside = false },
+  }
 }

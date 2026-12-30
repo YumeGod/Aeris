@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { edgeField } from '../src/edgeField.ts'
 import { focusAmount, lightStep } from '../src/controlOptics.ts'
 import { menuLens } from '../src/menuLens.ts'
+import { actionFlow } from '../src/actionFlow.ts'
 import { surfaceContact } from '../src/contact.ts'
 import { advanceLight } from '../src/hover.ts'
 import { advanceTilt, entryTilt, glassWave, waveDuration } from '../src/glassWave.ts'
@@ -605,6 +606,44 @@ test('玻璃随手势倾斜后以相同节奏回稳，静止时不再绘制', ()
     assert.equal(tilt, undefined)
     assert.equal(entry, undefined)
   }
+})
+
+test('收件箱四个按钮共享水滴，换到读信工具栏时不跨栏拉伸', () => {
+  const stage = { x: 0, y: 0, top: 0, bottom: 800 }
+  const commands = actionFlow()
+  function group(name, x) {
+    const host = {
+      isConnected: true, dataset: {}, scrollTop: 0,
+      classList: { contains: key => key === name },
+      matches: s => s === ':hover', closest: () => null,
+      getBoundingClientRect: () => ({ x, y: 60, top: 60, bottom: 102, width: 148, height: 42 }),
+      querySelector: s => s.includes('hover') ? host.hover : null,
+    }
+    return i => {
+      host.hover = {
+        isConnected: true, ownerDocument: {},
+        closest: s => s.includes('.' + name) ? host : null,
+        getBoundingClientRect: () => ({ x: x + 2 + 36 * i, y: 62, width: 36, height: 38 }),
+      }
+      commands.input(host.hover, { type: 'pointermove', clientX: x + 20 + 36 * i, clientY: 81 })
+    }
+  }
+  const frame = () => commands.step(stage, 1 / 60, false, false, true)
+  const inbox = group('inbox-tools', 300), reader = group('tools', 870)
+  for (const i of [0, 1, 2, 3, 2]) {
+    inbox(i)
+    assert.ok(commands.inbox)
+    for (let n = 0; n < 8; n++) frame()
+    const drop = frame()
+    if (i) assert.ok(drop.fixed?.alpha > 0 && drop.reach > 0)
+    for (let n = 0; n < 30; n++) frame()
+  }
+  reader(0)
+  assert.equal(commands.inbox, false)
+  assert.equal(frame().fixed, undefined)
+  commands.leave()
+  for (let n = 0; n < 30; n++) frame()
+  assert.equal(frame(), undefined)
 })
 
 test('阅读和写信工具栏横向交接水滴，已加星也只保留紧邻的上一滴', () => {

@@ -272,11 +272,7 @@ export function createGlass(mail, opaque = false) {
         'detailLight',
         'folderBox',
         'headerBox',
-        'syncBox',
-        'batchBox',
-        'findBox',
-        'filterBox',
-        'toolAlpha',
+        'inboxAlpha',
         'emptyIcon',
         'listAction',
         'rowActions',
@@ -371,7 +367,6 @@ export function createGlass(mail, opaque = false) {
     selectRow: q('.focus'),
   }
   const list = q('.list'), heading = q('.heading'), composeButton = q('.dock .compose')
-  const syncButton = heading.querySelector('.mail-connection'), findButton = heading.querySelector('.search-icon')
   let lastRowBox = null, lastTransform, springRow, expandedRow, modal
   const chosenButton = () => parts.rail.querySelector('.nav-tags > .nav-item.active, .tag-section:not([inert]) .nav-item.active')
   function simpleGlass(stage) {
@@ -860,8 +855,12 @@ export function createGlass(mail, opaque = false) {
     const covered = single && panelOpacity === 1
     if (modal && !modal.isConnected) modal = null
     const blocked = !!(mail.dataset.menu || modal)
-    const commandDrops = commands.step(rect, dt, !live, blocked || !open, gpu)
-    if (commandDrops?.moving) until = Math.max(until, t + 1)
+    const batching = parts.stack.hasAttribute('data-batch')
+    const onHeading = commands.inbox
+    if (onHeading && (single || batching || folding || mail.hasAttribute('data-arranging'))) commands.reset()
+    const flow = commands.step(rect, dt, !live, blocked || (!onHeading && !open), gpu)
+    const commandDrops = onHeading ? undefined : flow
+    if (flow?.moving) until = Math.max(until, t + 1)
     const trail = live ? hover.step(dt, gpu, bridge?.contact, blocked) : undefined
     if (trail && Math.hypot(trail.vx, trail.vy) > .1) until = Math.max(until, t + 1)
     // The login canvas owns the moving light during handoff. The inbox
@@ -931,7 +930,6 @@ export function createGlass(mail, opaque = false) {
         writingLens = editor ? editorLens(editor) : undefined
         fieldContact.reset()
       }
-      const batching = heading.parentElement.hasAttribute('data-batch')
       const scope = single ? null : heading.querySelector(batching ? '.batch-options:not([inert])' : '.scope')
       const visible = scope?.offsetWidth ? scope : null
       if (scopeStrip !== visible) {
@@ -939,9 +937,12 @@ export function createGlass(mail, opaque = false) {
         scopeLens = visible ? menuLens(visible) : undefined
       }
       const drops = scopeLens?.step(rect, dt, !live, !!blocked)
-      refreshed.drops(drops, visible ? Number(getComputedStyle(visible.parentElement).opacity) : 0)
+      refreshed.drops(drops, visible ? Number(getComputedStyle(batching ? visible.parentElement : visible).opacity) : 0)
       const utilityDrops = utilities.step(rect, dt, !live, blocked || single)
-      refreshed.utilities(single ? undefined : utilityDrops)
+      // The dock utilities and the inbox commands share the inbox pass.
+      // Give the active strip priority over a departing droplet on the other.
+      const strip = onHeading && (commands.active || !utilityDrops) ? flow : utilityDrops
+      refreshed.utilities(single ? undefined : strip)
       if (drops?.moving || utilityDrops?.moving) until = Math.max(until, t + 1)
       // More than one message can now show its routing details inline.
       // The active recipient list owns the lens, even in an earlier reply.
@@ -983,10 +984,6 @@ export function createGlass(mail, opaque = false) {
       const detail = {
         folderBox: folderFocus ? folder : null,
         headerBox: headerButton,
-        syncBox: single ? null : syncButton,
-        batchBox: single ? null : heading.querySelector('.batch-toggle'),
-        findBox: single ? null : findButton,
-        filterBox: single ? null : heading.querySelector('.filter-icon'),
         emptyIcon: footer?.querySelector('.empty-glass'),
         listAction: action,
         searchBox: searchAlpha > 0.001 ? field : null,
@@ -994,9 +991,7 @@ export function createGlass(mail, opaque = false) {
         sendBox: editor && parts.front.querySelector('.am-actions .am-send'),
         insertBox: editor && tools,
       }
-      // Search and selection animate the two action groups independently.
-      gl.uniform4f(U.toolAlpha, alpha(detail.syncBox?.parentElement), alpha(detail.batchBox),
-        alpha(detail.findBox?.parentElement), inboxAlpha)
+      gl.uniform1f(U.inboxAlpha, inboxAlpha)
       // The hover lens is behind the words and foreground actions. During a
       // layout transition the sheet, rather than the pointer, owns the row.
       const paused = !live || single || mail.hasAttribute('data-arranging') ||
@@ -1361,7 +1356,7 @@ export function createGlass(mail, opaque = false) {
   mail.addEventListener('focusin', refocus, { signal })
   mail.addEventListener('focusout', refocus, { signal })
   const stillHover = (e) => {
-    if (!animated() && e.target.closest('.utilities, .front .tools, .front .bottom')) {
+    if (!animated() && e.target.closest('.utilities, .inbox-tools, .front .tools, .front .bottom')) {
       commands.input(e.target, e)
       utilities.input(false, e)
       update(0)

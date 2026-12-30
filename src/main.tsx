@@ -973,10 +973,10 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
       }
       if (e.metaKey || e.ctrlKey || e.altKey || field) return
       const target = e.target as HTMLElement
-      const strip = target.closest('.dock,.tools')
+      const strip = target.closest('.dock,.tools,.inbox-tools')
       if (strip && e.key.startsWith('Arrow')) {
         const items = [...strip.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(
-          (b) => b.offsetWidth && !b.closest('[inert]'),
+          (b) => b.offsetWidth && !b.closest('[inert]') && getComputedStyle(b).visibility === 'visible',
         )
         const cursor = items.indexOf(target as HTMLButtonElement)
         const delta = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1
@@ -1238,51 +1238,53 @@ export function Aeris({ initial, arriving, onEmpty, onRelogin, rain, sessionEven
               </button>
             )}
           </h2>
-          <div className="actions">
-            <button
-              type="button"
-              className={'ico mail-connection' + (refreshing ? ' is-syncing' : '')}
-              aria-label={syncLabel}
-              data-tip={syncLabel}
-              onClick={refresh}
-              aria-busy={!!web.syncing}
-              aria-haspopup={offline ? 'dialog' : undefined}
-            >
-              <ConnectionIcon key={syncLabel} aria-hidden />
-              {offline && <span>{tr("重新连接")}</span>}
-            </button>
+          <div className="inbox-tools">
+            <div className="actions">
+              <button
+                type="button"
+                className={'ico mail-connection' + (refreshing ? ' is-syncing' : '')}
+                aria-label={syncLabel}
+                data-tip={syncLabel}
+                onClick={refresh}
+                aria-busy={!!web.syncing}
+                aria-haspopup={offline ? 'dialog' : undefined}
+              >
+                <ConnectionIcon key={syncLabel} aria-hidden />
+                {offline && <span>{tr("重新连接")}</span>}
+              </button>
+            </div>
+            {view !== 'drafts' && <BatchToggle batch={batch} />}
+            <div className="actions">
+              <button
+                type="button"
+                className="ico search-icon"
+                aria-label={tr("搜索邮件")}
+                data-tip={tr("搜索邮件")}
+                onClick={find}
+              >
+                <Search />
+              </button>
+              {view !== 'drafts' && (
+                <Icon
+                  icon={withFiles ? Paperclip : ListFilter}
+                  className="filter-icon"
+                  label={tr("筛选邮件 ·") + " " + scopes[selectedScope]}
+                  aria-pressed={unread || withFiles}
+                  aria-expanded={menu?.type === 'filter'}
+                  onClick={(e) => toggle('filter', e.currentTarget)}
+                />
+              )}
+            </div>
           </div>
-          {view !== 'drafts' && <BatchToggle batch={batch} />}
-          <div className="actions">
-            {view !== 'drafts' && (
-              <div className="scope" role="group" aria-label={tr("筛选邮件")} data-scope={selectedScope}>
-                {scopeKeys.map((key) => (
-                  <button key={key} aria-pressed={selectedScope === key} onClick={() => filter(key)}>
-                    {scopes[key]}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button
-              type="button"
-              className="ico search-icon"
-              aria-label={tr("搜索邮件")}
-              data-tip={tr("搜索邮件")}
-              onClick={find}
-            >
-              <Search />
-            </button>
-            {view !== 'drafts' && (
-              <Icon
-                icon={withFiles ? Paperclip : ListFilter}
-                className="filter-icon"
-                label={tr("筛选邮件 ·") + " " + scopes[selectedScope]}
-                aria-pressed={unread || withFiles}
-                aria-expanded={menu?.type === 'filter'}
-                onClick={(e) => toggle('filter', e.currentTarget)}
-              />
-            )}
-          </div>
+          {view !== 'drafts' && (
+            <div className="scope" role="group" aria-label={tr("筛选邮件")} data-scope={selectedScope}>
+              {scopeKeys.map((key) => (
+                <button key={key} aria-pressed={selectedScope === key} onClick={() => filter(key)}>
+                  {scopes[key]}
+                </button>
+              ))}
+            </div>
+          )}
 
           <MailSearch
             key={id}

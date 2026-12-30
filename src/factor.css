@@ -158,6 +158,22 @@
   font-size: 12px;
   text-align: center;
 }
+.pref-device-events {
+  border-top: 1px solid var(--hairline);
+  padding-top: 14px;
+}
+.pref-device-events h3 {
+  font-size: 13px;
+  font-weight: 560;
+  margin: 0;
+  color: var(--title);
+}
+.pref-device-events p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sub);
+  margin: 0;
+}
 .mail .pref-alert-feed {
   margin: 0;
   padding: 0;
@@ -251,6 +267,10 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .pref-alert-feed li,
+  .pref-alert-feed li > svg {
+    transition: color var(--smooth) var(--ease-out);
+  }
   .factor-panel,
   .factor-scan :is(canvas, code),
   .pref-alert-feed,

@@ -14,8 +14,7 @@
 .mail .dock .utilities .ico:is(:enabled:hover, :focus-visible, [aria-expanded='true']) {
   color: var(--focus);
 }
-.mail.optical .dock .utilities .ico[data-glimmer]::before,
-.mail.optical .heading :is(.mail-connection, .batch-toggle, .filter-icon, .search-icon)[data-glimmer]::before {
+.mail.optical .dock .utilities .ico[data-glimmer]::before {
   content: none;
 }
 /* The fallback glide owns the single moving rim. Hand it back to the
@@ -25,8 +24,7 @@
 }
 .mail[data-live]:not(.optical) .dock[data-glide]:has(.utilities .ico:hover)::after,
 .mail[data-live]:not(.optical) .dock:not([data-glide]) .utilities .ico:is(:enabled:hover, :focus-visible, [data-tap]),
-.mail[data-live]:not(.optical) .dock .utilities .ico[aria-expanded='true'],
-.mail[data-live]:not(.optical) .heading :is(.mail-connection, .batch-toggle, .filter-icon, .search-icon) {
+.mail[data-live]:not(.optical) .dock .utilities .ico[aria-expanded='true'] {
   background:
     radial-gradient(ellipse 55% 48% at var(--shine-x, 42%) 0%, var(--glint), transparent),
     linear-gradient(161deg, var(--glass-side), transparent 52%, var(--bend)),
@@ -49,6 +47,21 @@
    keyboard outlines remain on the real buttons above the canvas. */
 .mail .bottom .move {
   border-radius: 22px;
+}
+.mail .inbox-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 2px;
+  border-radius: 24px;
+  background-color: var(--well);
+  transition: background-color var(--quick), opacity var(--quick), visibility 0s linear var(--quick);
+}
+.mail .inbox-tools .ico {
+  border-radius: 50px;
+}
+.mail .inbox-tools .ico:enabled:is(:hover, :focus-visible, [aria-expanded=true]) {
+  color: var(--focus);
 }
 .mail.optical .dock .utilities .ico:is(:hover, :focus-visible, [aria-expanded='true']),
 .mail.optical .heading :is(.mail-connection,.batch-button,.filter-icon,.search-icon,.cancel-search),
@@ -282,11 +295,9 @@
   .mail[data-spread='no'] .heading .filter-icon {
     display: none;
   }
-  .mail[data-spread='no'] .heading .actions {
-    gap: clamp(10px, 1.35cqw, 24px);
-  }
   .mail[data-spread='no'] .scope {
     display: flex;
+    flex: none;
     position: relative;
     isolation: isolate;
     padding: 3px;
@@ -783,7 +794,7 @@
   .mail .pile:not([data-folding]) .row :is(.tease, .row-tag) {
     transition: opacity var(--fold-lead) ease-in-out;
   }
-  .mail[data-arranging] .pile:not([data-folding]) .heading :is(.actions, .search-lane, .batch-toggle),
+  .mail[data-arranging] .pile:not([data-folding]) .heading :is(.inbox-tools, .scope, .search-lane),
   .mail[data-arranging] .pile:not([data-folding]) .list .row :is(.row-file, .row-tag, .row-actions, .row-action-toggle, .tease, .row-star, time),
   .mail[data-arranging] .pile .list .row .open-message::after {
     opacity: 0;

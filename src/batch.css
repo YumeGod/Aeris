@@ -17,7 +17,7 @@
   opacity: .42;
   cursor: default;
 }
-.mail .pile[data-batch] .heading > :is(h2, .actions, .search-lane, .batch-toggle) {
+.mail .pile[data-batch] .heading > :is(h2, .inbox-tools, .scope, .search-lane) {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -72,14 +72,14 @@
     gap: 6px;
     padding-inline: 6px;
   }
-  .mail[data-spread=no] .heading:has(.batch-toggle) .actions { gap: 5px; }
   .mail[data-spread=no] .heading:has(.batch-toggle) .search-lane { width: 162px; }
 }
 .mail[data-spread=yes] .pile .heading:has(.batch-toggle) {
   column-gap: 0;
   --batch-search-shift: 200%;
 }
-.mail[data-spread=yes] .heading:has(.batch-toggle) .search-lane { right: 38px; }
+/* Keep Cancel outside the translated 36px button and the two right insets. */
+.mail[data-spread=yes] .heading:has(.batch-toggle) .search-lane { right: 48px; }
 @container (max-width:685px) {
   .mail .pile .heading:has(.batch-toggle) {
     column-gap: 0;

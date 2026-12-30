@@ -2,11 +2,11 @@ import { t as tr, language, deviceText } from './i18n.ts'
 import { motion } from './motion'
 import { useDeparture, useDisclosure } from './transitions'
 import {
-  useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type FormEvent, type KeyboardEvent, type ReactNode,
 } from 'react'
 import {
-  BellRing, Check, ChevronDown, Copy, Database, Download, KeyRound, LoaderCircle, LogIn, Monitor,
+  Check, ChevronDown, Copy, Database, Download, KeyRound, LoaderCircle, LogIn, Monitor,
   RefreshCw, ShieldCheck, Smartphone, UserRound, type LucideIcon,
 } from 'lucide-react'
 import type { Mailbox } from './model'
@@ -15,7 +15,7 @@ import { PasswordSettings } from './PasswordSettings'
 import { FactorPanel, FactorInput, type FactorStatus, type FactorResult } from './FactorPanel'
 import { Quota } from './Quota'
 import { Migration } from './Migration'
-import { SecurityFeed, type SecurityAlert } from './SecurityAlerts'
+import { SecurityFeed, securityEvents, type SecurityAlert } from './SecurityAlerts'
 import { runtime, vaultUsage } from './persistence'
 import { MailError, request } from './remote'
 import './accountSettings.css'
@@ -31,8 +31,8 @@ type Access = {
   hasRecovery: boolean
   oauthVerified: boolean
 }
-type Section = 'factor' | 'migration' | 'alerts' | 'name' | 'password' | 'devices' | 'recovery' | 'data'
-type Action = 'alerts' | 'rename' | 'password' | 'recover' | 'revoke' | 'export' | 'remove'
+type Section = 'factor' | 'migration' | 'name' | 'password' | 'devices' | 'recovery' | 'data'
+type Action = 'rename' | 'password' | 'recover' | 'revoke' | 'export' | 'remove'
 export type AccountConfirmation = { title: string; detail: ReactNode; action: string; run: () => void }
 
 type Props = {
@@ -215,7 +215,7 @@ export function AccountSettings({
   account, active, disabled, openSecurity, beforeChange, onBusy, onRelogin, onRemoved, onRename, confirm,
 }: Props) {
   const id = useId()
-  const [section, setSection] = useState<Section | undefined>(openSecurity ? 'alerts' : undefined)
+  const [section, setSection] = useState<Section | undefined>(openSecurity ? 'devices' : undefined)
   const showFactor = useDeparture(section === 'factor' || undefined, account.id, motion.smooth)
   const showMigration = useDeparture(section === 'migration' || undefined, account.id, motion.smooth)
   const [instance, setInstance] = useState({ factor: 0, migration: 0 })
@@ -223,12 +223,25 @@ export function AccountSettings({
   const revealAlert = useRef<HTMLDivElement>(null)
   const initialReveal = useRef(openSecurity)
   useLayoutEffect(() => {
-    if (initialReveal.current && revealAlert.current) {
+    if (initialReveal.current && section === 'devices' && revealAlert.current) {
       initialReveal.current = false
       revealAlert.current.scrollIntoView({ block: 'nearest' })
     }
   })
   const [access, setAccess] = useState<Access>()
+  const events = useMemo(() => securityEvents(access?.alerts ?? []), [access?.alerts])
+  const markSeen = useCallback((seen: string[]) => {
+    const { id, email } = account
+    void request<{ alerts: SecurityAlert[] }>({ id, email }, 'account/alerts', { seen }).then(({ alerts }) => {
+      // A refresh or a device revocation may have completed in the meantime.
+      // Merge acknowledgements by ID without replacing a newer device list.
+      const read = new Set(alerts.filter(row => row.read).map(row => row.id))
+      setAccess(last => {
+        if (!last?.alerts.some(row => !row.read && read.has(row.id))) return last
+        return { ...last, alerts: last.alerts.map(row => read.has(row.id) ? { ...row, read: true } : row) }
+      })
+    }).catch(() => { /* Keep unread events for the next view. */ })
+  }, [account.id, account.email])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [pending, setPending] = useState<Action>()
@@ -296,7 +309,7 @@ export function AccountSettings({
       setName(account.name)
       if (next === 'factor' || next === 'migration') setInstance(n => ({ ...n, [next]: n[next] + 1 }))
       setSection(next)
-      if (['devices', 'recovery', 'alerts', 'migration', 'factor'].includes(next) && !loading) void refresh()
+      if (['devices', 'recovery', 'migration', 'factor'].includes(next) && !loading) void refresh()
     },
   }
   async function run(action: Action, job: () => Promise<void>) {
@@ -375,7 +388,7 @@ export function AccountSettings({
   const status = loadError && <p className="pref-error" role="alert">{loadError}</p>
   const size = usage.bytes < 1024 ** 2 ? Math.ceil(usage.bytes / 1024) + ' KiB' : (usage.bytes / 1024 ** 2).toFixed(1) + ' MiB'
   const quota = size + ' / ' + (usage.limit / 1024 ** 2) + ' MiB'
-  const unread = access?.alerts.filter(row => !row.read).length
+  const unread = events.some(row => !row.read)
   const recoveryState = !access ? loading ? tr("正在检查") : tr("待检查") :
     access.recovery ? access.hasRecovery ? tr("已设置密钥") : tr("未设置密钥") : tr("联系管理员")
 
@@ -399,17 +412,17 @@ export function AccountSettings({
       </form>
     </Row>
     <div className="pref-rule" />
-    <Row controls={controls} icon={BellRing} name="alerts" label={tr("安全提醒")} detail={!access ? loadError ? tr("待检查") : tr("正在检查") :
-      unread ? <span className="security-badge">{unread} {tr("条未读")}</span> : tr("暂无未读")}>
+    <Row controls={controls} icon={Monitor} name="devices" label={tr("登录设备")} detail={notice === 'revoke' ? tr("已下线") :
+      access && <span className={unread ? 'security-badge' : undefined}>
+        {access.devices.length === 1 ? tr("1 台") : tr("{count} 台", { count: access.devices.length })}
+        {unread && <span className="sr-mail">{tr("安全提醒")}</span>}
+      </span>}>
       {status}
-      {access && <div ref={revealAlert}>
-        <SecurityFeed alerts={access.alerts} disabled={disabled || loading} seen={() => void run('alerts', async () => {
-          const seen = access.alerts.filter(a => !a.read).map(a => a.id)
-          const { alerts } = await request<{alerts: SecurityAlert[]}>(account, 'account/alerts', { seen })
-          setAccess(last => last && { ...last, alerts })
-        })}/>
+      <Devices access={access} disabled={disabled} loading={loading} refresh={refresh} revoke={revoke}/>
+      {events.length > 0 && <div ref={revealAlert}>
+        <SecurityFeed alerts={events} open={active && section === 'devices' && !loading} onSeen={markSeen}/>
       </div>}
-      {section === 'alerts' && errorMessage}
+      {section === 'devices' && errorMessage}
     </Row>
     <PasswordSettings account={account} disabled={disabled || (!!account.remote?.provider && !access && loading)}
       saving={pending === 'password'} beforeChange={beforeChange}
@@ -453,11 +466,6 @@ export function AccountSettings({
               button={access.hasRecovery ? tr("更换恢复密钥") : tr("生成恢复密钥")} busy={pending === 'recover'}/>
             {section === 'recovery' && errorMessage}
           </>}
-    </Row>
-    <Row controls={controls} icon={Monitor} name="devices" label={tr("登录设备")} detail={notice === 'revoke' ? tr("已下线") : access && access.devices.length + " " + tr("台")}>
-      {status}
-      <Devices access={access} disabled={disabled} loading={loading} refresh={refresh} revoke={revoke}/>
-      {section === 'devices' && errorMessage}
     </Row>
     <div className="pref-rule" />
     <Quota box={account} active={active} disabled={disabled}/>

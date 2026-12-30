@@ -380,7 +380,6 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
       }
       const binding = cookie(flowPrefix)
       const factorCookie = secure ? '__Host-aeris-factor=' : 'aeris_factor_' + port + '='
-      const markerCookie = secure ? '__Host-aeris-browser=' : 'aeris_browser_' + port + '='
       const proofCookie = cookie(factorCookie)
       const clearChallenge = () => res.appendHeader('Set-Cookie', factorCookie + attributes + '; Max-Age=0')
       let session = sessions.get(cookie(prefix))
@@ -529,7 +528,6 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
             await mail.close()
             throw expired()
           }
-          let marker
           const createdAt = Date.now()
           const label = deviceLabel(req.headers['user-agent'])
           if (managed) {
@@ -540,9 +538,10 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
               const name = (!updated && loginOp !== 'account/create' && loginOp !== 'account/link' && prior.name) || profile.name
               profile = { ...profile, name }
               mail.setName?.(name)
-              security?.signedIn(addr, label, cookie(markerCookie), value => { marker = value }, migrated)
+              security?.signedIn(addr, label, migrated)
               const history = [{ createdAt, label }, ...(prior.history ?? [])].slice(0, 10)
-              managed.identity(addr, { name, history })
+              // Discard obsolete browser marker hashes on the next login.
+              managed.identity(addr, { name, history, browsers: undefined })
               const provider = profile.provider ?? (profile.passwordMode ? 'domain' : 'imap')
               directory?.user({ id, email: addr, name, provider, lastLogin: createdAt })
               directory?.audit(migrated ? '迁移登录方式' : loginActions[loginOp] ?? '邮箱登录', { kind: 'login', target: id, at: createdAt })
@@ -559,10 +558,8 @@ export function createMailApi({ connect = connectMailbox, resolve = lookup, host
           }
           // Keep the session cookie first when adding a second account in
           // clients that only retain the first Set-Cookie header.
-          if (!res.hasHeader('Set-Cookie') && cookie(prefix) && (verifying || marker && marker !== cookie(markerCookie)))
+          if (verifying && !res.hasHeader('Set-Cookie') && cookie(prefix))
             res.setHeader('Set-Cookie', prefix + cookie(prefix) + attributes)
-          if (marker && marker !== cookie(markerCookie))
-            res.appendHeader('Set-Cookie', markerCookie + marker + attributes + '; Max-Age=7776000')
           if (verifying) clearChallenge()
           const old = session.boxes.get(id)
           const key = id + '/' + addr

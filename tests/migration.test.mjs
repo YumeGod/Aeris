@@ -354,6 +354,7 @@ for (const provider of ['google', 'microsoft']) {
     const { devices, alerts } = await current.post('account/devices', mailbox)
     assert.equal(devices.length, 1)
     assert.ok(alerts.some((alert) => alert.kind === 'migration'))
+    assert.ok(!alerts.some((alert) => alert.kind === 'device'))
     const fresh = browser()
     const again = await fresh.authorize(await fresh.post('oauth/start', { provider }))
     assert.deepEqual(await verify(fresh, again, 2), changed)

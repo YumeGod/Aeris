@@ -790,10 +790,10 @@
   background: linear-gradient(152deg, var(--glass-side), transparent 55%, var(--bend)), var(--control-fill);
   box-shadow: var(--control-shadow);
 }
-.mail .front [data-glide='actions'] button:enabled:hover:not([aria-expanded=true]) {
+.mail [data-glide='actions'] button:enabled:hover:not([aria-expanded=true]) {
   background: transparent;
 }
-.mail .front [data-glide='actions'] button:focus-visible {
+.mail [data-glide='actions'] button:focus-visible {
   outline-offset: -2px;
 }
 .mail .popover,

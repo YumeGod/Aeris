@@ -97,6 +97,10 @@
   opacity: 0;
   transform: translateY(-3px);
 }
+/* Only the batch trigger remains beside an expanded compact search field. */
+.mail[data-searching='true'] .inbox-tools {
+  background-color: transparent;
+}
 .mail[data-searching='true'] .search-lane {
   pointer-events: auto;
   visibility: inherit;
@@ -207,6 +211,9 @@
   display: none;
 }
 @container (min-width:686px) {
+  .mail[data-spread='no'] .heading .inbox-tools {
+    background-color: var(--well);
+  }
   .mail[data-spread='no'] .heading .find {
     height: 38px;
   }
@@ -293,7 +300,7 @@
 }
 
 @container (min-width:686px) {
-  .mail.optical .heading {
+  .mail.optical .heading .find {
     --well: var(--search-hover);
   }
   .mail.optical[data-spread='no'] .scope {

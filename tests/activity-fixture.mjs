@@ -68,11 +68,11 @@ export async function fixture(t, rateLimits) {
     }
     const cookies = res.headers.getSetCookie()
     const pair = prefix => cookies.find(value => value.startsWith(prefix + server.address().port + '='))?.split(';')[0]
-    return { body, cookies, session: pair('aeris_'), marker: pair('aeris_browser_'), proof: pair('aeris_factor_') }
+    return { body, cookies, session: pair('aeris_'), proof: pair('aeris_factor_') }
   }
   async function login(address = email, cookies) {
     const result = await post('account/login', { email: address, password }, cookies)
     return { ...result, user: { account: result.body.account, email: address } }
   }
-  return { post, login, quota, send, provision, connect, connections }
+  return { post, login, quota, send, provision, connect, connections, identityData: vault.identityData }
 }

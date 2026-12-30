@@ -1,6 +1,6 @@
 import { t as tr, language, deviceText } from './i18n.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, KeyRound, MailCheck, ShieldAlert, Smartphone } from 'lucide-react'
+import { KeyRound, MailCheck, ShieldAlert } from 'lucide-react'
 import { request } from './remote'
 import type { Mailbox } from './model'
 
@@ -9,14 +9,19 @@ export type SecurityAlert = {
   at: number
   read: boolean
   label?: string
-  kind: 'device' | 'failures' | 'backup' | 'migration'
+  kind: 'failures' | 'backup' | 'migration'
 }
 const getEvents = () => ({
-  device: [tr("新浏览器登录"), Smartphone],
   failures: [tr("短时间内多次登录失败"), ShieldAlert],
   backup: [tr("使用了备用恢复码"), KeyRound],
   migration: [tr("已切换到 OAuth 登录"), MailCheck],
 } as const)
+
+// During an upgrade an older server can still include routine sign-ins.
+export function securityEvents(alerts: SecurityAlert[]) {
+  const events = getEvents()
+  return alerts.filter(row => Object.hasOwn(events, row.kind))
+}
 
 // Watch only the active inbox. This read does not extend the mail session,
 // expose messages, or depend on notification permission for incoming mail.
@@ -35,7 +40,7 @@ export function useSecurityAlerts({ id, email }: Mailbox, enabled: boolean, paus
       request<{ alerts: SecurityAlert[] }>({ id, email }, 'account/alerts', {}, signal)
         .then(({ alerts }) => {
           if (signal.aborted) return
-          const alert = alerts.find((row) => !row.read)
+          const alert = securityEvents(alerts).find((row) => !row.read)
           setLatest(alert ? { account: id, alert } : undefined)
         })
         .catch(() => {})
@@ -61,51 +66,66 @@ export function useSecurityAlerts({ id, email }: Mailbox, enabled: boolean, paus
   return { alert, announce }
 }
 
-export function SecurityFeed({
-  alerts,
-  disabled,
-  seen,
-}: {
+export function SecurityFeed({ alerts, open, onSeen }: {
   alerts: SecurityAlert[]
-  disabled: boolean
-  seen: () => void
+  open: boolean
+  onSeen: (ids: string[]) => void
 }) {
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    if (!open || !list.current || !alerts.some(row => !row.read)) return
+    // The settings dialog mounts closed sections too. Only acknowledge
+    // entries the user actually saw, never a background refresh or a new ID.
+    const visible = new Set<string>()
+    let timer: number | undefined
+    function schedule() {
+      window.clearTimeout(timer)
+      if (document.hidden || !visible.size) return
+      timer = window.setTimeout(() => {
+        if (!document.hidden) onSeen([...visible])
+        visible.clear()
+      }, 400)
+    }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.eventId!
+        if (entry.intersectionRatio >= .6) visible.add(id)
+        else visible.delete(id)
+      }
+      schedule()
+    }, { threshold: .6 })
+    list.current.querySelectorAll('[data-read=false]').forEach(row => observer.observe(row))
+    document.addEventListener('visibilitychange', schedule)
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', schedule)
+    }
+  }, [open, alerts, onSeen])
+
+  const events = getEvents()
   return (
-    <>
-      {!alerts.length ? (
-        <p>{tr("暂无安全提醒。新浏览器登录或连续验证失败时，会在这里提醒你。")}</p>
-      ) : (
-        <>
-          <p>{tr("如果不是本人操作，请检查登录设备、下线陌生设备并修改密码。")}</p>
-          <ul className="pref-alert-feed">
-            {alerts.map((alert) => {
-              const [title, Glyph] = getEvents()[alert.kind]
-              const date = new Date(alert.at)
-              return (
-                <li key={alert.id} data-read={alert.read}>
-                  <Glyph size={16} aria-hidden />
-                  <div>
-                    {title}
-                    {alert.read ? '' : " " + tr("· 未读")}
-                    <small>
-                      {alert.label && deviceText(alert.label) + ' · '}
-                      <time dateTime={date.toISOString()}>{date.toLocaleString(language(), { hour12: false })}</time>
-                    </small>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-          {alerts.some((a) => !a.read) && (
-            <div className="aeris-panel-actions">
-              <button type="button" disabled={disabled} onClick={seen}>
-                <Check />
-                {tr("全部标为已读")}
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </>
+    <div className="pref-device-events">
+      <h3>{tr("安全提醒")}</h3>
+      <ul className="pref-alert-feed" ref={list}>
+        {alerts.map(alert => {
+          const [title, Glyph] = events[alert.kind]
+          const date = new Date(alert.at)
+          return (
+            <li key={alert.id} data-event-id={alert.id} data-read={alert.read}>
+              <Glyph size={16} aria-hidden />
+              <div>
+                {title}
+                <small>
+                  {alert.label && deviceText(alert.label) + ' · '}
+                  <time dateTime={date.toISOString()}>{date.toLocaleString(language(), { hour12: false })}</time>
+                </small>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <p>{tr("如果不是本人操作，请检查登录设备、下线陌生设备并修改密码。")}</p>
+    </div>
   )
 }

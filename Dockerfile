@@ -23,6 +23,7 @@ RUN mkdir -p /var/lib/aeris \
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
+COPY LICENSE ./
 USER node
 # An existing volume can hide the mode and owner set by the image.
 CMD ["sh", "-ec", "umask 077; test \"$(stat -c %u:%a /var/lib/aeris)\" = \"$(id -u):700\" || { echo 'Expected /var/lib/aeris owned by node with mode 0700' >&2; exit 1; }; exec node server/start.mjs"]

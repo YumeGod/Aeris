@@ -6,7 +6,7 @@
 <p align="center">采用液态玻璃设计的自托管中文网页邮箱<br>支持 Gmail、Outlook、IMAP 和自有域名邮箱</p>
 
 <p align="center">
-  <a href="#快速体验">快速体验</a> · <a href="docs/guide.md">使用指南</a> · <a href="docs/deployment.md">自托管</a> · <a href="docs/admin.md">站长后台</a>
+  <a href="#快速体验">快速体验</a> · <a href="#指针下的液态玻璃">液态玻璃</a> · <a href="docs/guide.md">使用指南</a> · <a href="docs/deployment.md">自托管</a> · <a href="docs/admin.md">站长后台</a>
 </p>
 
 <picture>
@@ -31,15 +31,16 @@ npm run preview:all
 
 预览只用本机测试数据，不会向外投递邮件。请勿输入真实密码。按 Ctrl + C 停止，重启后数据重置。
 
+## 指针下的液态玻璃
+
+试着从「收件箱」滑到「星标邮件」，再斜着划过几封来信。靠近指针的玻璃边缘先贴合，移开时轻轻拉长，再慢慢分开。
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/liquid-glass.png">
+  <img src="docs/screenshots/liquid-glass.gif" width="100%" alt="浅色侧栏的高光在收件箱、星标邮件与草稿箱之间滑动。深色收件箱里，高光沿筛选栏移动，相邻的邮件行短暂相连后分开。">
+</picture>
+
 ## 从收信到回信
-
-电脑上，点开一封信，选中行与右侧阅读窗连成一片玻璃。切换邮件时，玻璃边缘随之拉伸、分离，再轻轻合拢。手机上，点开邮件进入单栏阅读，从左边缘右滑即可回到列表。
-
-<p align="center">
-  <img src="docs/screenshots/mobile-inbox.jpg" width="31%" alt="手机收件箱，按未读和附件筛选">
-  <img src="docs/screenshots/mobile-reader.jpg" width="31%" alt="深色模式下单栏阅读《潮汐来信》样书邮件">
-  <img src="docs/screenshots/mobile-compose.jpg" width="31%" alt="在手机上回复样书邮件，草稿自动保存">
-</p>
 
 - **切换邮箱**　每个账户都有独立的收件箱、通讯录、签名和外观设置。
 - **整理来信**　搜索历史邮件，批量归档，或用[邮件规则](docs/automation.md)自动分类。

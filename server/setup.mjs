@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { existsSync, readFileSync } from 'node:fs'
-import { parseConfig } from './config/site.mjs'
+import { existsSync } from 'node:fs'
+import { parseConfig, readExampleConfig } from './config/site.mjs'
 import { serveApp } from './start.mjs'
 import { freshSite, installSite, validateSite } from './config/setup-store.mjs'
 
@@ -30,7 +30,7 @@ async function parse(req) {
 // No wizard handler is registered in either the mail or admin server.
 export function createSetupServer({ env = process.env, now = Date.now, assets } = {}) {
   const path = freshSite(env)
-  const template = JSON.parse(readFileSync(new URL('../aeris.config.example.json', import.meta.url), 'utf8'))
+  const template = readExampleConfig()
   const presets = parseConfig(template, {}).presets
   const expires = now() + ttl
   let key = randomBytes(16).toString('hex')

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createMailApi } from '../server/api/router.mjs'
-import { parseConfig } from '../server/config/site.mjs'
+import { parseConfig, readExampleConfig } from '../server/config/site.mjs'
 import { createMailbox } from '../server/mailcow/client.mjs'
 import { createOAuth } from '../server/auth/oauth.mjs'
 import { serveApp } from '../server/start.mjs'
@@ -20,7 +20,7 @@ const sample = {
 }
 
 function previewPolicy(methods) {
-  const config = JSON.parse(readFileSync(new URL('../aeris.config.example.json', import.meta.url), 'utf8'))
+  const config = readExampleConfig()
   const keys = Object.keys(config.login)
   const selected = methods?.split(',').map(value => value.trim()) ?? keys
   if (selected.some(key => !keys.includes(key))) throw new Error('AERIS_PREVIEW_LOGIN 可选 ' + keys.join('、'))

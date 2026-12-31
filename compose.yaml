@@ -31,7 +31,7 @@ services:
     volumes:
       - mail_data:/var/lib/aeris
       - type: bind
-        source: "${AERIS_CONFIG_FILE:-./aeris.config.example.json}"
+        source: "${AERIS_CONFIG_FILE:-./config/aeris.config.example.json}"
         target: /etc/aeris/aeris.config.json
         read_only: true
         bind:

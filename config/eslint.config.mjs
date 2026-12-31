@@ -34,7 +34,7 @@ export default defineConfig(
     rules: { '@typescript-eslint/no-unused-vars': ['error', unused] },
   },
   {
-    files: ['*.{js,mjs,ts}', 'scripts/**', 'server/**', 'tests/**'],
+    files: ['*.{js,mjs,ts}', 'config/*.mjs', 'scripts/**', 'server/**', 'tests/**'],
     languageOptions: { globals: globals.nodeBuiltin },
   },
   {

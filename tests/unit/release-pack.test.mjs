@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -17,7 +17,7 @@ test('预构建包只包含运行文件，安装向导无需重新构建，校�
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url)))
   const files = [
     'LICENSE',
-    'aeris.config.example.json',
+    'config/aeris.config.example.json',
     'package-lock.json',
     'package.json',
     'server/start.mjs',
@@ -37,6 +37,11 @@ test('预构建包只包含运行文件，安装向导无需重新构建，校�
   put('package-lock.json', readFileSync(new URL('../../package-lock.json', import.meta.url)))
   for (const file of [
     'aeris.config.json',
+    'config/aeris.config.json',
+    'config/.env',
+    'config/.env.example',
+    'config/prettier.json',
+    'config/eslint.config.mjs',
     'dist/.hidden.js',
     'dist/private.key',
     'server/accounts.sqlite',
@@ -66,7 +71,12 @@ test('预构建包只包含运行文件，安装向导无需重新构建，校�
     'config:check': 'node server/check-config.mjs',
   })
   assert.deepEqual(packed.dependencies, pkg.dependencies)
+  assert.equal(packed.prettier, undefined)
   assert.equal(readFileSync(join(cwd, 'release/other'), 'utf8'), '')
   rmSync(join(cwd, 'dist/index.html'))
   assert.throws(pack, /index\.html/)
+  put('dist/index.html')
+  renameSync(join(cwd, 'config'), join(cwd, 'outside'))
+  symlinkSync('outside', join(cwd, 'config'), 'dir')
+  assert.throws(pack, /配置目录不能是符号链接/)
 })

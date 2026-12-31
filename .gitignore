@@ -11,7 +11,7 @@ blob-report/
 
 .env
 .env.*
-!.env.example
+!/config/.env.example
 *.sqlite*
 aeris.config*.json*
-!aeris.config.example.json
+!/config/aeris.config.example.json

@@ -160,6 +160,13 @@ function oauthEnv(env) {
   return result
 }
 
+// Setup and the disposable preview always start from the bundled template.
+const exampleFile = new URL('../../config/aeris.config.example.json', import.meta.url)
+
+export function readExampleConfig() {
+  return JSON.parse(fs.readFileSync(exampleFile, 'utf8'))
+}
+
 export function readConfig(env = process.env) {
   const file = env.AERIS_CONFIG_FILE
   if (file !== undefined && (typeof file !== 'string' || !file.trim()))
@@ -170,7 +177,7 @@ export function readConfig(env = process.env) {
   } catch (error) {
     if (file !== undefined || error.code !== 'ENOENT')
       throw new Error('无法读取 ' + (file === undefined ? 'aeris.config.json' : 'AERIS_CONFIG_FILE 指定的文件') + '。')
-    text = fs.readFileSync(new URL('../../aeris.config.example.json', import.meta.url), 'utf8')
+    text = fs.readFileSync(exampleFile, 'utf8')
   }
   let raw
   try { raw = JSON.parse(text) }

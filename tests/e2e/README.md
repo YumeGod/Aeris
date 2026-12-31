@@ -17,11 +17,13 @@ npm run test:ui
 | 要检查的内容 | 命令 |
 | --- | --- |
 | Chromium 中的操作、按压和水滴融合 | `npm run test:e2e` |
-| WebKit 中的相同场景 | `npx playwright test --project=webkit` |
-| 关闭 WebGL 后的基本操作 | `npx playwright test --project=fallback` |
+| WebKit 中的相同场景 | `npm run test:ui -- --project=webkit` |
+| 关闭 WebGL 后的基本操作 | `npm run test:ui -- --project=fallback` |
 | 与已确认的画面逐项对比 | `npm run test:visual` |
 | 全部浏览器项目 | `npm run test:ui` |
 | 既有逻辑、动效算法和服务端测试 | `npm test` |
+
+这些 npm 命令已指定 [Playwright 配置](../../config/playwright.config.mjs)。直接使用 Playwright 时，请写成 `npx playwright test -c config/playwright.config.mjs`，可在后面追加项目名或筛选条件。
 
 ## 这些检查保护什么
 
@@ -48,6 +50,8 @@ npm run test:ui
 
 ## 代码规范与自动检查
 
-`npm run lint` 检查全仓库的 JS、TS 和 TSX。`npm run format:check` 先约束工程配置和新增浏览器测试。修改现有文件时保持局部变更，避免整库格式化掩盖界面改动。新增文件可用 `npx prettier --write 文件路径` 格式化。
+`npm run lint` 检查全仓库的 JS、TS 和 TSX。直接调用 ESLint 时，在根目录运行 `npx eslint -c config/eslint.config.mjs . --max-warnings=0`。
+
+`npm run format:check` 检查工程配置、浏览器测试和发布脚本。修改现有文件时保持局部变更，避免整库格式化掩盖界面改动。新增文件可用 `npx prettier --write 文件路径` 格式化。
 
 GitHub Actions 在 Ubuntu 上执行代码检查、构建、原有测试、部署验证和无 WebGL 的 Chromium 交互检查。更改界面、动效或渲染代码时，在支持 WebGL 的基准机上运行 `npm run test:ui`，同时检查实机观感。

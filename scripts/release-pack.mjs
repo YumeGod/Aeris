@@ -14,8 +14,9 @@ const root = join(staging, name)
 const asset = /^(?:LICENSE(?:_\w+)?|.+\.(?:html|js|mjs|css|woff2|png|jpg|svg|wasm|icc|pfb|ttf|bcmap)|.+-OFL\.txt)$/
 
 try {
-  fs.mkdirSync(root)
-  for (const file of ['LICENSE', 'aeris.config.example.json', 'package-lock.json', 'package.json']) {
+  if (!fs.lstatSync('config').isDirectory()) throw Error('配置目录不能是符号链接')
+  fs.mkdirSync(join(root, 'config'), { recursive: true })
+  for (const file of ['LICENSE', 'config/aeris.config.example.json', 'package-lock.json', 'package.json']) {
     if (!fs.lstatSync(file).isFile()) throw Error('发布文件必须为普通文件 ' + file)
     fs.copyFileSync(file, join(root, file))
   }
@@ -24,6 +25,7 @@ try {
   // The source checkout rebuilds before setup. This bundle already contains the tested client.
   const { start, setup, 'config:check': check } = pkg.scripts
   pkg.scripts = { start, setup, 'config:check': check }
+  delete pkg.prettier
   fs.writeFileSync(manifest, JSON.stringify(pkg, null, 2) + '\n')
 
   for (const dir of ['dist', 'server']) {

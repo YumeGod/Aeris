@@ -13,14 +13,14 @@
     "preview": "vite preview --host 127.0.0.1 --port 45173 --strictPort",
     "prepreview:all": "node scripts/pdf-assets.mjs",
     "preview:all": "node scripts/preview.mjs",
-    "lint": "eslint . --max-warnings=0",
-    "format:check": "prettier --check .prettierrc.json package.json .github/workflows/ci.yml eslint.config.mjs playwright.config.mjs \"tests/e2e/**/*.mjs\" \"scripts/release-*.mjs\" \"tests/unit/release-*.test.mjs\"",
+    "lint": "eslint --config config/eslint.config.mjs . --max-warnings=0",
+    "format:check": "prettier --check package.json .github/workflows/ci.yml config/prettier.json \"config/*.mjs\" \"tests/e2e/**/*.mjs\" \"scripts/release-*.mjs\" \"tests/unit/release-*.test.mjs\"",
     "release:check": "node scripts/release-version.mjs",
     "release:pack": "npm run build && node scripts/release-pack.mjs",
     "test": "node --experimental-strip-types --test \"tests/**/*.test.mjs\"",
-    "test:e2e": "playwright test --project=chromium",
-    "test:visual": "playwright test --project=visual",
-    "test:ui": "playwright test",
+    "test:e2e": "playwright test --config config/playwright.config.mjs --project=chromium",
+    "test:visual": "playwright test --config config/playwright.config.mjs --project=visual",
+    "test:ui": "playwright test --config config/playwright.config.mjs",
     "predev": "node scripts/pdf-assets.mjs",
     "prebuild": "node scripts/pdf-assets.mjs",
     "start": "node server/start.mjs"
@@ -60,5 +60,6 @@
     "typescript": "~5.9.2",
     "typescript-eslint": "8.79.0",
     "vite": "^7.1.5"
-  }
+  },
+  "prettier": "./config/prettier.json"
 }

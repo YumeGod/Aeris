@@ -25,7 +25,7 @@ flowchart LR
 
 ## 一次性配置
 
-在项目根目录执行。以下命令首次创建 [JSON 配置](../aeris.config.example.json)、[环境文件](../.env.example)和 32 字节随机主密钥。已有站点请编辑原文件。
+在项目根目录执行。以下命令首次创建 [JSON 配置](../config/aeris.config.example.json)、[环境文件](../config/.env.example)和 32 字节随机主密钥。已有站点请编辑原文件。
 
 > [!IMPORTANT]
 > 请把主密钥单独备份到密钥保管系统。丢失密钥将无法解密旧数据，直接换值会导致启动失败。
@@ -38,7 +38,7 @@ flowchart LR
   test ! -e /etc/aeris/aeris.env
   test ! -e /etc/aeris/aeris.config.json
   key=$(openssl rand -base64 32)
-  cat aeris.config.example.json > /etc/aeris/aeris.config.json
+  cat config/aeris.config.example.json > /etc/aeris/aeris.config.json
   {
     cat <<'ENV'
 AERIS_PUBLIC_ORIGIN=https://webmail.example.com

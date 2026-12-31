@@ -6,7 +6,8 @@ const chromium = {
 }
 
 export default defineConfig({
-  testDir: './tests/e2e',
+  testDir: '../tests/e2e',
+  outputDir: '../test-results',
   workers: 1,
   forbidOnly: !!process.env.CI,
   timeout: 90_000,

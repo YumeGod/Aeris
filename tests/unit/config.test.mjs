@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { parseConfig, readConfig } from '../../server/config/site.mjs'
 import { loginOptions } from '../../server/auth/accounts.mjs'
 
-const example = JSON.parse(fs.readFileSync(new URL('../../aeris.config.example.json', import.meta.url)))
+const example = JSON.parse(fs.readFileSync(new URL('../../config/aeris.config.example.json', import.meta.url)))
 const apiKey = randomBytes(24).toString('hex')
 const googleId = 'test.apps.googleusercontent.com'
 const off = { domain: false, google: false, microsoft: false, imap: false }
@@ -207,15 +207,16 @@ test('OAuth 仅列出启用的提供商，验证应用格式，环境变量可�
 })
 
 function mockFiles(t, files) {
+  const root = new URL('../../', import.meta.url)
   return t.mock.method(fs, 'readFileSync', file => {
-    const path = file instanceof URL ? file.pathname.split('/').at(-1) : file
+    const path = file instanceof URL ? file.href.replace(root.href, '') : file
     if (!(path in files)) throw Object.assign(new Error('missing'), { code: 'ENOENT' })
     return files[path]
   })
 }
 
 test('只有默认文件不存在才回退到模板，指定文件缺失或错误均停止且不泄露内容', t => {
-  const files = { 'aeris.config.example.json': JSON.stringify(example), '/custom.json': JSON.stringify(own(domain)) }
+  const files = { 'config/aeris.config.example.json': JSON.stringify(example), '/custom.json': JSON.stringify(own(domain)) }
   mockFiles(t, files)
   assert.equal(readConfig({}).domain, null)
   assert.throws(() => readConfig({ AERIS_CONFIG_FILE: '/missing.json' }), /AERIS_CONFIG_FILE/)

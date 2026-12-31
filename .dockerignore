@@ -20,7 +20,7 @@
 public/pdfjs/
 **/.env*
 **/aeris.config*.json*
-!aeris.config.example.json
+!config/aeris.config.example.json
 **/.DS_Store
 **/node_modules
 **/*.db*

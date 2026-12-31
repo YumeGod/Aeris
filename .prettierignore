@@ -2,7 +2,7 @@
 .env
 .env.*
 aeris.config*.json*
-!aeris.config.example.json
+!/config/aeris.config.example.json
 
 # Generated files and reports
 package-lock.json

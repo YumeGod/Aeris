@@ -77,11 +77,11 @@ AERIS_PREVIEW_LOGIN=google,microsoft npm run preview:all
 | 本机手动安装 | `AERIS_CONFIG_FILE` 指定的路径，未指定时用项目根目录的 `aeris.config.json` |
 | Docker Compose | 宿主机上的[独立配置文件](deployment.md#一次性配置)，示例为 `/etc/aeris/aeris.config.json` |
 
-手动安装时，只有未指定路径且根目录没有配置文件，才会回退到[示例模板](../aeris.config.example.json)。显式指定的文件不可读时，服务会停止启动。需要本机配置副本时，可在 macOS 或 Linux 上运行以下命令，保留已有文件。
+手动安装时，只有未指定路径且根目录没有配置文件，才会回退到[示例模板](../config/aeris.config.example.json)。显式指定的文件不可读时，服务会停止启动。需要本机配置副本时，可在 macOS 或 Linux 上运行以下命令，保留已有文件。
 
 ```sh
 if [ ! -e aeris.config.json ]; then
-  (umask 077 && cp aeris.config.example.json aeris.config.json)
+  (umask 077 && cp config/aeris.config.example.json aeris.config.json)
 fi
 ```
 
@@ -139,7 +139,7 @@ fi
 
 Aeris 使用单个 Node.js 进程、本地 SQLite 和内存会话。仅托管 `dist/` 无法提供邮件 API。当前不支持多副本或自动故障转移。
 
-1. 按[部署指南](deployment.md)准备主机、密钥和容器，核对[环境变量](../.env.example)。
+1. 按[部署指南](deployment.md)准备主机、密钥和容器，核对[环境变量](../config/.env.example)。
 2. 按需完成 OAuth 应用审核，核对 mailcow 域名、配额、邀请码和 DNS。用授权测试账户验证回调与收发，只向受控地址测试发信。
 3. 完成[上线验收与监控](deployment.md#上线验收和监控)，演练备份、恢复和回滚。
 
@@ -158,6 +158,7 @@ Aeris 使用单个 Node.js 进程、本地 SQLite 和内存会话。仅托管 `d
 
 | 要修改的部分 | 从这里开始 |
 | --- | --- |
+| 部署模板与开发工具 | [配置目录](../config/)包括站点与环境变量示例，以及 ESLint、Prettier 和 Playwright 配置。开发服务器的 API 和文件访问规则由根目录的 [Vite 配置](../vite.config.mjs)加载 |
 | 浏览器启动和邮箱状态 | [网页入口](../src/app/start.tsx) · [主界面](../src/app/main.tsx) · [各账户的阅读与编辑状态](../src/app/useMailboxSession.ts) |
 | 邮箱导航与操作 | [侧栏](../src/features/mailbox/MailboxRail.tsx) · [列表](../src/features/mailbox/MailboxList.tsx) · [菜单](../src/features/mailbox/MailboxMenu.tsx) · [快捷键](../src/app/useMailboxKeys.ts) |
 | 邮件与草稿 | [移动与撤销](../src/app/messageActions.ts) · [编辑与发送](../src/app/draftActions.ts) · [定时发送与提醒](../src/app/useMailboxAgenda.ts) |

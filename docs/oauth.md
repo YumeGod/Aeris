@@ -49,8 +49,8 @@
 | 安装方式 | 在哪里填凭据 |
 | --- | --- |
 | 安装向导 | 选择 Google 或 Microsoft，填入 ID 和密钥。后续修改安装目录中的 `aeris.config.json`，默认位于 `~/.config/aeris/installation/`。勿混用手动部署变量 |
-| 本机手动配置 | 复制[配置模板](../aeris.config.example.json)为项目根目录的 `aeris.config.json`，也可用 `AERIS_CONFIG_FILE` 指定文件 |
-| 托管手动配置 | 按[部署指南](deployment.md)设置独立 JSON 和[服务环境变量](../.env.example)。两家都使用 Web 应用凭据，`AERIS_PUBLIC_ORIGIN` 须与回调地址的 HTTPS 来源一致 |
+| 本机手动配置 | 复制[配置模板](../config/aeris.config.example.json)为项目根目录的 `aeris.config.json`，也可用 `AERIS_CONFIG_FILE` 指定文件 |
+| 托管手动配置 | 按[部署指南](deployment.md)设置独立 JSON 和[服务环境变量](../config/.env.example)。两家都使用 Web 应用凭据，`AERIS_PUBLIC_ORIGIN` 须与回调地址的 HTTPS 来源一致 |
 
 **手动配置示例**　只开放两种 OAuth 登录。只用一家时，把另一项改为 `false`。已有站点按需保留原域名和 IMAP 配置。
 
